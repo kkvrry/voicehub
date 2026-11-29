@@ -32,6 +32,10 @@ _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 #: 端口探测结果的复用窗口（秒）：几处请求同时轮询不必重复打端口。
 _PROBE_TTL = 1.5
 
+#: 探测超时（秒）；端口上有人 listen 却读不到健康信息时按后一个值复测一次。
+_PROBE_TIMEOUT = 0.25
+_PROBE_RETRY_TIMEOUT = 1.0
+
 
 @dataclass(frozen=True, slots=True)
 class Instance:
@@ -166,13 +170,20 @@ class ProcessPool:
     # ------------------------------------------------------------------ #
 
     def probe(self, port: int) -> tuple[bool, int]:
-        """(服务是否就绪, ``/health`` 报的模型数)；结果缓存一个轮询周期。"""
+        """(服务是否就绪, ``/health`` 报的模型数)；结果缓存一个轮询周期。
+
+        端口 listen 着却读不到健康信息时，先怀疑共用连接池坏了（对端重启、下载
+        中断都会留下这种连接），换一条独立连接复测。误判成"进程已退出"不只是
+        界面难看：``running_models()`` 随之变空，自动选择会一台本地引擎都挑不到。
+        """
         now = time.monotonic()
         with self._lock:
             hit = self._probe_cache.get(port)
         if hit and now - hit[0] < _PROBE_TTL:
             return hit[1]
-        info = manager.health(url_of(port), timeout=0.25)
+        info = manager.health(url_of(port), timeout=_PROBE_TIMEOUT)
+        if not info and self.port_open(port):
+            info = manager.health(url_of(port), timeout=_PROBE_RETRY_TIMEOUT, fresh=True)
         alive = info.get("status") == "ok"
         try:
             count = int(info.get("models") or 0)

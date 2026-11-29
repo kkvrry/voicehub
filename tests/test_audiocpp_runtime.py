@@ -7,7 +7,7 @@ import json
 import socket
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import pytest
 
@@ -322,6 +322,72 @@ def test_start_does_not_spawn_on_a_live_but_unready_port(
     )
     with pytest.raises(ProducerError, match="端口已被"):
         service.start(8080)
+
+
+def test_probe_retries_with_a_fresh_connection_when_the_shared_one_is_stale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """端口 listen 着却读不到健康信息：换一条独立连接复测，别把活着的实例判成已退出。
+
+    判成「进程已退出」之后 ``running_models()`` 也是空的，自动选择就一台本地引擎
+    都挑不到，只剩云端可用。
+    """
+    pool = rt.ProcessPool(tmp_path)
+    calls: list[bool] = []
+
+    def fake_health(url: str, timeout: float = 1.0, *, fresh: bool = False) -> dict[str, Any]:
+        calls.append(fresh)
+        return {"status": "ok", "models": 2} if fresh else {}
+
+    monkeypatch.setattr(manager, "health", fake_health)
+    monkeypatch.setattr(rt.ProcessPool, "port_open", staticmethod(lambda port, timeout=0.15: True))
+    assert pool.probe(18092) == (True, 2)
+    assert calls == [False, True]
+
+
+def test_probe_leaves_a_dead_port_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """端口没人 listen：一次探测就够，不必再拿新连接复测。"""
+    pool = rt.ProcessPool(tmp_path)
+    calls: list[bool] = []
+
+    def fake_health(url: str, timeout: float = 1.0, *, fresh: bool = False) -> dict[str, Any]:
+        calls.append(fresh)
+        return {}
+
+    monkeypatch.setattr(manager, "health", fake_health)
+    monkeypatch.setattr(rt.ProcessPool, "port_open", staticmethod(lambda port, timeout=0.15: False))
+    assert pool.probe(18092) == (False, 0)
+    assert calls == [False]
+
+
+def test_health_fresh_bypasses_the_shared_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``fresh`` 复测走一次性连接；通了就把共用客户端换掉，下一轮不必再复测。"""
+
+    class _Response:
+        status_code = 200
+
+        def json(self) -> dict[str, Any]:
+            return {"status": "ok", "models": 1}
+
+    class _Fresh:
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            return None
+
+        def get(self, url: str, timeout: float | None = None) -> _Response:
+            return _Response()
+
+    dropped: list[bool] = []
+    monkeypatch.setattr(manager, "_oneshot", lambda timeout: _Fresh())
+    monkeypatch.setattr(manager, "client", lambda: pytest.fail("fresh 复测不应碰共用客户端"))
+    monkeypatch.setattr(manager, "_drop_client", lambda: dropped.append(True))
+
+    assert manager.health("http://127.0.0.1:18092", fresh=True)["status"] == "ok"
+    assert dropped == [True]
 
 
 def test_custom_exe_is_used_instead_of_builtin(

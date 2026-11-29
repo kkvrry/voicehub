@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from app.infra.loghub import CHANNEL
 from app.producers.base import ProducerError
 
 __all__ = ["Connection", "client", "health", "normalize_url"]
@@ -36,6 +37,25 @@ def client() -> httpx.Client:
                 limits=httpx.Limits(max_connections=16, max_keepalive_connections=8),
             )
         return _CLIENT
+
+
+def _oneshot(timeout: float) -> httpx.Client:
+    """一次性客户端：复测用，不碰共用连接池。"""
+    return httpx.Client(
+        trust_env=False,
+        follow_redirects=True,
+        timeout=httpx.Timeout(timeout, connect=timeout),
+    )
+
+
+def _drop_client() -> None:
+    """丢掉共用客户端：它的连接池坏了以后，每次探测都会白等到超时。"""
+    global _CLIENT
+    with _LOCK:
+        stale, _CLIENT = _CLIENT, None
+    if stale is not None:
+        with contextlib.suppress(Exception):
+            stale.close()
 
 
 def normalize_url(raw: str) -> str:
@@ -74,16 +94,36 @@ def _request(method: str, url: str, body: dict[str, Any] | None = None, timeout:
     return _json(response, url)
 
 
-def health(url: str, timeout: float = 1.0) -> dict[str, Any]:
-    """服务是否活着；死端口返回空字典，不抛异常（探测是常态）。"""
+def _health_info(http: httpx.Client, url: str, timeout: float) -> dict[str, Any]:
     try:
-        response = client().get(f"{url}/health", timeout=timeout)
+        response = http.get(f"{url}/health", timeout=timeout)
         if response.status_code != 200:
             return {}
         payload = response.json()
     except (httpx.HTTPError, ValueError):
         return {}
     return payload if isinstance(payload, dict) else {}
+
+
+def health(url: str, timeout: float = 1.0, *, fresh: bool = False) -> dict[str, Any]:
+    """服务是否活着；死端口返回空字典，不抛异常（探测是常态）。
+
+    ``fresh`` 改用一条不复用的连接：共用连接池一旦坏掉（对端重启、下载中断都会
+    留下那种连接），此后每次探测都发不出去，整台实例会被判成"进程已退出"——连带
+    ``running_models()`` 也是空的，自动选择一台本地引擎都挑不到。复测通了就把
+    共用客户端换掉，后续探测不必再付这份代价。
+    """
+    if not fresh:
+        return _health_info(client(), url, timeout)
+    with _oneshot(timeout) as http:
+        info = _health_info(http, url, timeout)
+    if info.get("status") == "ok":
+        _drop_client()
+        CHANNEL.warning(
+            f"audio.cpp 探测：{url} 共用连接已失效，已重建。",
+            source="audiocpp",
+        )
+    return info
 
 
 class Connection:
