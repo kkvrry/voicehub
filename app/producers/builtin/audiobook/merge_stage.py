@@ -147,6 +147,39 @@ def _merge_lock(project_id: str) -> threading.RLock:
         return _MERGE_LOCKS.setdefault(project_id, threading.RLock())
 
 
+def _publish_files(plan: Sequence[tuple[Path | None, Path]], work: Path) -> None:
+    """把暂存的成品整批换进 ``merged/``：先备份旧文件，任一份失败就整体回滚。
+
+    逐份 ``os.replace`` 没有跨文件原子性。中途失败会留下「音频换了、字幕还是旧的」
+    这种半套成品，而库里上一轮还标着已合并——导出时挑的是新音频配旧字幕，听不出来
+    的问题最难查。这里把旧文件先挪进工作目录再换新的，异常时反向搬回来：异常层面
+    全有或全无。进程被杀仍可能停在中间，所以调用方在发布前先把章阶段降级，
+    导出会拒收（见 :meth:`MergeStage._merge`）。
+
+    ``plan`` 的每一项是 ``(暂存文件, 目标)``；暂存文件为 ``None`` 表示删掉目标
+    （关掉 BGM 时要让旧的混音版跟着消失）。
+    """
+    backup_dir = work / "backup"
+    backup_dir.mkdir(exist_ok=True)
+    done: list[tuple[Path, Path | None]] = []
+    try:
+        for index, (staged, dest) in enumerate(plan):
+            backup: Path | None = None
+            if dest.exists():
+                backup = backup_dir / f"{index:02d}-{dest.name}"
+                replace_file(dest, backup)
+            # 先记进 done 再写新文件：备份已挪走、新文件没落下的那一瞬也要能还原。
+            done.append((dest, backup))
+            if staged is not None:
+                replace_file(staged, dest)
+    except BaseException:
+        for dest, backup in reversed(done):
+            dest.unlink(missing_ok=True)
+            if backup is not None:
+                replace_file(backup, dest)
+        raise
+
+
 class MergeCancelled(ProducerError):
     """用户停止合并；不更新成品与章节状态。"""
 
@@ -1130,17 +1163,23 @@ class MergeStage:
             check = self._check_product(final_bgm or final_voice, expected)
             timings["subtitles_check"] = time.perf_counter() - at
             control.check()
-            replace_file(final_voice, output)
+            # 发布前先把章阶段降级：多文件替换在异常时能整体回滚，进程被杀却不行。
+            # 阶段一旦离开 merged，导出就不会把半套成品打给用户。
+            self.svc.store.set_chapter_stage(chapter_id, "audio")
+            plan: list[tuple[Path | None, Path]] = [(final_voice, output)]
             if final_bgm is not None and bgm is not None:
-                replace_file(final_bgm, bgm)
+                plan.append((final_bgm, bgm))
             else:
-                output.with_name(f"{output.stem}-bgm{output.suffix}").unlink(missing_ok=True)
-            subtitles: dict[str, str] = {}
-            for kind, staged_path in staged_subtitles.items():
+                # 关掉 BGM 后重合并：旧的混音版留着会被导出当成"最终版"打包。
+                plan.append((None, output.with_name(f"{output.stem}-bgm{output.suffix}")))
+            for staged_path in staged_subtitles.values():
                 staged_file = Path(staged_path)
-                dest = folder / staged_file.name
-                replace_file(staged_file, dest)
-                subtitles[kind] = str(dest)
+                plan.append((staged_file, folder / staged_file.name))
+            _publish_files(plan, work)
+            subtitles = {
+                kind: str(folder / Path(staged_path).name)
+                for kind, staged_path in staged_subtitles.items()
+            }
         timings["master_loudness"] = sum(
             report["seconds"] for report in loudness["master"].values()
         )
@@ -1215,7 +1254,11 @@ class MergeStage:
         }
 
     def _merged_chapters(self, project_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        """分章导出的前置条件：项目存在、有章节、每一章都合并过。"""
+        """分章导出的前置条件：项目存在、有章节、每一章都合并过，且成品文件还在。
+
+        库里的 ``stage`` 只是"上一次合并成功过"，文件可能已被清理、换盘或写坏。
+        先一次性 stat 一遍，缺哪几章就报哪几章——不然要等打包打到一半才知道。
+        """
         project = self.svc.store.project_meta(project_id)
         if not project:
             raise ProducerError("项目不存在。")
@@ -1227,6 +1270,13 @@ class MergeStage:
             names = "、".join(item["title"] for item in missing[:3])
             more = " 等" if len(missing) > 3 else ""
             raise ProducerError(f"还有 {len(missing)} 章未合并：{names}{more}。先逐章合并。")
+        # 项目根取一次再逐章 stat：`resolve_audio` 每本都要查一次库，几百章就是几百次。
+        root = self.svc.project_folder(project_id)
+        gone = [item for item in chapters if not abs_path(root, item["audio"]).is_file()]
+        if gone:
+            listed = "、".join(item["title"] for item in gone[:3])
+            more = f" 等 {len(gone)} 章" if len(gone) > 3 else ""
+            raise ProducerError(f"{listed}{more} 的成品文件不存在，先重新合并这些章。")
         return project, chapters
 
     def export_chapters(self, project_id: str) -> Path:
