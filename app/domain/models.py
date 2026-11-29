@@ -7,6 +7,7 @@ identity 规矩：本地音色的身份 = 文件夹绝对路径的散列（同�
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass, field
 
 __all__ = [
@@ -247,6 +248,12 @@ class Sample:
     params: tuple[tuple[str, str], ...] = ()
 
 
+#: 目录名尾部的唯一性后缀：``三角初华 [char_4184_dolris]``。解包工具为区分同一角色的
+#: 皮肤 / 批次加的，不是名字的一部分。``name`` 原样保留（目录身份、同名判定都要它），
+#: 只在**显示**这一处去掉——头像检索也是拿显示名去查的，带上方括号一个都搜不到。
+_REF_SUFFIX = re.compile(r"\s*\[[^\[\]]*\]$")
+
+
 @dataclass(frozen=True, slots=True)
 class Voice:
     """一个音色。``display or name`` 是唯一的显示名回落规则，前端不自写 ``||``。"""
@@ -281,8 +288,13 @@ class Voice:
 
     @property
     def shown_name(self) -> str:
-        """界面上那一行显示什么——**回落只有这一处**。"""
-        return self.display or self.name
+        """界面上那一行显示什么——**回落只有这一处**。
+
+        没设显示名时用文件夹名，去掉尾部的 ``[资源 id]``（见 :data:`_REF_SUFFIX`）。
+        """
+        if self.display:
+            return self.display
+        return _REF_SUFFIX.sub("", self.name or "").strip() or self.name
 
     @property
     def is_local(self) -> bool:

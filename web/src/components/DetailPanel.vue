@@ -58,7 +58,7 @@
                 ref="titleEl"
                 class="vh-title-input"
                 :model-value="titleValue"
-                :placeholder="voice.name"
+                :placeholder="voice.shown_name"
                 aria-label="名称"
                 :maxlength="60"
                 @change="saveTitle"
@@ -357,7 +357,7 @@ async function commitText(key, value) {
 }
 
 /** 名字：点标题进入编辑；存完退出。存完不改 `form.display` 以外的状态——
- *  标题那一段显示的是 `shown_name`（后端会把空显示名回落到文件夹名）。 */
+ *  标题那一段显示的是 `shown_name`（后端会把空显示名回落到文件夹名，去掉尾部 `[资源 id]`）。 */
 async function startTitleEdit() {
   if (!voice.value?.is_local) return
   titleEditing.value = true

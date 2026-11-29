@@ -74,6 +74,29 @@ class TestRootChangeRecomputesCategory:
         assert root["children"] == []
 
 
+class TestBracketSuffixStaysOutOfTheShownName:
+    """``名字 [资源 id]`` 是解包工具的目录命名（同角色的皮肤 / 批次靠它区分）。
+
+    目录身份与同名判定要整串，显示不要：头像检索也是拿显示名去查的，带上方括号
+    就一个都搜不到（联动那 23 条就是这样）。
+    """
+
+    def test_shown_name_drops_the_trailing_id(self, service, demo_library: Path):
+        (demo_library / "明日方舟" / "阿米娅").rename(
+            demo_library / "明日方舟" / "阿米娅 [char_002_amiya]"
+        )
+        service.save_folders([str(demo_library)])
+
+        voice = next(v for v in service.list_voices() if v.name.startswith("阿米娅"))
+        assert voice.name == "阿米娅 [char_002_amiya]"  # 名字整串保留
+        assert voice.shown_name == "阿米娅"
+
+    def test_a_name_without_the_suffix_is_untouched(self, service, demo_library: Path):
+        service.save_folders([str(demo_library)])
+        voice = next(v for v in service.list_voices() if v.name == "胡桃")
+        assert voice.shown_name == "胡桃"
+
+
 class TestChangedContentIsPickedUp:
     def test_sample_text_edit_lands_on_next_scan(self, service, demo_library: Path):
         service.save_folders([str(demo_library)])
