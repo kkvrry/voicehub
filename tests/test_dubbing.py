@@ -1531,9 +1531,12 @@ class TestDubbingApi:
         assert "改过的第三句" in remain and "第一句" not in remain and "第二句" not in remain
 
     def test_role_engine_accepts_auto(
-        self, client, tmp_path: Path, ffmpeg_ready: None
+        self, client, tmp_path: Path, ffmpeg_ready: None, monkeypatch
     ) -> None:
         """调用方可以只写 auto：没有实例在跑时先留空，钉死一台后自动标记让位。"""
+        # 自动档只挑「此刻有实例在跑」的本地引擎。开发机上真开着引擎时前提就变了，
+        # 这个用例要的是「一台都没跑」，把实例探测钉成空。
+        monkeypatch.setattr("app.usecase.engines.live_engine_keys", lambda *args: [])
         source = make_tone(tmp_path / "auto.wav", 2.0)
         with source.open("rb") as handle:
             created = client.post(
