@@ -14,7 +14,16 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.sections import audio, capture, engines, library, producers, studio, system
+from app.api.sections import (
+    audio,
+    capture,
+    engines,
+    library,
+    openai_compat,
+    producers,
+    studio,
+    system,
+)
 from app.usecase.library import LibraryService
 
 __all__ = ["build_router"]
@@ -29,5 +38,6 @@ def build_router(service: LibraryService, *, version: str = "0.1.0") -> APIRoute
     studio.register(router, service, version)
     capture.register(router, service, version)
     audio.register(router, service, version)
+    openai_compat.register(router, service, version)
     producers.register(router, service, version)
     return router

@@ -369,6 +369,10 @@ FastAPI（单进程）
 | POST | `/engines/{key}/clone` | 音色克隆 |
 | PUT | `/engines/{key}/output` | 该引擎的音色保存目录 |
 | POST | `/synthesize` | 合成（`persist` 决定落盘方式） |
+| GET/POST | `/tts` | 第三方阅读 App 朗读接口（按音色 ID 或音色名直出音频字节） |
+| GET | `/models` | OpenAI 兼容模型清单（常用别名、已启用引擎与当前识别引擎） |
+| POST | `/audio/speech` | OpenAI 兼容 TTS 薄适配（走宿主网关，按需经 ffmpeg 转码，不落盘） |
+| POST | `/audio/transcriptions` | OpenAI 兼容 ASR 薄适配（上传音频走当前识别引擎，支持 `json`/`text`/`verbose_json`） |
 | GET | `/asr` | 识别引擎与应用层选项 |
 | POST | `/asr/transcribe` | 识别库内样例 |
 | POST | `/asr/dictation` | 麦克风语音输入 |

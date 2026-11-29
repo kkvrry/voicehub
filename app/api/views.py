@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -48,8 +49,9 @@ from app.usecase.engines import (
     marks_payload,
     settings_payload,
 )
+from app.usecase.library import LibraryError, LibraryService
 
-__all__ = ["AsrModelIn", "AsrOptionsIn", "AvatarApplyIn", "AvatarSourceIn", "ClientLogIn", "DesignPromptIn", "FoldersIn", "MainSampleIn", "OutputIn", "PrefsIn", "PronunciationEntryIn", "PronunciationsIn", "SamplePatch", "StorageIn", "StorageOpenIn", "SynthesizeIn", "TextsIn", "TranscribeIn", "VocabEmotionsIn", "VocabIn", "VocabInstructionsIn", "VoicePatch", "bind_host", "bind_scheme", "set_bind_host", "set_bind_scheme"]
+__all__ = ["AsrModelIn", "AsrOptionsIn", "AvatarApplyIn", "AvatarSourceIn", "ClientLogIn", "DesignPromptIn", "FoldersIn", "MainSampleIn", "OutputIn", "PrefsIn", "PronunciationEntryIn", "PronunciationsIn", "SamplePatch", "StorageIn", "StorageOpenIn", "SynthesizeIn", "TextsIn", "TranscribeIn", "VocabEmotionsIn", "VocabIn", "VocabInstructionsIn", "VoicePatch", "bind_host", "bind_scheme", "resolve_voice_id", "set_bind_host", "set_bind_scheme"]
 
 #: 幂等记录的有效期（秒）。24 小时覆盖"当天整章重跑"这种最常见的重试场景。
 _IDEMPOTENCY_TTL = 24 * 3600
@@ -726,6 +728,35 @@ def _temp_audio(raw: bytes, suffix: str) -> Path:
     handle.write(raw)
     handle.close()
     return Path(handle.name)
+
+
+async def resolve_voice_id(service: LibraryService, raw: str) -> str:
+    """把外部接口传入的音色标识解析为库内 ``voice_id``。
+
+    除精确 ``voice_id`` 外，也接受唯一匹配的音色名 / 显示名（本地音色 id 是路径散列，
+    搬目录会变，名字通常稳定）；平台音色带 ``:`` 时照旧交由网关解析。
+    """
+    try:
+        await asyncio.to_thread(service.get_voice, raw)
+        return raw
+    except LibraryError:
+        if ":" in raw:
+            return raw
+    found = await asyncio.to_thread(service.list_voices, q=raw)
+    exact = [voice for voice in found if raw in {voice.name, voice.shown_name}]
+    if len(exact) == 1:
+        return exact[0].id
+    if not exact:
+        raise ApiError(
+            status=400,
+            code="tts_voice_not_found",
+            message=f"找不到音色「{raw}」。可以填 id 或音色名，名单见 /api/v1/voices。",
+        )
+    raise ApiError(
+        status=400,
+        code="tts_voice_ambiguous",
+        message=f"有 {len(exact)} 条音色都叫「{raw}」，请改用 voice_id。",
+    )
 
 
 # --------------------------------------------------------------------- #

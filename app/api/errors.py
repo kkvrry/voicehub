@@ -124,6 +124,7 @@ CODES: dict[str, str] = {
     "tts_guidance_range": "引导强度超出范围",
     "tts_voice_not_found": "合成音色不存在",
     "tts_voice_ambiguous": "音色匹配到多个结果",
+    "tts_transcode_failed": "音频格式转换失败",
     # 合成与产物
     "empty_text": "正文为空",
     "archive_failed": "生成结果落盘失败",

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from dataclasses import asdict
 from pathlib import Path
@@ -24,6 +23,7 @@ from app.api.views import (
     _cache_number,
     _cache_policy,
     _storage_entries,
+    resolve_voice_id,
 )
 from app.infra import archive
 from app.infra import migrate as migrate_mod
@@ -35,7 +35,7 @@ from app.infra.trash import TrashError
 from app.usecase import gateway
 from app.usecase import producers as producer_uc
 from app.usecase.engines import preview_engine_output_dir, save_engine_output_dir
-from app.usecase.library import LibraryError, LibraryService
+from app.usecase.library import LibraryService
 
 __all__ = ["register"]
 
@@ -46,34 +46,6 @@ def register(router: APIRouter, service: LibraryService, version: str) -> None:
     # 「阅读」这类 App 的 HTTP 朗读引擎只会「给一段字、要一段音频」，注入方式是
     # URL 模板或表单，发不了本项目的 JSON 请求体。这一层只做形状转换：合成仍走
     # gateway，产物不落盘，响应体就是音频字节（与 persist="none" 同一条路）。
-
-    async def _tts_voice(raw: str) -> str:
-        """``voice_id`` 也认音色名：本地音色的 id 是路径散列，搬目录或改扫描根就会变，
-        名字通常不变。名字必须精确匹配且唯一，否则让调用方继续用 id。
-
-        平台音色带 ``:``（本地文件名里不可能有），照旧交给网关切。
-        """
-        try:
-            await asyncio.to_thread(service.get_voice, raw)
-            return raw
-        except LibraryError:
-            if ":" in raw:
-                return raw
-        found = await asyncio.to_thread(service.list_voices, q=raw)
-        exact = [voice for voice in found if raw in {voice.name, voice.shown_name}]
-        if len(exact) == 1:
-            return exact[0].id
-        if not exact:
-            raise ApiError(
-                status=400,
-                code="tts_voice_not_found",
-                message=f"找不到音色「{raw}」。可以填 id 或音色名，名单见 /api/v1/voices。",
-            )
-        raise ApiError(
-            status=400,
-            code="tts_voice_ambiguous",
-            message=f"有 {len(exact)} 条音色都叫「{raw}」，请改用 voice_id。",
-        )
 
     async def _tts_params(request: Request) -> dict[str, str]:
         """GET 取 query；POST 兼容表单、JSON 与裸 ``a=b&c=d``。
@@ -163,7 +135,7 @@ def register(router: APIRouter, service: LibraryService, version: str) -> None:
                 )
             extra["guidance_scale"] = guidance
         # 音色解析要读库（同步 IO）：放在纯参数校验之后，形状错了不必先查一遍库。
-        voice_id = await _tts_voice(voice_id)
+        voice_id = await resolve_voice_id(service, voice_id)
         result = await gateway.synthesize(
             service,
             engine_key=engine,
