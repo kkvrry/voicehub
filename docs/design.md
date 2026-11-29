@@ -56,7 +56,7 @@ FastAPI（单进程）
 
 ### 3.2 增量扫描
 
-`infra/walker.py` 在一次 `os.scandir` 中取得文件名、大小与 `mtime_ns`，生成目录指纹存入 `voices.scan_stamp`。下次扫描指纹未变时整条复用索引，不读 sidecar、不重建模型、不写库。音频时长另有 `probe_cache`（路径 + 大小 + mtime → 秒）。时长为 `0.0` 的记录不复用，以便后续重试。
+`infra/walker.py` 在一次 `os.scandir` 中取得文件名、大小与 `mtime_ns`，生成目录指纹存入 `voices.scan_stamp`。下次扫描指纹未变时整条复用索引，不读 sidecar、不重建模型、不写库。分类（`category`）是相对扫描根算出来的派生值，不是文件事实：指纹一致但分类变了（改过扫描根）同样要重走合并，否则上一个根的那几层目录会一直留在左栏。音频时长另有 `probe_cache`（路径 + 大小 + mtime → 秒）。时长为 `0.0` 的记录不复用，以便后续重试。
 
 `voice.json` 的每条样例还带一份时长备份 `duration` + `bytes`（写它的那个文件的字节数）。扫描先用 `probe_cache`；没命中时若字节数对得上（或缓存整体为空、老 sidecar 又没记字节数）就直接采用备份，不再起 ffprobe——改名、搬家、库重建时尤其值；字节数对不上说明音频换过，照常量真的。备份在**落盘那一刻**写（`archive.record_sample`），改样例文字时原样带着走。
 

@@ -52,6 +52,28 @@ class TestReuse:
         assert summary["unchanged"] == 4
 
 
+class TestRootChangeRecomputesCategory:
+    """分类是"音色目录相对扫描根"的派生值，不是文件事实。
+
+    换根（收窄到子目录、换盘）时目录本身一个字节都没变，指纹照样命中；这时仍要
+    重算分类，否则旧分类会一直留在库里，左栏会多出上一个根的那几层（``assets/语音/中文``
+    和 ``中文`` 并排那种），点开哪一边都少一半音色。
+    """
+
+    def test_narrowing_the_root_refreshes_the_category(self, service, demo_library: Path):
+        service.save_folders([str(demo_library)])
+        hutao = next(v for v in service.list_voices() if v.name == "胡桃")
+        assert hutao.category == "原神"
+
+        # 根收窄到「原神」这一层：胡桃、钟离都直接挂在根下，没有分类
+        service.save_folders([str(demo_library / "原神")])
+
+        assert service.get_voice(hutao.id).category == ""
+        root = service.tree()["roots"][0]
+        assert root["total"] == 2
+        assert root["children"] == []
+
+
 class TestChangedContentIsPickedUp:
     def test_sample_text_edit_lands_on_next_scan(self, service, demo_library: Path):
         service.save_folders([str(demo_library)])

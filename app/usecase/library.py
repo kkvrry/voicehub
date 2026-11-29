@@ -435,7 +435,8 @@ class LibraryService:
         那一行——不读 sidecar、不读清单与 txt、不重建 ``Voice``、也不写库；只有真的
         动过的文件夹才走完整流程。时长仍由 :class:`~app.infra.duration_cache.DurationCache`
         兜底（指纹变了但文件没变，照样不必重起 ffprobe）；上次没量出时长的（0.0）不
-        复用，下次扫描再试一次。
+        复用，下次扫描再试一次。分类（``category``）是相对扫描根算出来的，指纹一致
+        但分类变了（改过扫描根）同样要重走合并，否则旧根的那几层目录会留在左栏。
         """
         config = load_config()
         cache = DurationCache.loaded(self._db.duration_cache())
@@ -480,6 +481,10 @@ class LibraryService:
                 if (
                     previous is not None
                     and stamps.get(voice_id) == item.stamp
+                    # 分类是**相对扫描根**推出来的派生值：根改了（收窄到子目录、换盘）
+                    # 目录本身却一个字节没变，指纹照样命中。不比对它，旧分类就会一直
+                    # 留在库里，把上一个根的那几层目录带进左栏的树。
+                    and previous.category == item.category
                     # 上次没量出时长的（ffprobe 没装 / 文件被占用）不进复用：
                     # 那条路要留出"下次再试一次"的机会。
                     and all(sample.duration > 0 for sample in previous.samples)
