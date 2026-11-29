@@ -131,6 +131,25 @@ powershell -ExecutionPolicy Bypass -File packaging/sapi_bridge/install.ps1
 需要 Rust（编译原生桩）与 .NET Framework 编译器（两者本机都有）。默认音色不自动改，
 要改加 `-SetDefault`。细节见 [`docs/sapi-bridge.md`](docs/sapi-bridge.md)。
 
+### OpenAI 兼容接入
+
+`/api/v1` 下另有三个 OpenAI 形状的端点，第三方阅读 App、客户端与脚本可以直接调用，
+不用装任何插件：
+
+| 端点 | 用途 |
+|---|---|
+| `GET /models` | 模型清单：`tts-1` / `tts-1-hd` / `gpt-4o-mini-tts` 与 `auto` 一律路由到自动选引擎，同时列出已启用引擎的 key；`whisper-1` 走当前识别引擎 |
+| `POST /audio/speech` | 合成：`voice` 填音色 id 或音色名，`response_format` 支持 mp3 / opus / aac / flac / wav / pcm，引擎不产这个容器时经 ffmpeg 转码 |
+| `POST /audio/transcriptions` | 识别：上传音频，`response_format` 支持 json / text / verbose_json |
+
+```bash
+curl http://127.0.0.1:17865/api/v1/audio/speech \
+  -H "Content-Type: application/json" \
+  -d '{"model":"tts-1","voice":"胡桃","input":"你好。"}' -o out.mp3
+```
+
+本机请求不需要令牌；设了访问令牌的程序换成 `Authorization: Bearer <令牌>`。
+
 <p align="center">
   <img src="assets/screenshots/synth.png" alt="生成页：左侧参考音频列，中间正文与语气词、情绪、引擎勾选，右侧合成参数与引导指令">
 </p>
