@@ -52,8 +52,8 @@
                   aria-label="让 AI 写音色描述"
                   @click="writePrompt"
                 >
-                  <Loader2 v-if="writing" class="spin" :size="13" :stroke-width="2" />
-                  <Sparkles v-else :size="13" :stroke-width="1.9" />
+                  <Loader2 v-if="writing" class="spin" :size="14" :stroke-width="1.8" />
+                  <Wand2 v-else :size="14" :stroke-width="1.8" />
                 </button>
               </div>
             </div>
@@ -75,7 +75,7 @@
 <script setup>
 // @ts-check
 import { computed, ref, watch } from 'vue'
-import { Loader2, Sparkles, X } from 'lucide-vue-next'
+import { Loader2, Wand2, X } from 'lucide-vue-next'
 import { actions, say, store } from '../store'
 import { overlayTarget } from '../composables/overlayTarget'
 import { useModalA11y } from '../composables/modalA11y'

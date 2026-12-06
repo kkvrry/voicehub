@@ -58,7 +58,7 @@
         @click="pick({ kind: 'design' })"
       >
         <span class="design-mark" aria-hidden="true">
-          <Sparkles :size="11" :stroke-width="1.9" />
+          <SlidersHorizontal :size="12" :stroke-width="1.8" />
         </span>
         <span class="tree-name">设计音色</span>
         <span class="count">{{ designCount }}</span>
@@ -180,7 +180,7 @@
 <script setup>
 // @ts-check
 import { computed, reactive, ref } from 'vue'
-import { ChevronRight, Folder, RefreshCw, Sparkles } from 'lucide-vue-next'
+import { ChevronRight, Folder, RefreshCw, SlidersHorizontal } from 'lucide-vue-next'
 import { store, actions } from '../store'
 import CategoryNode from './CategoryNode.vue'
 

@@ -63,7 +63,7 @@
       title="自动识别"
       keywords="自动 识别 逐字稿 写回 样例 录音 转写 语种"
     >
-      <template #icon><Sparkles :size="16" :stroke-width="1.8" /></template>
+      <template #icon><Mic :size="16" :stroke-width="1.8" /></template>
 
       <SettingRow
         title="连接时自动识别"
@@ -132,7 +132,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { AudioLines, Mic, Sparkles } from 'lucide-vue-next'
+import { AudioLines, Mic } from 'lucide-vue-next'
 import { actions, say, store } from '../../store'
 import { useSettingsStore } from '../../store/settings'
 import SettingsSection from '../ui/SettingsSection.vue'

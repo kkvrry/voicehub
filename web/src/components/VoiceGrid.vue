@@ -71,7 +71,7 @@ import {
   FolderSearch,
   Loader2,
   SearchX,
-  Sparkles,
+  SlidersHorizontal,
   TriangleAlert,
 } from 'lucide-vue-next'
 import { actions, store, visibleVoices } from '../store'
@@ -179,7 +179,7 @@ const selectedEntry = computed(
 /** 空状态的头像跟着原因走：筛没了、分类空、还是整库没扫。 */
 const emptyIcon = computed(() => {
   if (hasAnyFilter.value) return SearchX
-  if (store.selection.kind === 'design') return Sparkles
+  if (store.selection.kind === 'design') return SlidersHorizontal
   if (store.selection.kind === 'platform') return FolderSearch
   return FolderOpen
 })

@@ -49,12 +49,12 @@
 <script setup>
 // @ts-check
 import { computed } from 'vue'
-import { AudioLines, Mic, Volume2, Sparkles } from 'lucide-vue-next'
+import { AudioLines, Cpu, Mic, Volume2 } from 'lucide-vue-next'
 import { actions, store } from '../store'
 import { SOURCES as RAW_SOURCES } from '../store/audio'
 
 /** @type {Record<string, any>} */
-const ICONS = { record: Mic, loopback: Volume2, engine: Sparkles }
+const ICONS = { record: Mic, loopback: Volume2, engine: Cpu }
 const SOURCES = RAW_SOURCES.map((item) => ({ ...item, icon: ICONS[item.key] }))
 
 /** @type {import('vue').ComputedRef<Record<string, number>>} */

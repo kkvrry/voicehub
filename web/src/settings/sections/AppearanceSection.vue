@@ -208,25 +208,25 @@ const accentOptions: Array<{ value: AccentKey; label: string; gradient: string; 
   {
     value: 'azure',
     label: '冰蓝',
-    gradient: 'linear-gradient(135deg, #2f7bff, #7c6cff)',
+    gradient: '#2f7bff',
     tint: 'rgba(47, 123, 255, 0.55)',
   },
   {
     value: 'indigo',
     label: '靛蓝',
-    gradient: 'linear-gradient(135deg, #4b5cf5, #7a6cff)',
+    gradient: '#4b5cf5',
     tint: 'rgba(75, 92, 245, 0.55)',
   },
   {
     value: 'violet',
     label: '紫晶',
-    gradient: 'linear-gradient(135deg, #7b5cf0, #b06cff)',
+    gradient: '#7b5cf0',
     tint: 'rgba(123, 92, 240, 0.55)',
   },
   {
     value: 'teal',
     label: '青碧',
-    gradient: 'linear-gradient(135deg, #0f9bb8, #3fc9b0)',
+    gradient: '#0f9bb8',
     tint: 'rgba(15, 155, 184, 0.55)',
   },
 ]

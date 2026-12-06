@@ -828,7 +828,7 @@ select.field-sm {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--sh-accent), var(--sh-accent-2));
+  background: var(--sh-accent);
   color: var(--sh-accent-contrast);
   cursor: pointer;
   transition: filter var(--sh-t-fast) var(--sh-ease), transform var(--sh-t-fast) var(--sh-ease);

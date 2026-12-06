@@ -46,7 +46,7 @@
             aria-label="使用设计音色"
             @click.stop="designOpen = true"
           >
-            <Sparkles :size="14" :stroke-width="1.8" />
+            <SlidersHorizontal :size="14" :stroke-width="1.8" />
           </button>
         </div>
       </div>
@@ -256,7 +256,7 @@
 <script setup>
 // @ts-check
 import { computed, ref } from 'vue'
-import { Mic, Pause, Play, Sparkles } from 'lucide-vue-next'
+import { Mic, Pause, Play, SlidersHorizontal } from 'lucide-vue-next'
 import { actions, say, store, vocab } from '../store'
 import { useSettingsStore } from '../store/settings'
 import { useAvatarImage } from '../composables/avatar'

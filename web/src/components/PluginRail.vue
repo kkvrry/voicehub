@@ -192,12 +192,10 @@ onMounted(() => {
 .plugin-group-head {
   display: flex;
   align-items: baseline;
-  padding: 2px 10px 6px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--sh-text-4);
+  padding: 4px 10px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sh-text-3);
 }
 .plugin-group-count {
   margin-left: auto;
