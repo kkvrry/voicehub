@@ -111,7 +111,7 @@
           @click="takeRole(item)"
         >
           <span class="name">{{ item.name }}</span>
-          <span class="mode">{{ item.mode === 'tts' ? '配音' : '原声' }}</span>
+          <span class="mode">{{ item.mode === 'tts' ? '配音' : item.mode === 'rvc' ? '变声' : '原声' }}</span>
         </button>
       </div>
     </Popover>

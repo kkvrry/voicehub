@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import shutil
 import time
+import uuid
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -16,10 +17,15 @@ from app.infra.audioprobe import probe_duration
 from app.infra.loghub import CHANNEL
 from app.producers.base import ProducerError
 from app.producers.builtin.dubbing.helpers import (
+    _TRIM_SEGMENTS_PER_CALL,
     _assembly_message,
     _export_message,
     _file_time,
+    _publish_media,
+    cuts_of,
     is_dubbed,
+    keep_ranges,
+    remap_subtitles,
 )
 from app.producers.builtin.dubbing.settings import LOUDNESS_TARGETS
 from app.usecase import assembly
@@ -246,17 +252,37 @@ class _MixMixin:
             except assembly.AssemblyError as exc:
                 raise ProducerError(str(exc)) from exc
             tracks.append((bed, level))
+        cuts = cuts_of(project)
+        duration_ms = int(project.get("duration_ms") or 0)
+        keeps = keep_ranges(duration_ms, cuts) if cuts else []
+        if cuts and not keeps:
+            raise ProducerError("裁剪区间覆盖了整条片子，无法输出混音。")
+        raw_mix = (work / "mix-full.wav") if cuts else (out / "mix.wav")
         try:
             assembly.mix_tracks(
                 tracks,
-                out / "mix.wav",
+                raw_mix,
                 loudnorm=LOUDNESS_TARGETS.get(settings.loudness, ""),
                 check=check,
             )
         except assembly.AssemblyError as exc:
             raise ProducerError(str(exc)) from exc
+        if cuts:
+            self._trim_audio(
+                raw_mix,
+                out / "mix.wav",
+                keeps,
+                total_ms=duration_ms,
+                work=work,
+                check=check,
+            )
         mix = out / "mix.wav"
-        duration = probe_duration(mix) or plan.duration
+        fallback_duration = (
+            sum(end_ms - start_ms for start_ms, end_ms in keeps) / 1000.0
+            if cuts
+            else plan.duration
+        )
+        duration = probe_duration(mix) or fallback_duration
 
         if check is not None:
             check()
@@ -273,6 +299,8 @@ class _MixMixin:
             for cue in (*missing, *kept)
         ]
         entries.sort(key=lambda item: item[0])
+        if cuts:
+            entries = remap_subtitles(entries, cuts, duration_ms)
         written = self._write_subtitles_for(
             project_id, entries, stem=subtitle_stem or None
         )
@@ -303,6 +331,7 @@ class _MixMixin:
             f" / 待配 {len(missing)} 段 / {duration:.1f}s"
             f" / 变速 {len(plan.fitted)} / 截断 {len(truncated)}"
             f"{' / 分轨（伴奏保留）' if stems is not None else ''}"
+            f"{f' / 裁剪 {len(cuts)} 段' if cuts else ''}"
             f" / {elapsed:.1f}s",
             source="dubbing",
             project=project_id,
@@ -317,6 +346,7 @@ class _MixMixin:
             max_speed=settings.max_speed,
             loudness=settings.loudness,
             stems=stems is not None,
+            cuts=len(cuts),
             dub_gain=dub_gain,
             original_gain=level,
             accompaniment_gain=accompaniment_gain,
@@ -458,6 +488,232 @@ class _MixMixin:
         )
         return target
 
+    def _trim_audio(
+        self,
+        source: Path,
+        target: Path,
+        keeps: Sequence[tuple[int, int]],
+        *,
+        total_ms: int,
+        work: Path,
+        check: Callable[[], None] | None = None,
+    ) -> Path:
+        """按互补保留区间对混音做 ``atrim + asetpts + concat``，原子替换 ``target``。"""
+        binary = ffmpeg_tools.find_ffmpeg()
+        if not binary:
+            raise ProducerError("裁剪混音需要 ffmpeg：本机未找到。")
+        if not keeps:
+            raise ProducerError("没有可保留的音频区间。")
+        total_s = max(total_ms, keeps[-1][1]) / 1000.0
+
+        def run_chunk(chunk: Sequence[tuple[int, int]], dest: Path) -> None:
+            if check is not None:
+                check()
+            if len(chunk) == 1:
+                start_s, end_s = chunk[0][0] / 1000.0, chunk[0][1] / 1000.0
+                graph = (
+                    f"[0:a]aresample=44100,aformat=channel_layouts=stereo,"
+                    f"apad=whole_dur={total_s:.3f},"
+                    f"atrim=start={start_s:.3f}:end={end_s:.3f},asetpts=PTS-STARTPTS[out]"
+                )
+            else:
+                count = len(chunk)
+                split_outs = "".join(f"[s{i}]" for i in range(count))
+                chains = [
+                    (
+                        f"[0:a]aresample=44100,aformat=channel_layouts=stereo,"
+                        f"apad=whole_dur={total_s:.3f},asplit={count}{split_outs}"
+                    )
+                ]
+                for index, (start_ms, end_ms) in enumerate(chunk):
+                    chains.append(
+                        f"[s{index}]atrim=start={start_ms / 1000.0:.3f}:"
+                        f"end={end_ms / 1000.0:.3f},asetpts=PTS-STARTPTS[a{index}]"
+                    )
+                joined = "".join(f"[a{i}]" for i in range(count))
+                chains.append(f"{joined}concat=n={count}:v=0:a=1[out]")
+                graph = ";".join(chains)
+            command = [
+                binary, "-hide_banner", "-nostdin", "-y", "-v", "error",
+                "-i", str(source),
+                "-filter_complex", graph,
+                "-map", "[out]",
+                "-vn", "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
+                str(dest),
+            ]
+            try:
+                ffmpeg_tools.run_ffmpeg(command, timeout=900, what="裁剪混音")
+            except ffmpeg_tools.FfmpegError as exc:
+                raise ProducerError(str(exc)) from exc
+            if not dest.is_file() or dest.stat().st_size <= 44:
+                raise ProducerError(f"裁剪混音失败：ffmpeg 没有写出有效音频（{dest.name}）。")
+
+        scratch = work / f"mix-cut-{uuid.uuid4().hex[:8]}.wav"
+        parts: list[Path] = []
+        try:
+            if len(keeps) <= _TRIM_SEGMENTS_PER_CALL:
+                run_chunk(keeps, scratch)
+            else:
+                for offset in range(0, len(keeps), _TRIM_SEGMENTS_PER_CALL):
+                    part = work / f"mix-cut-part-{offset // _TRIM_SEGMENTS_PER_CALL:03d}.wav"
+                    run_chunk(keeps[offset : offset + _TRIM_SEGMENTS_PER_CALL], part)
+                    parts.append(part)
+                try:
+                    assembly.concat_audio(
+                        parts,
+                        scratch,
+                        work_dir=work,
+                        options=assembly.AssemblyOptions(channels=2, rate=44100),
+                        check=check,
+                    )
+                except assembly.AssemblyError as exc:
+                    raise ProducerError(str(exc)) from exc
+            try:
+                _publish_media(scratch, target)
+            except OSError as exc:
+                raise ProducerError(
+                    "裁剪后的混音写不进去：可能有播放器正占用它，先停止试听再试。"
+                ) from exc
+        finally:
+            scratch.unlink(missing_ok=True)
+            for part in parts:
+                part.unlink(missing_ok=True)
+        return target
+
+    def _export_trimmed_video(
+        self,
+        video: Path,
+        audio: Path,
+        target: Path,
+        *,
+        keeps: Sequence[tuple[int, int]],
+        subtitles: Path | None = None,
+        bitrate: str = "192k",
+        work: Path,
+        check: Callable[[], None] | None = None,
+    ) -> Path:
+        """按保留区间裁剪视频流（``trim + setpts + concat``）并与裁后混音封装为 MP4。"""
+        if not video.is_file():
+            raise ProducerError(f"封装成片：源文件不存在（{video}）。")
+        if not audio.is_file():
+            raise ProducerError(f"封装成片：新音轨不存在（{audio}）。")
+        if subtitles is not None and not subtitles.is_file():
+            raise ProducerError(f"封装成片：字幕文件不存在（{subtitles}）。")
+        binary = ffmpeg_tools.find_ffmpeg()
+        if not binary:
+            raise ProducerError("封装成片需要 ffmpeg：本机未找到。")
+        if not keeps:
+            raise ProducerError("没有可保留的视频区间。")
+
+        def build_video_graph(chunk: Sequence[tuple[int, int]]) -> str:
+            if len(chunk) == 1:
+                start_s, end_s = chunk[0][0] / 1000.0, chunk[0][1] / 1000.0
+                return (
+                    f"[0:v:0]trim=start={start_s:.3f}:end={end_s:.3f},"
+                    f"setpts=PTS-STARTPTS[vout]"
+                )
+            count = len(chunk)
+            split_outs = "".join(f"[vs{i}]" for i in range(count))
+            chains = [f"[0:v:0]split={count}{split_outs}"]
+            for index, (start_ms, end_ms) in enumerate(chunk):
+                chains.append(
+                    f"[vs{index}]trim=start={start_ms / 1000.0:.3f}:"
+                    f"end={end_ms / 1000.0:.3f},setpts=PTS-STARTPTS[v{index}]"
+                )
+            joined = "".join(f"[v{i}]" for i in range(count))
+            chains.append(f"{joined}concat=n={count}:v=1:a=0[vout]")
+            return ";".join(chains)
+
+        target.parent.mkdir(parents=True, exist_ok=True)
+        parts: list[Path] = []
+        listing = work / f"vcut-{uuid.uuid4().hex[:8]}.concat.txt"
+        try:
+            if len(keeps) <= _TRIM_SEGMENTS_PER_CALL:
+                if check is not None:
+                    check()
+                command = [
+                    binary, "-hide_banner", "-nostdin", "-y", "-v", "error",
+                    "-i", str(video),
+                    "-i", str(audio),
+                ]
+                if subtitles is not None:
+                    command += ["-i", str(subtitles)]
+                command += [
+                    "-filter_complex", build_video_graph(keeps),
+                    "-map", "[vout]",
+                    "-map", "1:a:0",
+                ]
+                if subtitles is not None:
+                    command += ["-map", "2:0"]
+                command += [
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                    "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", bitrate,
+                ]
+                if subtitles is not None:
+                    command += ["-c:s", "mov_text", "-metadata:s:s:0", "language=chi"]
+                command.append(str(target))
+                ffmpeg_tools.run_ffmpeg(
+                    command, timeout=3600, what=f"裁剪封装成片（{video.name}）"
+                )
+            else:
+                for offset in range(0, len(keeps), _TRIM_SEGMENTS_PER_CALL):
+                    if check is not None:
+                        check()
+                    chunk = keeps[offset : offset + _TRIM_SEGMENTS_PER_CALL]
+                    part = (
+                        work
+                        / f"vcut-{offset // _TRIM_SEGMENTS_PER_CALL:03d}-{uuid.uuid4().hex[:6]}.mp4"
+                    )
+                    cmd = [
+                        binary, "-hide_banner", "-nostdin", "-y", "-v", "error",
+                        "-i", str(video),
+                        "-filter_complex", build_video_graph(chunk),
+                        "-map", "[vout]", "-an",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                        "-pix_fmt", "yuv420p",
+                        str(part),
+                    ]
+                    ffmpeg_tools.run_ffmpeg(
+                        cmd, timeout=3600, what=f"裁剪视频分片（{video.name}）"
+                    )
+                    parts.append(part)
+                if check is not None:
+                    check()
+                listing.write_text(
+                    "\n".join(
+                        "file '" + item.as_posix().replace("'", "'\\''") + "'"
+                        for item in parts
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+                command = [
+                    binary, "-hide_banner", "-nostdin", "-y", "-v", "error",
+                    "-f", "concat", "-safe", "0", "-i", str(listing),
+                    "-i", str(audio),
+                ]
+                if subtitles is not None:
+                    command += ["-i", str(subtitles)]
+                command += ["-map", "0:v:0", "-map", "1:a:0"]
+                if subtitles is not None:
+                    command += ["-map", "2:0"]
+                command += ["-c:v", "copy", "-c:a", "aac", "-b:a", bitrate]
+                if subtitles is not None:
+                    command += ["-c:s", "mov_text", "-metadata:s:s:0", "language=chi"]
+                command.append(str(target))
+                ffmpeg_tools.run_ffmpeg(
+                    command, timeout=3600, what=f"裁剪封装成片（{video.name}）"
+                )
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
+        finally:
+            listing.unlink(missing_ok=True)
+            for part in parts:
+                part.unlink(missing_ok=True)
+        return target
+
 
     def _export_service(
         self,
@@ -535,15 +791,32 @@ class _MixMixin:
             check()
         if stage is not None:
             stage(4, "封装成片")
+        project = self._project(project_id)
+        cuts = cuts_of(project)
         try:
             if project["kind"] == "video":
-                ffmpeg_tools.mux_media(
-                    self.source_file(project),
-                    mix,
-                    target,
-                    subtitles=subtitle,
-                    bitrate=settings.bitrate,
-                )
+                if cuts:
+                    keeps = keep_ranges(int(project.get("duration_ms") or 0), cuts)
+                    if not keeps:
+                        raise ProducerError("裁剪区间覆盖了整条片子，无法导出。")
+                    self._export_trimmed_video(
+                        self.source_file(project),
+                        mix,
+                        target,
+                        keeps=keeps,
+                        subtitles=subtitle,
+                        bitrate=settings.bitrate,
+                        work=self._work(project_id, "assemble"),
+                        check=check,
+                    )
+                else:
+                    ffmpeg_tools.mux_media(
+                        self.source_file(project),
+                        mix,
+                        target,
+                        subtitles=subtitle,
+                        bitrate=settings.bitrate,
+                    )
             else:
                 ffmpeg_tools.encode_audio(mix, target, bitrate=settings.bitrate)
         except ffmpeg_tools.FfmpegError as exc:
@@ -555,6 +828,7 @@ class _MixMixin:
             f"导出完成：{target.name}（{size / 1024 / 1024:.1f} MB）"
             f" · 容器 {suffix} · 码率 {settings.bitrate if suffix != 'wav' else 'PCM'}"
             f" · 字幕 {'轨' if subtitle else (settings.subtitle_formats or '无')}"
+            f"{f' · 裁剪 {len(cuts)} 段' if cuts else ''}"
             f" · {elapsed:.1f}s",
             source="dubbing",
             project=project_id,
@@ -567,6 +841,7 @@ class _MixMixin:
             fit=settings.fit,
             max_speed=settings.max_speed,
             loudness=settings.loudness,
+            cuts=len(cuts),
             blocked=blockers,
             allow_incomplete=allow_incomplete,
             elapsed=round(elapsed, 1),

@@ -155,7 +155,7 @@
 
 ## 7. 实现边界
 
-- `SynthesisRequest` 将 `text`、`voice_id`、`reference_audio`、`reference_text`、`emotion`、`format` 作为一等字段；其余参数经 `extra` 传入，由映射表按名称读取。
+- `SynthesisRequest` 将 `text`、`voice_id`、`reference_audio`、`reference_text`、`emotion`、`format` 作为一等字段；其余参数经 `extra` 传入，由映射表按名称读取。声明 `voice_conversion=True` 的变声引擎允许 `text` 为空，待转换的源音频路径经 `extra["source_audio"]` 传入。
 - `SPEC_FIELDS` 是界面与参数映射页的规范清单，不等于 `SynthesisRequest` 的字段表：`seed` 在 `SPEC_FIELDS` 里但走 `extra`，`reference_text` 是请求字段但不在 `SPEC_FIELDS` 里。
 - 引擎的映射表通过 `ParamMapping` 声明落点、换算与说明；`unsupported()` 声明无落点项；`cautions` 声明跨参数约束。
 - 新增参数时，修改 `request_spec.py` 与需要支持的引擎映射表；前端与 API 形状不变。

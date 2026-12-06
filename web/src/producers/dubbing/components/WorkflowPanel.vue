@@ -125,20 +125,12 @@
                 :class="{ 'is-open': openParams === step.key }"
                 :aria-expanded="openParams === step.key"
                 :title="`${step.label}参数`"
-                @click="toggleParams(step.key)"
+                @click="toggleParams(step.key, $event)"
               >
                 <SlidersHorizontal :size="12" :stroke-width="1.8" />
                 参数
-                <ChevronDown :size="12" :stroke-width="1.8" />
               </button>
             </div>
-
-            <StepParams
-              v-if="hasParams(step.key) && openParams === step.key"
-              :step-key="step.key"
-              :step-label="step.label"
-              @saved="onParamsSaved"
-            />
           </div>
         </li>
       </ol>
@@ -180,14 +172,14 @@
             </button>
           </li>
         </ul>
-        <p v-else class="flow-none">转录或导入字幕后，字幕会先列在这里；导出成片后视频也在这。</p>
+        <p v-else class="flow-none">暂无成品</p>
       </div>
     </div>
 
     <div class="dub-col-foot">
       <div class="dub-mixer-head">
         <span class="t">混音</span>
-        <span class="n">−60 dB 为静音</span>
+        <span class="n">−60 dB 静音</span>
       </div>
       <div class="dub-mixer" aria-label="轨道音量">
         <label class="dub-field">
@@ -199,6 +191,7 @@
             step="1"
             :value="dubGain"
             :disabled="!project"
+            @input="onTrackGainInput('dub_gain', $event)"
             @change="onTrackGain('dub_gain', $event)"
           />
           <b>{{ trackGainLabel(dubGain) }}</b>
@@ -212,6 +205,7 @@
             step="1"
             :value="originalGain"
             :disabled="!project"
+            @input="onTrackGainInput('original_gain', $event)"
             @change="onTrackGain('original_gain', $event)"
           />
           <b>{{ trackGainLabel(originalGain) }}</b>
@@ -225,6 +219,7 @@
             step="1"
             :value="accompanimentGain"
             :disabled="!project"
+            @input="onTrackGainInput('accompaniment_gain', $event)"
             @change="onTrackGain('accompaniment_gain', $event)"
           />
           <b>{{ trackGainLabel(accompanimentGain) }}</b>
@@ -232,6 +227,22 @@
       </div>
       <p class="dub-hint">{{ mixerHint }}</p>
     </div>
+
+    <Popover
+      :open="Boolean(openParams)"
+      :anchor="paramsAnchor || undefined"
+      :width="340"
+      :label="`${openParamsLabel}参数`"
+      @close="closeParams"
+    >
+      <StepParams
+        v-if="openParams"
+        :step-key="openParams"
+        :step-label="openParamsLabel"
+        @saved="onParamsSaved"
+        @close="closeParams"
+      />
+    </Popover>
   </aside>
 </template>
 
@@ -239,10 +250,9 @@
 // @ts-check
 // 右列：步骤状态、每一步的模型与参数、唯一主动作与成品。
 // 状态由后端算（detail.steps），参数归属由 settings schema 的 `step` 声明。
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   Check,
-  ChevronDown,
   FileAudio,
   FileText,
   FileVideo,
@@ -250,6 +260,7 @@ import {
   Loader2,
   SlidersHorizontal,
 } from 'lucide-vue-next'
+import Popover from '../../../components/ui/Popover.vue'
 import StepParams from './StepParams.vue'
 import {
   assemble,
@@ -394,7 +405,7 @@ async function ensureHostLists() {
 
 const running = computed(() => state.detail?.job?.state === 'running')
 const busy = computed(() => Boolean(state.busy) || running.value)
-const jobKey = computed(() => JOB_STEPS[state.detail?.job?.kind] || '')
+const jobKey = computed(() => JOB_STEPS[state.detail?.job?.kind || ''] || '')
 
 /** 分轨是可选项，不占必做进度：否则全部必做步骤做完了，进度仍永远差一截。 */
 const trackedSteps = computed(() =>
@@ -438,7 +449,7 @@ watch(
   () => {
     const list = stemModels.value
     if (list.some((model) => model.id === state.separationModel)) return
-    const current = separation.value.model
+    const current = separation.value.model || ''
     state.separationModel = list.some((model) => model.id === current)
       ? current
       : list[0]?.id || ''
@@ -490,10 +501,24 @@ function hasParams(key) {
   return Boolean(stepParamKeys.value[key]?.length)
 }
 
-/** @param {string} key */
-function toggleParams(key) {
-  openParams.value = openParams.value === key ? '' : key
-  void nextTick(checkMore)
+const paramsAnchor = ref(/** @type {HTMLElement | null} */ (null))
+const openParamsLabel = computed(
+  () => steps.value.find((/** @type {any} */ item) => item.key === openParams.value)?.label || ''
+)
+
+function closeParams() {
+  openParams.value = ''
+  paramsAnchor.value = null
+}
+
+/** @param {string} key @param {MouseEvent} [event] */
+function toggleParams(key, event) {
+  if (openParams.value === key) {
+    closeParams()
+    return
+  }
+  paramsAnchor.value = /** @type {HTMLElement | null} */ (event?.currentTarget || null)
+  openParams.value = key
 }
 
 async function onParamsSaved() {
@@ -535,11 +560,11 @@ const engineLabels = computed(() => {
 
 /** 配音这一步用哪些引擎：让"模型是什么"在不展开角色条时也看得见。 */
 const castLine = computed(() => {
-  const tts = roles.value.filter((/** @type {any} */ role) => role.mode === 'tts')
-  if (!tts.length) return '全部角色保留原声'
+  const cast = roles.value.filter((/** @type {any} */ role) => role.mode !== 'original')
+  if (!cast.length) return '全部角色保留原声'
   const used = [
     ...new Set(
-      tts
+      cast
         .filter((/** @type {any} */ role) => role.voice_id && role.engine)
         .map((/** @type {any} */ role) => engineLabels.value.get(role.engine) || role.engine)
     ),
@@ -561,10 +586,27 @@ const progressWidth = computed(() => {
   return `${Math.min(100, Math.round((current.done / current.total) * 100))}%`
 })
 
-const dubGain = computed(() => Number(project.value?.options?.dub_gain ?? 0))
-const originalGain = computed(() => Number(project.value?.options?.original_gain ?? 0))
+/** 拖动滑块时本地实时显示 dB 数值，松手再落库。 */
+const draftGain = reactive(
+  /** @type {Record<string, number | null>} */ ({
+    dub_gain: null,
+    original_gain: null,
+    accompaniment_gain: null,
+  })
+)
+
+const dubGain = computed(() =>
+  draftGain.dub_gain !== null ? draftGain.dub_gain : Number(project.value?.options?.dub_gain ?? 0)
+)
+const originalGain = computed(() =>
+  draftGain.original_gain !== null
+    ? draftGain.original_gain
+    : Number(project.value?.options?.original_gain ?? 0)
+)
 const accompanimentGain = computed(() =>
-  Number(project.value?.options?.accompaniment_gain ?? 0)
+  draftGain.accompaniment_gain !== null
+    ? draftGain.accompaniment_gain
+    : Number(project.value?.options?.accompaniment_gain ?? 0)
 )
 
 /** @param {number} value */
@@ -573,9 +615,21 @@ function trackGainLabel(value) {
 }
 
 /** @param {string} key @param {Event} event */
-function onTrackGain(key, event) {
+function onTrackGainInput(key, event) {
   const target = /** @type {HTMLInputElement | null} */ (event.target)
-  void saveTrackGain(key, Number(target?.value || 0))
+  draftGain[key] = Number(target?.value || 0)
+}
+
+/** @param {string} key @param {Event} event */
+async function onTrackGain(key, event) {
+  const target = /** @type {HTMLInputElement | null} */ (event.target)
+  const val = Number(target?.value || 0)
+  draftGain[key] = val
+  try {
+    await saveTrackGain(key, val)
+  } finally {
+    draftGain[key] = null
+  }
 }
 
 const mixerHint = computed(() =>
@@ -1005,18 +1059,32 @@ function pad(value) {
 .flow-params-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   height: 24px;
   margin-left: auto;
-  padding: 0 3px;
-  border: 0;
-  background: none;
-  color: var(--sh-text-4);
+  padding: 0 8px;
+  border: 1px solid var(--sh-line-soft);
+  border-radius: var(--sh-r-xs);
+  background: var(--sh-field);
+  color: var(--sh-text-3);
   font-size: 10.5px;
+  transition: border-color var(--sh-t-fast) ease, color var(--sh-t-fast) ease, background var(--sh-t-fast) ease;
 }
 
 .flow-params-toggle:hover {
+  border-color: var(--sh-line);
+  color: var(--sh-text);
+}
+
+.flow-params-toggle.is-open {
+  border-color: var(--sh-accent-ring);
+  background: var(--sh-accent-soft);
   color: var(--sh-accent);
+}
+
+.flow-params-toggle:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--sh-accent-ring);
 }
 
 .flow-params-toggle svg:last-child {

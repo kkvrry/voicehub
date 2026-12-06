@@ -11,14 +11,14 @@
         :key="role.id"
         type="button"
         class="role-chip"
-        :class="{ 'is-on': role.id === activeRoleId, 'is-keep': role.mode !== 'tts' }"
+        :class="{ 'is-on': role.id === activeRoleId, 'is-keep': role.mode === 'original' }"
         :title="`${role.name}：${rollSummary(role)}`"
         @click="openRole(role, $event)"
       >
         <span class="role-main">
           <span class="role-name-row">
             <span class="role-name">{{ role.name }}</span>
-            <span class="role-mode">{{ role.mode === 'tts' ? '配音' : '原声' }}</span>
+            <span class="role-mode" :class="`is-${role.mode}`">{{ modeLabel(role.mode) }}</span>
           </span>
           <span class="role-voice" :title="voiceLabel(role)">{{ voiceLabel(role) }}</span>
         </span>
@@ -60,11 +60,35 @@
         </div>
 
         <div v-if="role.mode === 'tts'" class="rf-row is-stack">
-          <span class="rf-label">音色 <em>该角色 {{ roleCount(role) }} 段一起换</em></span>
+          <span class="rf-label">音色 <em>共 {{ roleCount(role) }} 段</em></span>
           <p class="rf-voice">{{ voiceLabel(role) }}</p>
-          <p class="rf-note">在左侧音色栏选一条音色，点卡片右端的「指定」交给这个角色。</p>
+          <p class="rf-note">在左侧音色栏点「指定」绑定。</p>
         </div>
-        <p v-else class="rf-note">保留源文件的声音，这一段不进合成清单。</p>
+        <div v-else-if="role.mode === 'rvc'" class="rf-row is-stack">
+          <span class="rf-label">变声音色 <em>共 {{ roleCount(role) }} 段</em></span>
+          <select
+            class="sh-field rf-select"
+            :value="role.voice_id"
+            :disabled="vcLoading"
+            aria-label="变声音色"
+            @change="onVoice(role, $event)"
+          >
+            <option value="">选择音色…</option>
+            <optgroup
+              v-for="group in voiceGroups"
+              :key="group.category"
+              :label="group.category"
+            >
+              <option v-for="item in group.items" :key="item.id" :value="item.id">
+                {{ item.name }}
+              </option>
+            </optgroup>
+          </select>
+          <p v-if="vcNote" class="rf-note">
+            {{ vcNote }}
+          </p>
+        </div>
+        <p v-else class="rf-note">保留原声，不参与合成。</p>
 
         <p class="rf-summary">{{ rollSummary(role) }}</p>
 
@@ -73,7 +97,7 @@
             <Trash2 :size="14" :stroke-width="1.8" />
             删除角色
           </button>
-          <span class="rf-hint">删除后它名下的段落退回旁白</span>
+          <span class="rf-hint">删除后段落归入旁白</span>
         </footer>
       </template>
     </Popover>
@@ -121,9 +145,11 @@ import {
   removeRole,
   roles,
 } from '../store'
+import { engineVoices } from '../api'
 
 const MODE_OPTIONS = [
   { value: 'tts', label: '配音' },
+  { value: 'rvc', label: '变声' },
   { value: 'original', label: '原声' },
 ]
 
@@ -133,9 +159,59 @@ const addOpen = ref(false)
 const addEl = ref(/** @type {any} */ (null))
 const newName = ref('')
 
+/** 变声引擎自己的音色清单：来自引擎设置，不入音色库，选完只存 id 与名字。 */
+const vcVoices = ref(/** @type {any[]} */ ([]))
+const vcReason = ref('')
+const vcLoading = ref(false)
+let vcLoadSeq = 0
+
 const role = computed(
   () => roles.value.find((/** @type {any} */ item) => item.id === roleOpen.value) || null
 )
+
+const voiceGroups = computed(() => {
+  const groups = new Map()
+  for (const item of vcVoices.value) {
+    const key = item.category || '音色'
+    if (!groups.has(key)) groups.set(key, { category: key, items: [] })
+    groups.get(key).items.push(item)
+  }
+  return [...groups.values()]
+})
+
+const vcNote = computed(() => {
+  if (vcLoading.value) return '正在读取音色…'
+  if (!vcVoices.value.length) {
+    return vcReason.value || '请到「引擎 → RVC 变声」配置音色目录'
+  }
+  return ''
+})
+
+/** @param {string} mode */
+function modeLabel(mode) {
+  if (mode === 'tts') return '配音'
+  if (mode === 'rvc') return '变声'
+  return '原声'
+}
+
+/** @param {any} role */
+async function loadVoices(role) {
+  const seq = ++vcLoadSeq
+  vcLoading.value = true
+  vcReason.value = ''
+  try {
+    const data = await engineVoices(String(role?.engine || 'rvc'))
+    if (seq !== vcLoadSeq) return
+    vcVoices.value = data?.items || []
+    vcReason.value = data?.ok ? '' : String(data?.reason || '')
+  } catch (error) {
+    if (seq !== vcLoadSeq) return
+    vcVoices.value = []
+    vcReason.value = String(/** @type {any} */ (error)?.message || error)
+  } finally {
+    if (seq === vcLoadSeq) vcLoading.value = false
+  }
+}
 
 /** @param {any} role */
 function mine(role) {
@@ -152,17 +228,18 @@ function roleCount(role) {
 /** @param {any} role */
 function rollSummary(role) {
   const list = mine(role)
-  if (!role || role.mode !== 'tts') return `${list.length} 段 · 原声`
+  if (!role || role.mode === 'original') return `${list.length} 段 · 原声`
   if (!role.voice_id) return `${list.length} 段 · 未选音色`
   const ready = list.filter(
     (/** @type {any} */ cue) => cue.dub && cue.audio && cue.state === 'ready'
   ).length
-  return `${list.length} 段 · ${ready} 已配音`
+  const verb = role.mode === 'rvc' ? '已变声' : '已配音'
+  return `${list.length} 段 · ${ready} ${verb}`
 }
 
 /** @param {any} role */
 function voiceLabel(role) {
-  if (!role || role.mode !== 'tts') return '保留源文件的声音'
+  if (!role || role.mode === 'original') return '保留原声'
   if (!role.voice_id) return '未选音色'
   return role.voice_name || `${role.engine} / ${role.voice_id}`
 }
@@ -171,6 +248,7 @@ function voiceLabel(role) {
 function openRole(role, event) {
   roleAnchor.value = event.currentTarget
   roleOpen.value = roleOpen.value === role.id ? '' : role.id
+  if (role.mode === 'rvc') void loadVoices(role)
 }
 
 /** @param {any} role @param {Event} event */
@@ -191,6 +269,16 @@ function onMode(role, value) {
   const mode = String(value)
   if (mode === role.mode) return
   void patchRole(role, { mode })
+  // 切到变声就把引擎里的音色清单摆出来：音色是在引擎设置里配的，这里只挑。
+  if (mode === 'rvc') void loadVoices(role)
+}
+
+/** @param {any} role @param {Event} event */
+async function onVoice(role, event) {
+  const target = /** @type {HTMLSelectElement | null} */ (event.target)
+  const id = String(target?.value || '')
+  const found = vcVoices.value.find((/** @type {any} */ item) => item.id === id)
+  await patchRole(role, { voice_id: id, voice_name: found?.name || id })
 }
 
 async function create() {
@@ -314,12 +402,23 @@ async function remove(role) {
 
 .role-mode {
   flex: none;
-  padding: 0 4px;
+  padding: 0 5px;
   border-radius: 4px;
   background: var(--sh-chip);
   color: var(--sh-text-3);
   font-size: 9.5px;
-  line-height: 14px;
+  font-weight: 600;
+  line-height: 15px;
+}
+
+.role-mode.is-tts {
+  background: var(--sh-accent-soft);
+  color: var(--sh-accent);
+}
+
+.role-mode.is-rvc {
+  background: var(--sh-ok-soft);
+  color: var(--sh-ok);
 }
 
 .role-voice {
@@ -407,6 +506,12 @@ async function remove(role) {
   font-size: 11.5px;
   color: var(--sh-text-2);
   word-break: break-all;
+}
+
+/* 变声音色：引擎自带清单通常只有几十条，原生下拉够用，也省得再养一个弹层。 */
+.rf-select {
+  width: 100%;
+  min-width: 0;
 }
 
 .rf-note {

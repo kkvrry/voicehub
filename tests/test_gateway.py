@@ -167,6 +167,31 @@ class FakeMarkEngine(EnginePlugin):
         return SynthesisResult(audio=b"ID3-fake", format="mp3")
 
 
+class FakeVcEngine(EnginePlugin):
+    """变声引擎：吃音频不吃文本，正文为空是正常形状（RVC 那一类）。"""
+
+    key = "fake_vc"
+    label = "假变声引擎"
+    seen = None
+
+    def capabilities(self) -> Capabilities:
+        return Capabilities(voice_listing=True, voice_conversion=True)
+
+    def synthesis_spec(self) -> SynthesisSpec:
+        # 什么都不要求：文本不是输入，源音频走 extra。
+        return SynthesisSpec(requires=(), formats=("wav",))
+
+    def dynamic_mappings(self) -> dict[str, tuple[str, str]]:
+        return {"source_audio": ("request.audio", "要变声的源音频路径。")}
+
+    async def list_voices(self, cfg) -> VoiceList:
+        return VoiceList(items=(VoiceMeta(id="manthos", name="Manthos"),))
+
+    async def synthesize(self, cfg, req) -> SynthesisResult:
+        type(self).seen = req
+        return SynthesisResult(audio=b"RIFF-vc", format="wav")
+
+
 ENGINES = {
     engine.key: engine
     for engine in (
@@ -177,6 +202,7 @@ ENGINES = {
         FakeFoldedEngine(),
         FakePlainEngine(),
         FakeMarkEngine(),
+        FakeVcEngine(),
     )
 }
 
@@ -565,6 +591,27 @@ class TestRoute:
             asyncio.run(synthesize(
                 scanned, engine_key="fake_ref", voice_id=hutao.id, text="  ", engines=ENGINES
             ))
+
+    def test_voice_conversion_runs_without_text(self, scanned):
+        """声明了变声能力的引擎：正文为空照发，源音频与音色原样到插件手里。
+
+        网关的空正文判据从此看**能力**，不看引擎名字——以后再加一台变声引擎，
+        不必回来改这一层。
+        """
+        FakeVcEngine.seen = None
+        result = asyncio.run(synthesize(
+            scanned,
+            engine_key="fake_vc",
+            voice_id="manthos",
+            text="",
+            extra={"source_audio": "C:/tmp/line.wav"},
+            engines=ENGINES,
+        ))
+        assert result.audio == b"RIFF-vc"
+        assert FakeVcEngine.seen is not None
+        assert FakeVcEngine.seen.text == ""
+        assert FakeVcEngine.seen.voice_id == "manthos"
+        assert FakeVcEngine.seen.extra["source_audio"] == "C:/tmp/line.wav"
 
     def test_missing_reference_text_blocks_the_call(self, scanned):
         """主样例没文本时，参考类引擎的请求在**发出去之前**被拦下。"""

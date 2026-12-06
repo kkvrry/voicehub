@@ -11,9 +11,13 @@ const PANEL_KEY = 'vh.dubbing.panel'
 const PANEL_MAX_KEY = 'vh.dubbing.panel-max'
 
 /**
- * @typedef {Record<string, any>} DubbingCue
- * @typedef {Record<string, any>} DubbingRole
- * @typedef {Record<string, any>} DubbingJob
+ * @typedef {import('./types').DubbingCue} DubbingCue
+ * @typedef {import('./types').DubbingRole} DubbingRole
+ * @typedef {import('./types').DubbingJob} DubbingJob
+ * @typedef {import('./types').DubbingCut} DubbingCut
+ * @typedef {import('./types').DubbingDetail} DubbingDetail
+ * @typedef {import('./types').DubbingCueEffectiveStatus} DubbingCueEffectiveStatus
+ * @typedef {import('./types').TimelineCommandKind} TimelineCommandKind
  */
 
 /** @param {string} key */
@@ -22,30 +26,40 @@ function readNumber(key) {
   return Number.isFinite(value) && value > 0 ? value : 0
 }
 
-export const state = reactive(/** @type {any} */ ({
+export const state = reactive({
   loaded: false,
-  projects: [],
+  projects: /** @type {Record<string, any>[]} */ ([]),
   storage: '',
   asr: { ready: false, note: '' },
   currentId: '',
-  detail: null,
+  detail: /** @type {DubbingDetail | null} */ (null),
   /** 下区视图：时间轴 / 字幕，同一块区域二选一。默认字幕——配音的日常动作是改字与听音。 */
-  view: 'subtitle',
+  view: /** @type {'timeline' | 'subtitle'} */ ('subtitle'),
   /** 预览上的字幕叠加：off | text | role。 */
-  overlay: 'role',
+  overlay: /** @type {'off' | 'text' | 'role'} */ ('role'),
   /** 下区高度（px）。0 = 按窗口比例算一个默认值，拖动分隔条后是用户定的像素。 */
   panelHeight: readNumber(PANEL_KEY),
   /** 下区占满整列：改字幕时把预览整块收起来。 */
   panelMax: window.localStorage.getItem(PANEL_MAX_KEY) === '1',
   selectedCue: '',
   /** 多选：字幕表里勾中的段；批量改角色 / 配音 / 删除都读这一份。 */
-  selectedIds: [],
+  selectedIds: /** @type {string[]} */ ([]),
   /** 上一次勾选的位置：Shift 连选取它到当前行。 */
   anchorId: '',
   playTime: 0,
   playing: false,
+  /** 预览播放倍速（0.75 / 1 / 1.25 / 1.5 / 2）。 */
+  playbackRate: 1,
+  /** 时间轴缩放倍数（1–16）与待提交裁剪入/出点（ms）。 */
+  timelineZoom: 1,
+  cutInMs: /** @type {number | null} */ (null),
+  cutOutMs: /** @type {number | null} */ (null),
   /** 让预览媒体跳到某个时间点：`n` 递增，组件只在变化时执行一次。 */
   seek: { at: 0, n: 0 },
+  /** 触发预览播放/暂停切换（全局 Space 快捷键）。 */
+  playToggle: { n: 0 },
+  /** 路由到时间轴视图的快捷键指令（split / merge / delete / set-in / set-out）。 */
+  timelineCmd: { kind: /** @type {TimelineCommandKind | ''} */ (''), n: 0 },
   /** 试听某一段原声：从 `start` 播到 `end` 就停（`n` 递增触发一次）。 */
   audition: { start: 0, end: 0, n: 0 },
   /** 让预览停下来（逐段音频要独占播放，不能和原声一起响）。 */
@@ -53,6 +67,8 @@ export const state = reactive(/** @type {any} */ ({
   uploading: false,
   /** 正在等本机文件选择框 / 引用导入：与上传分开，按钮上说清在做哪一件事。 */
   linking: false,
+  /** 离散编辑请求在飞锁：防止双击分割 / 删段 / 裁剪 / 撤销发出并发写。 */
+  mutating: false,
   /** 分轨步骤里选中的模型 id：换项目后由界面按可用清单重置。 */
   separationModel: '',
   busy: '',
@@ -61,8 +77,8 @@ export const state = reactive(/** @type {any} */ ({
   /** 正在编辑的段 id（空 = 没人在打字）：轮询回来时只放行其他段。 */
   editing: '',
   /** 没写进库的段 id：行上标「未保存」，后台还在重试。 */
-  pending: {},
-}))
+  pending: /** @type {Record<string, boolean>} */ ({}),
+})
 
 let pollTimer = 0
 let pollToken = 0
@@ -156,6 +172,35 @@ export const roles = computed(() => /** @type {DubbingRole[]} */ (state.detail?.
 export const steps = computed(() => state.detail?.steps || [])
 export const job = computed(() => state.detail?.job || null)
 export const mixReady = computed(() => Boolean(state.detail?.paths?.mix))
+/** 后台任务、离散编辑或上传在飞时为 true：时间轴与结构变更操作共用此防连点口径。 */
+export const working = computed(
+  () =>
+    Boolean(state.busy) ||
+    state.mutating ||
+    state.uploading ||
+    state.linking ||
+    state.detail?.job?.state === 'running'
+)
+export const cuts = computed(() => {
+  const raw = project.value?.options?.cuts
+  return Array.isArray(raw) ? normalizeCuts(raw, Number(project.value?.duration_ms) || 0) : []
+})
+
+/**
+ * 段落当前有效状态（时间轴与字幕表唯一判据）：兼顾未保存、原声、音频缺失与过期。
+ * @param {DubbingCue} cue
+ * @returns {DubbingCueEffectiveStatus}
+ */
+export function cueEffectiveStatus(cue) {
+  if (state.pending[cue.id]) return 'unsaved'
+  const role = roleOf(cue)
+  const dub = role ? role.mode === 'tts' || role.mode === 'rvc' : Boolean(cue.dub)
+  if (!dub) return 'keep'
+  if (cue.state === 'failed') return 'failed'
+  if (cue.state === 'stale' && cue.audio && cue.audio_ok !== false) return 'stale'
+  if (cue.state === 'ready' && cue.audio && cue.audio_ok !== false) return 'ready'
+  return 'empty'
+}
 
 /** @param {DubbingCue} cue */
 export function roleOf(cue) {
@@ -218,12 +263,12 @@ export const activeRoleId = computed(() => {
 
 /** 有旧音频但文本/音色已改、或干脆没配音的段：导出的成片会和字幕对不上。 */
 export const exportBlockers = computed(() => {
-  const stats = state.detail?.stats || {}
+  const stats = state.detail?.stats
   return {
-    stale: Number(stats.stale || 0),
-    failed: Number(stats.failed || 0),
-    pending: Number(stats.pending || 0),
-    unvoiced: Number(stats.unvoiced || 0),
+    stale: Number(stats?.stale || 0),
+    failed: Number(stats?.failed || 0),
+    pending: Number(stats?.pending || 0),
+    unvoiced: Number(stats?.unvoiced || 0),
   }
 })
 
@@ -287,6 +332,38 @@ export function seekTo(seconds) {
   const at = Math.max(0, Number(seconds) || 0)
   state.playTime = at
   state.seek = { at, n: state.seek.n + 1 }
+}
+
+/** 切换预览播放 / 暂停（全局 Space 快捷键入口）。 */
+export function togglePreviewPlay() {
+  state.playToggle = { n: state.playToggle.n + 1 }
+}
+
+/**
+ * 相对微调播放头位置（秒），自动夹取到片长范围。
+ * @param {number} deltaSeconds
+ */
+export function nudgePlayTime(deltaSeconds) {
+  const durationSec = Math.max(0, Number(project.value?.duration_ms) || 0) / 1000
+  const next = Math.min(durationSec, Math.max(0, (Number(state.playTime) || 0) + deltaSeconds))
+  seekTo(next)
+}
+
+/**
+ * 调整预览播放倍速。
+ * @param {number} rate
+ */
+export function setPlaybackRate(rate) {
+  const allowed = [0.75, 1, 1.25, 1.5, 2]
+  state.playbackRate = allowed.includes(rate) ? rate : 1
+}
+
+/**
+ * 把全局快捷键转发到当前时间轴视图。
+ * @param {TimelineCommandKind} kind
+ */
+export function dispatchTimelineCommand(kind) {
+  state.timelineCmd = { kind, n: state.timelineCmd.n + 1 }
 }
 
 /**
@@ -363,6 +440,9 @@ export async function select(id) {
   state.selectedCue = ''
   clearPicks()
   state.playTime = 0
+  state.timelineZoom = 1
+  state.cutInMs = null
+  state.cutOutMs = null
   hostStore.assignTarget = '角色'
   if (!id) {
     window.localStorage.removeItem(LAST_KEY)
@@ -453,6 +533,9 @@ export async function uploadFile(file) {
     clearPicks()
     window.localStorage.setItem(LAST_KEY, state.currentId)
     state.selectedCue = payload.cues?.[0]?.id || ''
+    state.timelineZoom = 1
+    state.cutInMs = null
+    state.cutOutMs = null
     say(`已导入「${payload.project.name}」。`, { kind: 'success' })
     return payload
   } catch (error) {
@@ -478,6 +561,9 @@ export async function linkLocalProject() {
     clearPicks()
     window.localStorage.setItem(LAST_KEY, state.currentId)
     state.selectedCue = payload.cues?.[0]?.id || ''
+    state.timelineZoom = 1
+    state.cutInMs = null
+    state.cutOutMs = null
     say(`已引用「${payload.project.source_name}」，原片留在原处。`, { kind: 'success' })
     return payload
   } catch (error) {
@@ -570,7 +656,7 @@ async function runJob(action, label) {
   state.busy = label
   try {
     const payload = await action()
-    state.detail = { ...(state.detail || {}), job: payload }
+    if (state.detail) state.detail = { ...state.detail, job: payload }
     watchingJob = payload.id
     schedulePoll()
     return payload
@@ -658,26 +744,30 @@ export async function synthSelection() {
 export async function deleteSelection() {
   const ids = [...state.selectedIds]
   if (!ids.length) return null
-  try {
-    const payload = await mutate(() => api.batchCues(state.currentId, {
-      action: 'delete',
-      cue_ids: ids,
-    }))
-    if (state.detail) {
-      state.detail.cues = payload.data
-      state.detail.stats = payload.stats
+  return guardedEdit(async () => {
+    try {
+      const payload = await mutate(() => api.batchCues(state.currentId, {
+        action: 'delete',
+        cue_ids: ids,
+      }))
+      if (state.detail) {
+        state.detail.cues = payload.data
+        state.detail.stats = payload.stats
+      }
+      const first = state.selectedCue
+      clearPicks()
+      if (first && !payload.data.some((/** @type {DubbingCue} */ cue) => cue.id === first)) {
+        state.selectedCue = ''
+      }
+      say(`已删除 ${ids.length} 段。`, { kind: 'success' })
+      // 批量删除响应同样不带统计与撤销状态：补一次详情，撤销按钮立刻可用。
+      void refresh({ silent: true })
+      return payload
+    } catch (error) {
+      fail(error)
+      return null
     }
-    const first = state.selectedCue
-    clearPicks()
-    if (first && !payload.data.some((/** @type {DubbingCue} */ cue) => cue.id === first)) {
-      state.selectedCue = ''
-    }
-    say(`已删除 ${ids.length} 段。`, { kind: 'success' })
-    return payload
-  } catch (error) {
-    fail(error)
-    return null
-  }
+  })
 }
 
 /**
@@ -695,7 +785,11 @@ export async function patchCue(cue, patch) {
     forgetWrite(cue.id)
     const cuesNow = /** @type {DubbingCue[]} */ (state.detail?.cues || [])
     const at = cuesNow.findIndex((item) => item.id === cue.id)
-    if (at >= 0) state.detail.cues[at] = updated
+    if (at >= 0 && state.detail) state.detail.cues[at] = updated
+    // 改时间码会写一条撤销日志：补拉一次详情，撤销按钮立刻更新。
+    if ('start_ms' in patch || 'end_ms' in patch) {
+      void refresh({ silent: true })
+    }
     return updated
   } catch (error) {
     const status = /** @type {{ status?: number }} */ (error)?.status
@@ -704,7 +798,7 @@ export async function patchCue(cue, patch) {
       if (before) {
         const cuesNow = /** @type {DubbingCue[]} */ (state.detail?.cues || [])
         const at = cuesNow.findIndex((item) => item.id === cue.id)
-        if (at >= 0) state.detail.cues[at] = before
+        if (at >= 0 && state.detail) state.detail.cues[at] = before
       }
       fail(error)
       return null
@@ -766,44 +860,140 @@ export async function removeRole(role) {
 }
 
 /**
+ * 离散编辑防连点锁：在飞时忽略重复触发，避免并发分割/删除/裁剪/撤销。
+ * @template T
+ * @param {() => Promise<T | null>} task
+ * @returns {Promise<T | null>}
+ */
+async function guardedEdit(task) {
+  if (state.mutating || Boolean(state.busy) || state.detail?.job?.state === 'running') {
+    return null
+  }
+  state.mutating = true
+  try {
+    return await task()
+  } finally {
+    state.mutating = false
+  }
+}
+
+/**
  * @param {DubbingCue} cue
  * @param {number} atMs
  */
 export async function splitCue(cue, atMs) {
-  try {
-    const payload = await mutate(() => api.splitCue(state.currentId, cue.id, atMs))
-    if (state.detail) state.detail.cues = payload.data
-    await refresh({ silent: true })
-    return payload.data
-  } catch (error) {
-    fail(error)
+  return guardedEdit(async () => {
+    try {
+      const payload = await mutate(() => api.splitCue(state.currentId, cue.id, atMs))
+      if (state.detail) state.detail.cues = payload.data
+      await refresh({ silent: true })
+      return payload.data
+    } catch (error) {
+      fail(error)
+      return null
+    }
+  })
+}
+
+/**
+ * 统一在播放头处分割段落（时间轴、快捷键、右键菜单共用唯一口径）。
+ * @param {DubbingCue | null} cue
+ */
+export async function splitCueAtPlayhead(cue) {
+  if (!cue) return null
+  const at = Math.round((Number(state.playTime) || 0) * 1000)
+  if (at <= Number(cue.start_ms) + 40 || at >= Number(cue.end_ms) - 40) {
+    fail(new Error('请先将播放头移到该段落内部再分割。'))
     return null
   }
+  return splitCue(cue, at)
 }
 
 /** @param {DubbingCue} cue */
 export async function mergeCue(cue) {
-  try {
-    const payload = await mutate(() => api.mergeCue(state.currentId, cue.id))
-    if (state.detail) state.detail.cues = payload.data
-    await refresh({ silent: true })
-    return payload.data
-  } catch (error) {
-    fail(error)
-    return null
-  }
+  return guardedEdit(async () => {
+    try {
+      const payload = await mutate(() => api.mergeCue(state.currentId, cue.id))
+      if (state.detail) state.detail.cues = payload.data
+      await refresh({ silent: true })
+      return payload.data
+    } catch (error) {
+      fail(error)
+      return null
+    }
+  })
 }
 
 /** @param {DubbingCue} cue */
 export async function removeCue(cue) {
-  try {
-    const payload = await mutate(() => api.deleteCue(state.currentId, cue.id))
-    if (state.detail) state.detail.cues = payload.data
-    if (state.selectedCue === cue.id) state.selectedCue = ''
-    state.selectedIds = state.selectedIds.filter((/** @type {string} */ id) => id !== cue.id)
-  } catch (error) {
-    fail(error)
+  await guardedEdit(async () => {
+    try {
+      const payload = await mutate(() => api.deleteCue(state.currentId, cue.id))
+      if (state.detail) state.detail.cues = payload.data
+      if (state.selectedCue === cue.id) state.selectedCue = ''
+      state.selectedIds = state.selectedIds.filter((/** @type {string} */ id) => id !== cue.id)
+      // 删除响应只回段落表：统计与"可撤销"都在详情里，得马上跟上，不能等下一轮轮询。
+      void refresh({ silent: true })
+      return payload.data
+    } catch (error) {
+      fail(error)
+      return null
+    }
+  })
+}
+
+/**
+ * 规范化并合并重叠/相邻裁剪区间，供时间轴展示、保存与预览跳过共用。
+ * @param {DubbingCut[]} list
+ * @param {number} [durationMs]
+ * @returns {DubbingCut[]}
+ */
+export function normalizeCuts(list, durationMs = 0) {
+  const cap = Number.isFinite(durationMs) && durationMs > 0 ? Math.round(durationMs) : 0
+  /** @type {DubbingCut[]} */
+  const clean = []
+  for (const item of list || []) {
+    if (!item || typeof item !== 'object') continue
+    let start = Math.round(Number(item.start_ms))
+    let end = Math.round(Number(item.end_ms))
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue
+    start = Math.max(0, start)
+    if (cap > 0) {
+      start = Math.min(cap, start)
+      end = Math.min(cap, end)
+    }
+    if (start < end) clean.push({ start_ms: start, end_ms: end })
   }
+  clean.sort((a, b) => a.start_ms - b.start_ms || a.end_ms - b.end_ms)
+  /** @type {DubbingCut[]} */
+  const merged = []
+  for (const item of clean) {
+    const prev = merged[merged.length - 1]
+    if (prev && item.start_ms <= prev.end_ms) {
+      prev.end_ms = Math.max(prev.end_ms, item.end_ms)
+    } else {
+      merged.push({ ...item })
+    }
+  }
+  return merged
+}
+
+/**
+ * 保存项目 options（音量增益、非破坏性裁剪区间等）。
+ * @param {Record<string, any>} patch
+ */
+export async function updateOptions(patch) {
+  if (!state.currentId) return null
+  const run = async () => {
+    try {
+      state.detail = await mutate(() => api.saveOptions(state.currentId, patch))
+      return state.detail
+    } catch (error) {
+      fail(error)
+      return null
+    }
+  }
+  return 'cuts' in patch ? guardedEdit(run) : run()
 }
 
 /**
@@ -812,11 +1002,69 @@ export async function removeCue(cue) {
  * @param {number | string} value
  */
 export async function saveTrackGain(key, value) {
-  try {
-    state.detail = await mutate(() =>
-      api.saveOptions(state.currentId, { [key]: Number(value) })
-    )
-  } catch (error) {
-    fail(error)
+  return updateOptions({ [key]: Number(value) })
+}
+
+/**
+ * 保存非破坏性裁剪区间 `options.cuts`（自动排序合并，至少保留 100ms）。
+ * @param {DubbingCut[]} nextCuts
+ */
+export async function saveCuts(nextCuts) {
+  if (!state.currentId) return null
+  const durationMs = Math.max(0, Number(project.value?.duration_ms) || 0)
+  const clean = normalizeCuts(nextCuts, durationMs)
+  const cutTotal = clean.reduce((sum, item) => sum + (item.end_ms - item.start_ms), 0)
+  if (durationMs > 0 && durationMs - cutTotal < 100) {
+    fail(new Error('至少需保留 0.1 秒内容，不能将全片裁空。'))
+    return null
   }
+  return updateOptions({ cuts: clean })
+}
+
+/**
+ * 新增一个裁剪区间并合并保存。
+ * @param {number} startMs
+ * @param {number} endMs
+ */
+export async function addCut(startMs, endMs) {
+  return saveCuts([...cuts.value, { start_ms: startMs, end_ms: endMs }])
+}
+
+/**
+ * 移除指定索引的裁剪区间（恢复该段内容）。
+ * @param {number} index
+ */
+export async function removeCutAt(index) {
+  return saveCuts(cuts.value.filter((_, i) => i !== index))
+}
+
+/** 清空全部裁剪区间。 */
+export async function clearCuts() {
+  return saveCuts([])
+}
+
+/** 可撤销的步数与下一步撤的是什么。 */
+export const undoInfo = computed(() => ({
+  count: Number(state.detail?.undo?.count || 0),
+  label: String(state.detail?.undo?.label || ''),
+}))
+
+/** 撤销最近一次可回退编辑（删段 / 裁剪区间 / 分割 / 合并 / 起止时间调整）。 */
+export async function undoLast() {
+  if (!state.currentId || !undoInfo.value.count) return null
+  return guardedEdit(async () => {
+    try {
+      state.detail = await mutate(() => api.undo(state.currentId))
+      // 撤销会改段落表与裁剪区间：选中项与多选都可能指向已经不存在的行。
+      const list = /** @type {DubbingCue[]} */ (state.detail?.cues || [])
+      const alive = new Set(list.map((cue) => cue.id))
+      if (!alive.has(state.selectedCue)) state.selectedCue = ''
+      state.selectedIds = state.selectedIds.filter((/** @type {string} */ id) => alive.has(id))
+      say('已撤销。', { kind: 'success' })
+      return state.detail
+    } catch (error) {
+      fail(error)
+      return null
+    }
+  })
 }

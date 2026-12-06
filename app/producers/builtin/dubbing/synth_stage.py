@@ -7,9 +7,11 @@ import hashlib
 import json
 import time
 from collections.abc import Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from app.engines.base import CODES_ENGINE_UNAVAILABLE, EngineError
+from app.infra import ffmpeg as ffmpeg_tools
 from app.infra.loghub import CHANNEL
 from app.producers.base import ProducerError
 from app.producers.builtin.dubbing.helpers import (
@@ -19,6 +21,7 @@ from app.producers.builtin.dubbing.helpers import (
     _role_text,
     _sample_text,
     _size_text,
+    _stamp,
     role_of,
 )
 
@@ -44,9 +47,9 @@ class _SynthMixin:
         stats = self._stats(cues, roles)
         targets = self._synth_targets(project_id, cue_ids)
         if not targets:
-            detail = "先转录，或检查角色的处理方式是否为「配音」且已选音色。"
+            detail = "先转录，或检查角色的处理方式是否为「配音 / 变声」且已选音色。"
             if cue_ids:
-                detail = "选中的段落里没有可合成的：它们可能保留原声，或角色还没有音色。"
+                detail = "选中的段落里没有可处理的：它们可能保留原声，或角色还没有音色。"
             waiting = [
                 str(role["name"])
                 for role in roles
@@ -106,7 +109,7 @@ class _SynthMixin:
     def _synth_targets(
         self, project_id: str, cue_ids: Sequence[str] | None
     ) -> list[dict[str, Any]]:
-        """要合成的段落：配音角色名下、有音色、文本非空；指定了就只做这些。
+        """这一段要重做声音的段落：配音角色要有文本，变声角色要有时间区间。
 
         保留原声的角色（旁白常是这种）名下的一段都不进这个清单——它们本身
         就是成片里的声音，重念一遍只会把原声盖掉。
@@ -117,13 +120,38 @@ class _SynthMixin:
         for cue in self.store.cues(project_id):
             if wanted and cue["id"] not in wanted:
                 continue
-            if not str(cue["text"] or "").strip():
-                continue
             role = role_of(cue, roles)
-            if role is None or role["mode"] != "tts" or not (role["engine"] and role["voice_id"]):
+            if role is None or not (role["engine"] and role["voice_id"]):
+                continue
+            mode = str(role.get("mode") or "")
+            if mode == "tts":
+                if not str(cue["text"] or "").strip():
+                    continue
+            elif mode == "rvc":
+                # 变声不吃文本，但必须有一段能切出来的声音。
+                if int(cue["end_ms"]) <= int(cue["start_ms"]):
+                    continue
+            else:
                 continue
             out.append({**cue, "_role": role})
         return out
+
+    def _source_for(self, project_id: str) -> Path:
+        """变声的源音频：分轨好就用**人声**（RVC 只该换人声），否则整条原声。
+
+        用哪条由项目当前状态决定，不为变声单独加一步——上一环节产出什么就用什么。
+        """
+        project = self._project(project_id)
+        stems = self._stem_paths(project)
+        return stems[0] if stems is not None else self.original(project)
+
+    def _source_stamp(self, project_id: str, project: dict[str, Any] | None = None) -> str:
+        """变声源音频的版本：换源、重新抽取、分轨换了，旧产物就不算数。"""
+        project = project or self.store.project(project_id)
+        if project is None:
+            return ""
+        stems = self._stem_paths(project)
+        return _stamp(stems[0] if stems is not None else self.original(project))
 
 
     def _identity_for(self, engine_key: str) -> str:
@@ -147,15 +175,38 @@ class _SynthMixin:
         *,
         identity: str = "",
         with_sample: bool = True,
+        source_stamp: str | None = None,
     ) -> str:
         """当前口径的合成键：文本 / 引擎身份 / 音色 / 参数 / 本段命中的读音。
 
         ``identity`` 由调用方按引擎缓存后传入；这里不查注册表，避免每段都
         重新枚举引擎。空的 identity 仍可算键（测试与旧数据）。
+
+        变声是另一套输入：文本不参与（换字不该触发重转），换的是**源音频的这
+        一段**。所以键里放源音频版本与区间，不放正文。
         """
         from app.usecase import pronunciation
 
-        key_fields: dict[str, Any] = {
+        if str(role.get("mode") or "") == "rvc":
+            stamp = (
+                source_stamp
+                if source_stamp is not None
+                else self._source_stamp(str(cue.get("project_id") or ""))
+            )
+            key_fields: dict[str, Any] = {
+                "v": 3,
+                "mode": "rvc",
+                "engine": role["engine"],
+                "identity": identity,
+                "voice": role["voice_id"],
+                "params": role["params"],
+                "src": stamp,
+                "span": [int(cue.get("start_ms") or 0), int(cue.get("end_ms") or 0)],
+            }
+            payload = json.dumps(key_fields, ensure_ascii=False, sort_keys=True)
+            return hashlib.sha256(payload.encode()).hexdigest()[:16]
+
+        key_fields = {
             "v": 2,
             "text": cue["text"],
             "engine": role["engine"],
@@ -195,18 +246,23 @@ class _SynthMixin:
         role: dict[str, Any],
         *,
         identity: str | None = None,
+        source_stamp: str | None = None,
     ) -> bool:
         """这条旧音频是不是当前角色参数的产物。
 
         新键带引擎身份与本段读音命中；旧键只带整张读音表版本。两种都认，
         旧项目不会因为升级判据整批作废；没有样例策略的角色再认一次不带
-        样例格的旧键。
+        样例格的旧键。变声没有历史口径，只认这一版键。
         """
         stored = str(cue.get("audio_key") or "")
         if not stored:
             return False
         if identity is None:
             identity = self._identity_for(str(role.get("engine") or ""))
+        if str(role.get("mode") or "") == "rvc":
+            return stored == self._audio_key(
+                cue, role, identity=identity, source_stamp=source_stamp
+            )
         if stored == self._audio_key(cue, role, identity=identity):
             return True
         if stored == self._legacy_audio_key(cue, role):
@@ -229,10 +285,19 @@ class _SynthMixin:
         job = self.store.job(job_id)
         assert job is not None
         project_id = job["project_id"]
-        self._project(project_id)
+        project = self._project(project_id)
         work = self._work(project_id, "tts")
         concurrency = max(1, int(self.settings.concurrency))
         started = time.monotonic()
+        # 变声的源音频一次定好：整批段落切的是同一条轨，逐段再去试分轨没意义。
+        vc_source: Path | None = None
+        vc_stamp = ""
+        if any(str(item["_role"].get("mode") or "") == "rvc" for item in targets):
+            stems = self._stem_paths(project)
+            candidate = stems[0] if stems is not None else self.original(project)
+            if candidate.is_file():
+                vc_source = candidate
+                vc_stamp = _stamp(candidate)
 
         async def run() -> tuple[int, int, int, int, int, int, str, dict[str, dict[str, Any]]]:
             semaphore = asyncio.Semaphore(concurrency)
@@ -257,6 +322,7 @@ class _SynthMixin:
                 role = cue["_role"]
                 engine_key = str(role["engine"])
                 engine_name = _engine_name(engine_key)
+                mode = str(role.get("mode") or "")
                 sample_mode = str(role.get("sample_mode") or "")
                 sample_file = (
                     str(role.get("sample_file") or "") if sample_mode == "fixed" else ""
@@ -270,9 +336,10 @@ class _SynthMixin:
                 if engine_key not in identities:
                     identities[engine_key] = self._identity_for(engine_key)
                 identity = identities[engine_key]
-                key = self._audio_key(cue, role, identity=identity)
+                stamp = vc_stamp if mode == "rvc" else None
+                key = self._audio_key(cue, role, identity=identity, source_stamp=stamp)
                 if not force and cue["audio"] and self._key_matches(
-                    cue, role, identity=identity
+                    cue, role, identity=identity, source_stamp=stamp
                 ):
                     existing = self.folder(project_id) / cue["audio"]
                     if existing.is_file():
@@ -340,14 +407,34 @@ class _SynthMixin:
                     params = dict(role.get("params") or {})
                     emotion = str(params.pop("emotion", "") or "")
                     started_cue = time.monotonic()
+                    clip: Path | None = None
                     try:
                         from app.usecase import gateway
 
+                        if mode == "rvc":
+                            # 变声：切出这一段原声 → 交给引擎换音色。文本不参与，
+                            # RVC 保时长，产物正好落回同一时隙。
+                            if vc_source is None:
+                                raise EngineError(
+                                    "变声需要项目里现成的音轨，但源音频读不到："
+                                    "先确认源文件还在，或重新抽取一次音轨。"
+                                )
+                            clip = work / f"{cue['id']}.cut.wav"
+                            await asyncio.to_thread(
+                                ffmpeg_tools.slice_audio,
+                                vc_source,
+                                clip,
+                                start=int(cue["start_ms"]) / 1000.0,
+                                end=int(cue["end_ms"]) / 1000.0,
+                                rate=44100,
+                                channels=1,
+                            )
+                            params["source_audio"] = str(clip)
                         result = await gateway.synthesize(
                             library,
                             engine_key=engine_key,
                             voice_id=role["voice_id"],
-                            text=cue["text"],
+                            text="" if mode == "rvc" else cue["text"],
                             emotion=emotion,
                             extra=params or None,
                             sample_file=sample_file,
@@ -433,6 +520,10 @@ class _SynthMixin:
                             cue=cue["id"],
                         )
                         return
+                    finally:
+                        # 切出来的源片段只是中间料：成不成都从 work 里清掉。
+                        if clip is not None:
+                            clip.unlink(missing_ok=True)
                     # 音频已经落盘，只有"记账"可能失败：写不进去是库的问题，不是合成
                     # 的问题。以前把它算成 failed，界面就出现"显示失败、播放却是对的"。
                     # 合成期间用户改过字或角色时，产物已经不是当前参数的产物：
@@ -450,6 +541,7 @@ class _SynthMixin:
                             identity=self._identity_for(
                                 str(role_now.get("engine") or "")
                             ),
+                            source_stamp=stamp,
                         )
                         == key
                     )

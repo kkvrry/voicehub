@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import shutil
 import threading
 import time
@@ -44,7 +45,10 @@ from app.producers.builtin.dubbing.helpers import (
     _sample_text,
     _speech_segments,  # noqa: F401
     _stamp,
+    cuts_of,
     is_dubbed,
+    normalize_cuts,
+    remap_subtitles,
     role_of,
 )
 from app.producers.builtin.dubbing.settings import DubbingSettings
@@ -59,6 +63,9 @@ if TYPE_CHECKING:
     from app.usecase.library import LibraryService
 
 __all__ = ["STEP_MANIFEST", "DubbingService", "is_dubbed", "role_of"]
+
+#: 撤销日志最多留几条；超出后最旧的一条连同它暂存的音频一起清掉。
+_UNDO_KEEP = 20
 
 #: 流水线步骤的唯一清单：插件的步骤说明与项目详情里的状态卡共用这一份，
 #: 改步骤只改这里，两处不会各写一套。
@@ -86,6 +93,9 @@ STEP_NOTES = {key: note for key, _label, note, _unit in STEP_MANIFEST}
 #: 一条命令行装得下的静音区间数。Windows 的命令行上限是 32767 字符，
 #: 每个区间在滤镜表达式里占约 30 字符，留一倍余量后按 300 个一段分窗。
 _MASK_RANGES_PER_CALL = 300
+
+#: 角色的处理方式：配音（文本→音频）、变声（音频→音频，保时长）、原声（保留源文件）。
+_ROLE_MODES = frozenset({"tts", "rvc", "original"})
 
 
 from app.producers.builtin.dubbing.mix_stage import _MixMixin
@@ -252,6 +262,10 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
             "subtitle_max_chars": int(settings.subtitle_max_chars),
             "subtitle_encoding": str(settings.subtitle_encoding),
         }
+        # 仅在存在裁剪区间时写入键，保持旧项目无裁剪时的既有指纹兼容。
+        cuts = cuts_of(project)
+        if cuts:
+            payload["cuts"] = cuts
         raw = json.dumps(payload, ensure_ascii=False, sort_keys=True)
         return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
@@ -367,6 +381,7 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
 
     def sync_subtitles(self, project_id: str, *, announce: bool = False) -> dict[str, Path]:
         """按当前段落重写字幕成品；写失败只记 warning，不连累段落与音频落库。"""
+        project = self._project(project_id)
         cues = self.store.cues(project_id)
         entries = [
             (
@@ -378,6 +393,9 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
             if str(cue["text"] or "").strip()
             and int(cue["end_ms"]) > int(cue["start_ms"])
         ]
+        cuts = cuts_of(project)
+        if cuts:
+            entries = remap_subtitles(entries, cuts, int(project.get("duration_ms") or 0))
         try:
             written = self._write_subtitles_for(project_id, entries)
         except Exception as exc:  # noqa: BLE001 - 字幕写不出去，主操作仍然有效
@@ -470,7 +488,12 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
             audio_path="",
             # 原声默认满电平：没被配音覆盖的段落就是原样的原声，
             # 这一项只用来压低它，不是"要不要保留"的开关。
-            options={"original_gain": 0.0, "dub_gain": 0.0, "accompaniment_gain": 0.0},
+            options={
+                "original_gain": 0.0,
+                "dub_gain": 0.0,
+                "accompaniment_gain": 0.0,
+                "cuts": [],
+            },
         )
         folder = self.folder(project["id"])
         folder.mkdir(parents=True, exist_ok=True)
@@ -544,7 +567,12 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
             duration_ms=_now_ms(info.duration),
             stream_index=chosen.index,
             audio_path="",
-            options={"original_gain": 0.0, "dub_gain": 0.0, "accompaniment_gain": 0.0},
+            options={
+                "original_gain": 0.0,
+                "dub_gain": 0.0,
+                "accompaniment_gain": 0.0,
+                "cuts": [],
+            },
         )
         self.folder(project["id"]).mkdir(parents=True, exist_ok=True)
         self.store.add_role(project["id"], name="旁白")
@@ -779,6 +807,7 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
         # 只有“该配却没声音”的段会让成片与字幕错位；已经有旧音频的 stale/failed
         # 段是另一档风险，导出时单独提示。
         block_count = stats["stale"] + stats["failed"] + stats["pending"]
+        undo_entries = self.store.undo_entries(project_id)
 
         # 角色不单列一步：分配角色在角色条完成，配音这一步直接带上它的统计。
         steps = [
@@ -919,6 +948,11 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
             },
             "asr": {"ready": not reason, "note": reason},
             "settings": self.settings.model_dump(),
+            # 撤销只覆盖删除段落与改裁剪区间；这里只说"有没有、下一步撤的是哪一步"。
+            "undo": {
+                "count": len(undo_entries),
+                "label": self._undo_label(undo_entries[-1] if undo_entries else None),
+            },
         }
 
     def _cues_out(
@@ -934,6 +968,12 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
         folder = self.folder(project_id)
         # 同一台引擎的身份只取一次：详情每几秒拉一遍，不能逐段枚举插件。
         identities: dict[str, str] = {}
+        # 变声产物还依赖源音频的版本：整项目只算一次，别逐段去 stat 大文件。
+        source_stamp = (
+            self._source_stamp(project_id)
+            if any(str(role.get("mode") or "") == "rvc" for role in owned)
+            else ""
+        )
         out: list[dict[str, Any]] = []
         for cue in self.store.cues(project_id):
             role = role_of(cue, owned)
@@ -957,7 +997,9 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
                     identities[engine_key] = self._identity_for(engine_key)
                 item["state"] = (
                     "ready"
-                    if self._key_matches(cue, role, identity=identities[engine_key])
+                    if self._key_matches(
+                        cue, role, identity=identities[engine_key], source_stamp=source_stamp
+                    )
                     else "stale"
                 )
             out.append(item)
@@ -1030,6 +1072,226 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
         except OSError:
             pass
 
+    # ---- 撤销（删除段落 / 改裁剪区间）------------------------------------
+
+    def _stash_cue_audio(self, project_id: str, cue: dict[str, Any], token: str) -> str:
+        """把被删段落的产物挪进撤销暂存区，返回暂存后的相对路径。
+
+        删段不再直接删文件：撤销要能把配音原样放回去，放回去之前它得先留着。
+        文件挪不动（被播放器占用等）就返回空串——段落照删，只是撤销后要重配。
+        """
+        rel = str(cue.get("audio") or "")
+        if not rel or not token:
+            return ""
+        folder = self.folder(project_id).resolve()
+        try:
+            path = (folder / rel).resolve()
+        except OSError:
+            return ""
+        if not path.is_relative_to(folder) or not path.is_file():
+            return ""
+        target_dir = self._undo_dir(project_id) / token
+        try:
+            target_dir.mkdir(parents=True, exist_ok=True)
+            target = target_dir / path.name
+            path.replace(target)
+        except OSError:
+            return ""
+        return target.relative_to(folder).as_posix()
+
+    def _restore_cue_audio(self, project_id: str, stash: str, rel: str) -> bool:
+        """把暂存的产物放回它原来的位置；放不回去返回 False。"""
+        if not stash or not rel:
+            return False
+        folder = self.folder(project_id).resolve()
+        try:
+            source = (folder / stash).resolve()
+            target = (folder / rel).resolve()
+        except OSError:
+            return False
+        if (
+            not source.is_relative_to(folder)
+            or not target.is_relative_to(folder)
+            or not source.is_file()
+        ):
+            return False
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            source.replace(target)
+        except OSError:
+            return False
+        return True
+
+    def _undo_dir(self, project_id: str) -> Path:
+        return self.folder(project_id) / ".undo"
+
+    def _purge_undo_token(self, project_id: str, token: str) -> None:
+        if not token:
+            return
+        shutil.rmtree(self._undo_dir(project_id) / token, ignore_errors=True)
+
+    def _clear_undo(self, project_id: str) -> None:
+        """段落被整批换掉（重转录 / 导入字幕）后：旧的前像撤不回去，一并清掉。"""
+        self.store.clear_undo(project_id)
+        shutil.rmtree(self._undo_dir(project_id), ignore_errors=True)
+
+    def _record_undo(self, project_id: str, kind: str, payload: dict[str, Any]) -> None:
+        """记一条可撤销的操作；超出上限的旧记录连同暂存音频一起清掉。"""
+        self.store.push_undo(project_id, kind, payload)
+        entries = self.store.undo_entries(project_id)
+        for stale in entries[: max(0, len(entries) - _UNDO_KEEP)]:
+            self._purge_undo_token(project_id, str((stale.get("payload") or {}).get("token") or ""))
+            self.store.drop_undo(project_id, int(stale["id"]))
+
+    def undo(self, project_id: str) -> dict[str, Any]:
+        """撤销最近一次「删除段落」或「改裁剪区间」；没有可撤销的记录时报错。"""
+        project = self._project(project_id)
+        self._ensure_idle(project_id)
+        entries = self.store.undo_entries(project_id)
+        if not entries:
+            raise ProducerError("没有可撤销的操作。")
+        entry = entries[-1]
+        entry_id = int(entry["id"])
+        kind = str(entry.get("kind") or "")
+        payload = entry.get("payload") or {}
+        token = str(payload.get("token") or "")
+        if kind == "cue_delete":
+            restored = 0
+            for row in payload.get("cues") or []:
+                if not self.store.restore_cue(row):
+                    continue
+                restored += 1
+                self._restore_cue_audio(
+                    project_id, str(row.get("_stash") or ""), str(row.get("audio") or "")
+                )
+            if not restored:
+                self.store.drop_undo(project_id, entry_id)
+                self._purge_undo_token(project_id, token)
+                raise ProducerError("这一步已经撤不回去了：段落已被重新转录或导入的字幕替换。")
+            self.store.renumber(project_id)
+            self.store.touch(project_id)
+            self.sync_subtitles(project_id)
+            label = f"恢复删除的 {restored} 段"
+        elif kind == "cuts":
+            options = dict(project["options"])
+            options["cuts"] = normalize_cuts(
+                payload.get("cuts") or [], int(project.get("duration_ms") or 0)
+            )
+            self.store.update_project(project_id, options=options)
+            self.store.touch(project_id)
+            if self.store.cues(project_id):
+                self.sync_subtitles(project_id)
+            label = "恢复上一组裁剪区间"
+        elif kind == "cue_split":
+            before = payload.get("before") or {}
+            orig_id = str(before.get("id") or "")
+            added_id = str(payload.get("added_id") or "")
+            current_orig = self.store.cue(orig_id) if orig_id else None
+            if current_orig is None:
+                self.store.drop_undo(project_id, entry_id)
+                raise ProducerError("这一步已经撤不回去了：原段落已被删除或替换。")
+            if added_id:
+                added = self.store.cue(added_id)
+                if added is not None and added["project_id"] == project_id:
+                    self._remove_cue_audio(project_id, added)
+                    self.store.delete_cue(added_id)
+            self.store.update_cue(
+                orig_id,
+                start_ms=int(before.get("start_ms") or 0),
+                end_ms=int(before.get("end_ms") or 0),
+                text=str(before.get("text") or ""),
+                role_id=str(before.get("role_id") or ""),
+                state=str(before.get("state") or "empty"),
+                error=str(before.get("error") or ""),
+            )
+            self.store.renumber(project_id)
+            self.store.touch(project_id)
+            self.sync_subtitles(project_id)
+            label = "恢复分割前的段落"
+        elif kind == "cue_merge":
+            first = payload.get("first") or {}
+            second = payload.get("second") or {}
+            first_id = str(first.get("id") or "")
+            current_first = self.store.cue(first_id) if first_id else None
+            if current_first is None:
+                self.store.drop_undo(project_id, entry_id)
+                self._purge_undo_token(project_id, token)
+                raise ProducerError("这一步已经撤不回去了：合并后的段落已不存在。")
+            self.store.update_cue(
+                first_id,
+                start_ms=int(first.get("start_ms") or 0),
+                end_ms=int(first.get("end_ms") or 0),
+                text=str(first.get("text") or ""),
+                role_id=str(first.get("role_id") or ""),
+                state=str(first.get("state") or "empty"),
+                error=str(first.get("error") or ""),
+            )
+            if self.store.restore_cue(second):
+                self._restore_cue_audio(
+                    project_id,
+                    str(second.get("_stash") or ""),
+                    str(second.get("audio") or ""),
+                )
+            self.store.renumber(project_id)
+            self.store.touch(project_id)
+            self.sync_subtitles(project_id)
+            label = "恢复合并前的两段"
+        elif kind == "cue_trim":
+            cue_id = str(payload.get("cue_id") or "")
+            current_cue = self.store.cue(cue_id) if cue_id else None
+            if current_cue is None or current_cue["project_id"] != project_id:
+                self.store.drop_undo(project_id, entry_id)
+                raise ProducerError("这一步已经撤不回去了：该段落已不存在。")
+            next_fields: dict[str, Any] = {
+                "start_ms": int(payload.get("start_ms") or 0),
+                "end_ms": int(payload.get("end_ms") or 0),
+            }
+            if current_cue["audio"]:
+                roles = self.store.roles(project_id)
+                probe = {**current_cue, **next_fields}
+                role = role_of(probe, roles)
+                if role is not None:
+                    stamp = self._source_stamp(project_id) if role.get("mode") == "rvc" else ""
+                    same = (
+                        self._key_matches(probe, role, source_stamp=stamp)
+                        and (self.folder(project_id) / current_cue["audio"]).is_file()
+                    )
+                    next_fields["state"] = "ready" if same else "stale"
+            self.store.update_cue(cue_id, **next_fields)
+            self.store.touch(project_id)
+            self.sync_subtitles(project_id)
+            label = "恢复段落起止时间"
+        else:
+            self.store.drop_undo(project_id, entry_id)
+            raise ProducerError("这条记录已经无法撤销。")
+        self.store.drop_undo(project_id, entry_id)
+        self._purge_undo_token(project_id, token)
+        CHANNEL.info(
+            f"撤销：{label}",
+            source="dubbing",
+            project=project_id,
+            kind=kind,
+        )
+        return self.detail(project_id)
+
+    @staticmethod
+    def _undo_label(entry: dict[str, Any] | None) -> str:
+        if not entry:
+            return ""
+        kind = str(entry.get("kind") or "")
+        payload = entry.get("payload") or {}
+        if kind == "cue_delete":
+            return f"删除 {len(payload.get('cues') or [])} 段"
+        if kind == "cuts":
+            return "裁剪区间"
+        if kind == "cue_split":
+            return "分割段落"
+        if kind == "cue_merge":
+            return "合并段落"
+        if kind == "cue_trim":
+            return "调整起止时间"
+        return ""
+
     def rename(self, project_id: str, name: str) -> dict[str, Any]:
         project = self._project(project_id)
         value = str(name or "").strip()
@@ -1043,6 +1305,47 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
             source="dubbing",
             project=project_id,
         )
+        return self.detail(project_id)
+
+    def update_options(self, project_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """更新混音电平与非破坏性裁剪区间 ``cuts``，刷新 ``content_at``。"""
+        project = self._project(project_id)
+        options = dict(project["options"])
+        # 三条轨各自一个电平；−60 dB 当静音，界面上就是滑块最左端。
+        for key in ("original_gain", "dub_gain", "accompaniment_gain"):
+            if key in payload:
+                try:
+                    gain = float(payload[key])
+                except (TypeError, ValueError) as exc:
+                    raise ProducerError(f"{key} 必须是数字。") from exc
+                if not math.isfinite(gain):
+                    raise ProducerError(f"{key} 不是有效数字。")
+                options[key] = max(-60.0, min(12.0, gain))
+        cuts_changed = False
+        if "cuts" in payload:
+            self._ensure_idle(project_id)
+            normalized = normalize_cuts(
+                payload["cuts"], int(project.get("duration_ms") or 0)
+            )
+            previous = cuts_of(project)
+            cuts_changed = normalized != previous
+            options["cuts"] = normalized
+            if cuts_changed:
+                # 记前像：撤销就是把这组区间原样放回去。
+                self._record_undo(project_id, "cuts", {"cuts": previous})
+        self.store.update_project(project_id, options=options)
+        self.store.touch(project_id)
+        if cuts_changed:
+            CHANNEL.info(
+                f"更新裁剪区间：{len(options['cuts'])} 段"
+                if options["cuts"]
+                else "清空裁剪区间",
+                source="dubbing",
+                project=project_id,
+                cuts=len(options["cuts"]),
+            )
+            if self.store.cues(project_id):
+                self.sync_subtitles(project_id)
         return self.detail(project_id)
 
     def batch_cues(self, project_id: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -1079,14 +1382,20 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
                 self.store.update_cue(cue_id, **fields)
                 touched += 1
         elif action == "delete":
+            self._ensure_idle(project_id)
             touched = 0
+            token = uuid.uuid4().hex[:10]
+            removed: list[dict[str, Any]] = []
             for cue_id in dict.fromkeys(wanted):
                 cue = self.store.cue(cue_id)
                 if cue is None or cue["project_id"] != project_id:
                     continue
-                self._remove_cue_audio(project_id, cue)
+                # 产物挪进暂存区而不是删掉：撤销时整段连配音一起放回去。
+                removed.append({**cue, "_stash": self._stash_cue_audio(project_id, cue, token)})
                 self.store.delete_cue(cue_id)
                 touched += 1
+            if removed:
+                self._record_undo(project_id, "cue_delete", {"token": token, "cues": removed})
             self.store.renumber(project_id)
             self.store.touch(project_id)
             self.sync_subtitles(project_id)
@@ -1163,6 +1472,7 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
         rows = clean
         for cue in old:
             self._remove_cue_audio(project_id, cue)
+        self._clear_undo(project_id)
         self.store.replace_cues(project_id, rows)
         self.store.update_project(project_id, status="transcribed")
         self.sync_subtitles(project_id, announce=True)
@@ -1175,34 +1485,80 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
         return self.detail(project_id)
 
     def update_cue(self, project_id: str, cue_id: str, patch: dict[str, Any]) -> dict[str, Any]:
-        """改一段：文本或角色变了，这一段及其产物即失效（只影响这一段）。"""
-        self._project(project_id)
+        """改一段：文本、角色或变声区间变了，这一段及其产物即失效（只影响这一段）。"""
+        project = self._project(project_id)
         cue = self.store.cue(cue_id)
         if cue is None or cue["project_id"] != project_id:
             raise ProducerError("找不到这一段。")
         fields: dict[str, Any] = {}
         for key in ("start_ms", "end_ms"):
             if key in patch:
-                fields[key] = max(0, int(patch[key] or 0))
+                raw_val = patch[key]
+                if isinstance(raw_val, bool):
+                    raise ProducerError(f"{key} 必须是毫秒数字。")
+                try:
+                    parsed = float(raw_val)
+                except (TypeError, ValueError) as exc:
+                    raise ProducerError(f"{key} 必须是毫秒数字。") from exc
+                if not math.isfinite(parsed):
+                    raise ProducerError(f"{key} 不是有效数字。")
+                num = round(parsed)
+                if num < 0:
+                    raise ProducerError("时间码不能小于 0。")
+                fields[key] = num
+        next_start = fields.get("start_ms", int(cue["start_ms"]))
+        next_end = fields.get("end_ms", int(cue["end_ms"]))
+        if "start_ms" in fields or "end_ms" in fields:
+            if next_start >= next_end:
+                raise ProducerError("段落起点必须早于终点。")
+            duration_ms = int(project.get("duration_ms") or 0)
+            if duration_ms > 0 and next_end > duration_ms:
+                raise ProducerError("段落终点超出源文件时长。")
         if "text" in patch:
             fields["text"] = str(patch["text"] or "").strip()
         if "role_id" in patch:
             fields["role_id"] = str(patch["role_id"] or "")
-        audio_changed = "text" in fields or "role_id" in fields
+        time_changed = (
+            ("start_ms" in fields and fields["start_ms"] != int(cue["start_ms"]))
+            or ("end_ms" in fields and fields["end_ms"] != int(cue["end_ms"]))
+        )
+        if time_changed:
+            self._ensure_idle(project_id)
+        roles = self.store.roles(project_id)
+        updated_probe = {**cue, **fields}
+        role = role_of(updated_probe, roles)
+        audio_changed = "text" in fields or "role_id" in fields or (
+            time_changed and role is not None and str(role.get("mode") or "") == "rvc"
+        )
         if audio_changed and cue["audio"]:
-            # 文本或角色变了，旧音频不再对应任何东西：标成过期而不是删掉，
-            # 用户改回去时还能听回原来那条（重合成会覆盖）。改回原句时键值对得上，
-            # 仍算已配音——一次误改不该让人白等一轮合成。
-            updated_probe = {**cue, **fields}
-            role = role_of(updated_probe, self.store.roles(project_id))
+            # 文本、角色或变声源区间变了，旧音频不再对应当前参数：标成过期而不是删掉，
+            # 改回原值时键值对得上仍算已配音——一次误改不该让人白等一轮合成。
+            source_stamp = (
+                self._source_stamp(project_id)
+                if role is not None and str(role.get("mode") or "") == "rvc"
+                else ""
+            )
             same = bool(
                 role
-                and self._key_matches(updated_probe, role)
+                and self._key_matches(updated_probe, role, source_stamp=source_stamp)
                 and (self.folder(project_id) / cue["audio"]).is_file()
             )
             fields["state"] = "ready" if same else "stale"
+        if time_changed:
+            self._record_undo(
+                project_id,
+                "cue_trim",
+                {
+                    "cue_id": cue_id,
+                    "start_ms": int(cue["start_ms"]),
+                    "end_ms": int(cue["end_ms"]),
+                    "state": str(cue["state"]),
+                },
+            )
         if fields:
             self.store.update_cue(cue_id, **fields)
+        if time_changed:
+            self.store.touch(project_id)
         # 改字或改时间码会让下载的字幕对不上画面；角色变化不影响字幕文本。
         if any(key in fields for key in ("text", "start_ms", "end_ms")):
             self.sync_subtitles(project_id)
@@ -1212,7 +1568,7 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
         path = folder / updated["audio"] if updated["audio"] else None
         return {
             **updated,
-            "dub": is_dubbed(updated, self.store.roles(project_id)),
+            "dub": is_dubbed(updated, roles),
             "audio_version": _file_version(path) if path is not None else "",
             "audio_ok": bool(path is not None and path.is_file()),
         }
@@ -1220,6 +1576,7 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
     def split_cue(self, project_id: str, cue_id: str, at_ms: int) -> list[dict[str, Any]]:
         """按时间点拆分一段；文本按字数比例分（没有词级时间戳时的唯一依据）。"""
         self._project(project_id)
+        self._ensure_idle(project_id)
         cue = self.store.cue(cue_id)
         if cue is None or cue["project_id"] != project_id:
             raise ProducerError("找不到这一段。")
@@ -1231,7 +1588,7 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
         head_len = max(1, round(len(text) * ratio))
         head, tail = text[:head_len].strip(), text[head_len:].strip()
         self.store.update_cue(cue_id, end_ms=at_ms, text=head, state="stale" if cue["audio"] else "empty")
-        self.store.insert_cue(
+        created = self.store.insert_cue(
             project_id,
             after_ordinal=int(cue["ordinal"]),
             start_ms=at_ms,
@@ -1239,12 +1596,18 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
             text=tail,
             role_id=str(cue["role_id"] or ""),
         )
+        self._record_undo(
+            project_id,
+            "cue_split",
+            {"before": dict(cue), "added_id": created["id"]},
+        )
         self.sync_subtitles(project_id)
         return self._cues_out(project_id)
 
     def merge_cues(self, project_id: str, cue_id: str) -> list[dict[str, Any]]:
         """与下一段合并：时间码取两段的并集，文本用空格连起来。"""
         self._project(project_id)
+        self._ensure_idle(project_id)
         cues = self.store.cues(project_id)
         index = next((i for i, item in enumerate(cues) if item["id"] == cue_id), -1)
         if index < 0:
@@ -1253,7 +1616,13 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
             raise ProducerError("这是最后一段，后面没有可合并的内容。")
         this, nxt = cues[index], cues[index + 1]
         text = _join_text(this["text"], nxt["text"])
-        self._remove_cue_audio(project_id, nxt)
+        token = uuid.uuid4().hex[:10]
+        stash = self._stash_cue_audio(project_id, nxt, token)
+        self._record_undo(
+            project_id,
+            "cue_merge",
+            {"token": token, "first": dict(this), "second": {**nxt, "_stash": stash}},
+        )
         self.store.update_cue(
             cue_id,
             end_ms=int(nxt["end_ms"]),
@@ -1263,14 +1632,20 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
         self.store.delete_cue(nxt["id"])
         # 删除后序号会出现空洞：重排一次，让「第 N 段」与界面上的序号一致。
         self.store.renumber(project_id)
+        self.store.touch(project_id)
         self.sync_subtitles(project_id)
         return self._cues_out(project_id)
 
     def delete_cue(self, project_id: str, cue_id: str) -> list[dict[str, Any]]:
         self._project(project_id)
+        self._ensure_idle(project_id)
         cue = self.store.cue(cue_id)
         if cue is not None and cue["project_id"] == project_id:
-            self._remove_cue_audio(project_id, cue)
+            token = uuid.uuid4().hex[:10]
+            stash = self._stash_cue_audio(project_id, cue, token)
+            self._record_undo(
+                project_id, "cue_delete", {"token": token, "cues": [{**cue, "_stash": stash}]}
+            )
         self.store.delete_cue(cue_id)
         self.store.renumber(project_id)
         self.store.touch(project_id)
@@ -1301,6 +1676,37 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
             return preferred
         return keys[0] if keys else ""
 
+    def _vc_engine_key(self) -> str:
+        """变声用的引擎：优先 ``rvc``，否则第一台声明了 ``voice_conversion`` 的。
+
+        变声不是 TTS，不能随手挑一台念文本的引擎——它拿到的是音频，不是文字。
+        """
+        try:
+            from app.engines.registry import list_engines
+
+            engines = list_engines()
+        except Exception:  # noqa: BLE001 - 插件坏了不该让保存角色也失败
+            return "rvc"
+        preferred = engines.get("rvc")
+        if preferred is not None and preferred.capabilities().voice_conversion:
+            return preferred.key
+        for key, engine in sorted(engines.items()):
+            if engine.capabilities().voice_conversion:
+                return key
+        return "rvc"
+
+    def _is_vc_engine(self, key: str) -> bool:
+        """这台引擎是不是变声引擎（插件卸载后返回 False）。"""
+        if not key:
+            return False
+        try:
+            from app.engines.registry import list_engines
+
+            engine = list_engines().get(key)
+        except Exception:  # noqa: BLE001
+            return False
+        return bool(engine is not None and engine.capabilities().voice_conversion)
+
     def _refresh_auto_roles(
         self, project_id: str, library: LibraryService | None
     ) -> None:
@@ -1311,7 +1717,7 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
         只是暂时没起，合成会在那一台上给出「不可用」的明确说法。
         """
         for role in self.store.roles(project_id):
-            if not role.get("engine_auto"):
+            if not role.get("engine_auto") or role.get("mode") == "rvc":
                 continue
             previous = str(role.get("engine") or "")
             key = self._auto_engine_for(
@@ -1341,22 +1747,29 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
         if not name:
             raise ProducerError("角色要有名字。")
         raw_engine = str(payload.get("engine") or "").strip()
+        mode = str(payload.get("mode") or "tts")
+        if mode not in _ROLE_MODES:
+            raise ProducerError("处理方式只能是配音、变声或原声。")
         engine_auto = raw_engine == ENGINE_AUTO
         engine = (
             self._auto_engine_for(str(payload.get("voice_id") or ""), library)
             if engine_auto
             else raw_engine
         )
+        if mode == "rvc":
+            # 变声不念文本，也不挑朗读引擎：引擎不是变声那台就换过去。
+            engine_auto = False
+            engine = engine if self._is_vc_engine(engine) else self._vc_engine_key()
         role = self.store.add_role(
             project_id,
             name=name,
-            mode=str(payload.get("mode") or "tts"),
+            mode=mode,
             engine=engine,
             engine_auto=engine_auto,
             voice_id=str(payload.get("voice_id") or ""),
             voice_name=str(payload.get("voice_name") or ""),
-            sample_mode=str(payload.get("sample_mode") or ""),
-            sample_file=str(payload.get("sample_file") or ""),
+            sample_mode="" if mode == "rvc" else str(payload.get("sample_mode") or ""),
+            sample_file="" if mode == "rvc" else str(payload.get("sample_file") or ""),
             params=payload.get("params") or {},
         )
         if engine_auto and not engine:
@@ -1403,6 +1816,11 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
             )
             if key in payload
         }
+        if "mode" in fields:
+            mode = str(fields["mode"] or "")
+            if mode not in _ROLE_MODES:
+                raise ProducerError("处理方式只能是配音、变声或原声。")
+            fields["mode"] = mode
         if "engine" in fields:
             raw_engine = str(fields["engine"] or "").strip()
             if raw_engine == ENGINE_AUTO:
@@ -1422,6 +1840,31 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
                 library,
                 preferred=str(role.get("engine") or ""),
             )
+        prev_mode = str(role.get("mode") or "")
+        next_role_mode = str(fields.get("mode", prev_mode) or "")
+        if prev_mode != next_role_mode and (
+            prev_mode == "rvc" or next_role_mode == "rvc"
+        ):
+            # 跨过变声与配音/原声边界时，旧音色属于另一套体系，未显式指定则一并清空。
+            if "voice_id" not in fields:
+                fields["voice_id"] = ""
+            if "voice_name" not in fields:
+                fields["voice_name"] = ""
+            if (
+                prev_mode == "rvc"
+                and next_role_mode != "rvc"
+                and "engine" not in fields
+                and self._is_vc_engine(str(role.get("engine") or ""))
+            ):
+                fields["engine"] = ""
+                fields["engine_auto"] = False
+        if next_role_mode == "rvc":
+            # 变声角色：引擎必须是变声引擎（原来那台念文本的不能用），样例策略也不适用。
+            if not self._is_vc_engine(str(fields.get("engine", role.get("engine")) or "")):
+                fields["engine"] = self._vc_engine_key()
+                fields["engine_auto"] = False
+            fields["sample_mode"] = ""
+            fields["sample_file"] = ""
         if "sample_mode" in fields:
             mode = str(fields["sample_mode"] or "")
             if mode not in {"", "emotion", "fixed"}:
@@ -1450,6 +1893,9 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
             roles = self.store.roles(project_id)
             folder = self.folder(project_id)
             identity = self._identity_for(str(updated.get("engine") or ""))
+            source_stamp = (
+                self._source_stamp(project_id) if updated["mode"] == "rvc" else ""
+            )
             restored = 0
             for cue in self.store.cues(project_id):
                 if not cue["audio"]:
@@ -1458,7 +1904,9 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
                 if owner is None or owner["id"] != role_id:
                     continue
                 same = (
-                    self._key_matches(cue, updated, identity=identity)
+                    self._key_matches(
+                        cue, updated, identity=identity, source_stamp=source_stamp
+                    )
                     and (folder / cue["audio"]).is_file()
                 )
                 self.store.update_cue(cue["id"], state="ready" if same else "stale")

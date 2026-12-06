@@ -72,9 +72,7 @@ class DubbingSettings(BaseModel):
         default=-35.0,
         ge=-60.0,
         le=-10.0,
-        description=(
-            "音量低于它算停顿。语音底噪一般在 −50 dB 以下，取值越接近 0 切得越碎。"
-        ),
+        description="低于此值视为停顿，越接近 0 切得越碎。",
         json_schema_extra=_at(
             "transcribe", "静音阈值（dB）", widget="number", group=GROUP_SPLIT
         ),
@@ -83,10 +81,7 @@ class DubbingSettings(BaseModel):
         default=0.35,
         ge=0.1,
         le=3.0,
-        description=(
-            "短于这个长度的停顿不切（那是换气）。字幕按切出来的段走，"
-            "调得太小会让一句话拆成两三行。"
-        ),
+        description="短于此时长的停顿不切分。",
         json_schema_extra=_at(
             "transcribe", "最短停顿（秒）", widget="number", group=GROUP_SPLIT
         ),
@@ -95,19 +90,14 @@ class DubbingSettings(BaseModel):
         default=15.0,
         ge=5.0,
         le=60.0,
-        description=(
-            "没有停顿时最多按这个长度硬切，避免整段音频塞进一次识别请求。"
-        ),
+        description="无停顿时的最长硬切时长。",
         json_schema_extra=_at(
             "transcribe", "最长段（秒）", widget="number", group=GROUP_SPLIT
         ),
     )
     speaker_diar: bool = Field(
         default=False,
-        description=(
-            "转录后按说话人分离给每个说话人建一个角色，段落自动挂到角色上；"
-            "需要 audio.cpp 装了说话人分离模型（diar）并在运行，没有就跳过。"
-        ),
+        description="自动区分说话人并建角色（需 audio.cpp 分离模型）。",
         json_schema_extra=_at(
             "transcribe", "说话人分离", widget="switch", group=GROUP_SPLIT
         ),
@@ -116,20 +106,14 @@ class DubbingSettings(BaseModel):
     # ---- 合成与贴齐 -------------------------------------------------------
     fit: bool = Field(
         default=True,
-        description=(
-            "长过时隙的段先加速再放，贴得进去就不算顺延；超过最大倍率仍贴不进去的"
-            "按原句时隙截断，不越过下一段。关闭后不加速，长段仍会截断。"
-        ),
+        description="超长段先加速贴齐，仍超出则按原时隙截断。",
         json_schema_extra=_at("align", "变速贴齐", widget="switch", group=GROUP_SYNTH),
     )
     max_speed: float = Field(
         default=1.35,
         ge=1.05,
         le=2.0,
-        description=(
-            "贴齐时允许的最大倍率。调大能贴进更多段，但语气会被改变；"
-            "超过 1.4 人耳就能听出赶。"
-        ),
+        description="加速贴齐上限，超过 1.4 听感偏赶。",
         json_schema_extra=_at(
             "align",
             "最大倍率",
@@ -142,14 +126,12 @@ class DubbingSettings(BaseModel):
         default=1,
         ge=1,
         le=8,
-        description=(
-            "同时在途的合成请求数。本机单模型服务必须为 1：并发只增加排队时间。"
-        ),
+        description="同时合成数，本机单模型建议为 1。",
         json_schema_extra=_at("synth", "并发合成", widget="number", group=GROUP_SYNTH),
     )
     loudness: str = Field(
         default="video",
-        description="混音后的响度目标；不校准时保留各轨的原始电平。",
+        description="混音响度校准目标。",
         json_schema_extra=_at(
             "align",
             "响度目标",
@@ -162,7 +144,7 @@ class DubbingSettings(BaseModel):
     # ---- 导出 -------------------------------------------------------------
     audio_format: str = Field(
         default="m4a",
-        description="纯音频项目的成品容器；视频项目一律封装成 MP4。",
+        description="纯音频导出格式；视频固定导出 MP4。",
         json_schema_extra=_at(
             "export",
             "音频格式",
@@ -173,31 +155,25 @@ class DubbingSettings(BaseModel):
     )
     bitrate: str = Field(
         default="192k",
-        description="有损容器的码率；WAV 忽略这一项。",
-        json_schema_extra=_at("export", "码率", group=GROUP_EXPORT),
+        description="有损音频默认码率。",
+        json_schema_extra=ui_hints("码率", group=GROUP_EXPORT),
     )
     subtitle_formats: str = Field(
         default="srt",
-        description="同时写出的字幕格式，逗号分隔：srt / vtt / lrc / txt / ass。",
+        description="逗号分隔：srt / vtt / lrc / txt / ass。",
         json_schema_extra=_at("export", "字幕格式", group=GROUP_EXPORT),
     )
     subtitle_max_chars: int = Field(
         default=0,
         ge=0,
         le=80,
-        description=(
-            "导出时把长句切成不超过这么多字的一条；0 = 不切。"
-            "只影响字幕文件，不改变时间轴上的段落。"
-        ),
-        json_schema_extra=_at(
-            "export", "每行最多字数", widget="number", group=GROUP_EXPORT
-        ),
+        description="单行字幕最大字数，0 为不切。",
+        json_schema_extra=ui_hints("每行最多字数", widget="number", group=GROUP_EXPORT),
     )
     subtitle_encoding: str = Field(
         default="utf-8",
-        description="字幕文件编码。播放器对 BOM 敏感，默认不带。",
-        json_schema_extra=_at(
-            "export",
+        description="字幕文件默认编码。",
+        json_schema_extra=ui_hints(
             "字幕编码",
             widget="select",
             choices=ENCODING_CHOICES,
@@ -206,9 +182,6 @@ class DubbingSettings(BaseModel):
     )
     burn_subtitles: bool = Field(
         default=False,
-        description=(
-            "视频项目导出时带上字幕轨（可开关，不烧进画面）。"
-            "播放器不显示字幕轨时关掉它，另发 SRT。"
-        ),
-        json_schema_extra=_at("export", "字幕轨", widget="switch", group=GROUP_EXPORT),
+        description="视频导出时封装可开关字幕轨。",
+        json_schema_extra=_at("export", "内嵌字幕轨", widget="switch", group=GROUP_EXPORT),
     )

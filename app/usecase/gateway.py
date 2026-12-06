@@ -490,16 +490,6 @@ async def _route(
         request_id=current_request_id(),
     )
     text = text.strip()
-    if not text:
-        raise EngineError("正文不能为空。", code="empty_text")
-    text, replaced = await asyncio.to_thread(pronunciation.apply, text)
-    if replaced:
-        CHANNEL.info(
-            f"读音替换：{'、'.join(replaced)}",
-            source="gateway",
-            engine=engine_key,
-            voice=voice_id,
-        )
     # 默认只从**已启用**的引擎里取：停用之后不该还能被调用。测试可以直接注入
     # ``engines`` 覆盖这一层（见 tests/test_gateway.py）。
     available = engines if engines is not None else active_engines()
@@ -529,11 +519,24 @@ async def _route(
             f"引擎 {requested} 不存在。可用引擎：{'、'.join(sorted(available)) or '（无）'}。",
             code=CODE_NOT_FOUND,
         )
+    # 变声引擎吃音频不吃文本：正文为空是它的正常形状，不能按"没有可念的字"拦。
+    # 判据来自插件自己声明的能力，网关不认引擎名字。
+    if not text and not engine.capabilities().voice_conversion:
+        raise EngineError("正文不能为空。", code="empty_text")
+    if text:
+        text, replaced = await asyncio.to_thread(pronunciation.apply, text)
+        if replaced:
+            CHANNEL.info(
+                f"读音替换：{'、'.join(replaced)}",
+                source="gateway",
+                engine=engine_key,
+                voice=voice_id,
+            )
     # 语气词标签（``[[倒吸气]]`` / ``[[停顿:0.4]]``）：认的换成这一家的写法，不认的从
     # 正文里删掉——留着必被当成字念出来。闸口只此一处：交给插件各自记得调，忘一次
     # 就是标签被朗读（IndexTTS2 实测），而新加的插件根本不会知道有这一步。
     text = engine.prepare_text(text)
-    if not text.strip():
+    if not text.strip() and not engine.capabilities().voice_conversion:
         raise EngineError(
             f"正文里只有语气词标签，{engine.label} 不认这些标签，删掉之后没有可念的字。",
             code="empty_text",

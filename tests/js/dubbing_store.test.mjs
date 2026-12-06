@@ -178,3 +178,88 @@ test('refresh discards stale snapshot when a mutation runs while detail is in fl
   assert.equal(snapshot, null)
   assert.equal(dubbingStore.state.detail.cues[0].text, '刚保存的新字')
 })
+
+test('normalizeCuts merges overlapping and adjacent ranges cleanly', () => {
+  const merged = dubbingStore.normalizeCuts(
+    [
+      { start_ms: 2000, end_ms: 3000 },
+      { start_ms: 500, end_ms: 1200 },
+      { start_ms: 1200, end_ms: 1800 },
+      { start_ms: 1000, end_ms: 1500 },
+      { start_ms: -50, end_ms: 100 },
+      { start_ms: 4500, end_ms: 6000 },
+    ],
+    5000,
+  )
+  assert.deepEqual(merged, [
+    { start_ms: 0, end_ms: 100 },
+    { start_ms: 500, end_ms: 1800 },
+    { start_ms: 2000, end_ms: 3000 },
+    { start_ms: 4500, end_ms: 5000 },
+  ])
+})
+
+test('saveCuts rejects trimming the entire media below 100ms', async () => {
+  fetchImpl = async () => jsonResponse({ ok: true })
+  dubbingStore.state.detail.project.duration_ms = 2000
+  const res = await dubbingStore.saveCuts([{ start_ms: 0, end_ms: 1950 }])
+  assert.equal(res, null)
+  assert.match(dubbingStore.state.error, /0\.1 秒/)
+})
+
+test('cueEffectiveStatus distinguishes ready, stale, missing file, failed, and keep', () => {
+  assert.equal(
+    dubbingStore.cueEffectiveStatus({
+      id: 'c1',
+      ordinal: 1,
+      start_ms: 0,
+      end_ms: 1000,
+      text: 'a',
+      role_id: 'r1',
+      audio: 'work/tts/c1.wav',
+      audio_ok: true,
+      state: 'ready',
+      dub: true,
+    }),
+    'ready',
+  )
+  assert.equal(
+    dubbingStore.cueEffectiveStatus({
+      id: 'c1',
+      ordinal: 1,
+      start_ms: 0,
+      end_ms: 1000,
+      text: 'a',
+      role_id: 'r1',
+      audio: 'work/tts/c1.wav',
+      audio_ok: false,
+      state: 'ready',
+      dub: true,
+    }),
+    'empty',
+  )
+  assert.equal(
+    dubbingStore.cueEffectiveStatus({
+      id: 'c1',
+      ordinal: 1,
+      start_ms: 0,
+      end_ms: 1000,
+      text: 'a',
+      role_id: 'r1',
+      audio: 'work/tts/c1.wav',
+      audio_ok: true,
+      state: 'stale',
+      dub: true,
+    }),
+    'stale',
+  )
+})
+
+test('splitCueAtPlayhead rejects playhead outside selected cue bounds', async () => {
+  fetchImpl = async () => jsonResponse({ ok: true })
+  dubbingStore.state.playTime = 0.02
+  const cue = dubbingStore.state.detail.cues[0]
+  const res = await dubbingStore.splitCueAtPlayhead(cue)
+  assert.equal(res, null)
+  assert.match(dubbingStore.state.error, /播放头/)
+})

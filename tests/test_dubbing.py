@@ -1599,3 +1599,677 @@ class TestDubbingApi:
         assert deleted.status_code == 200
         assert deleted.json()["deleted"] is True
         assert role_id
+
+
+class TestVoiceConversion:
+    """变声角色：把原声这一段切出来交给变声引擎，产物写回同一时隙。
+
+    RVC 保时长，所以时间轴不用变；它吃的是音频不是文本，所以键里也不该有正文。
+    """
+
+    def _service(self, tmp_path: Path) -> DubbingService:
+        return DubbingService(tmp_path / "svc", DubbingSettings())
+
+    def test_rvc_role_converts_the_cue_and_reuses_it(
+        self, tmp_path: Path, ffmpeg_ready: None, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from app.engines.base import SynthesisResult
+        from app.usecase import gateway
+
+        service = self._service(tmp_path)
+        source = make_tone(tmp_path / "source.wav", 2.0)
+        detail = service.create(name="变声", upload=source, suffix=".wav")
+        project_id = detail["project"]["id"]
+        role = detail["roles"][0]
+
+        # 切成变声：引擎要换成变声引擎，原来那台朗读引擎不能用；样例策略也不适用。
+        updated = service.update_role(
+            project_id,
+            role["id"],
+            {"mode": "rvc", "engine": "", "voice_id": "manthos", "voice_name": "Manthos"},
+        )
+        assert updated["mode"] == "rvc"
+        assert updated["engine"] == "rvc"
+        assert updated["sample_mode"] == ""
+
+        cue = service.store.replace_cues(
+            project_id, [{"start_ms": 200, "end_ms": 1200, "text": "一句。"}]
+        )[0]
+        calls: list[dict] = []
+
+        async def fake_synthesize(*args, **kwargs):
+            calls.append(kwargs)
+            clip = Path(str(kwargs["extra"]["source_audio"]))
+            assert clip.is_file(), "源片段要真的切出来再发出去"
+            assert abs((probe_duration(clip) or 0.0) - 1.0) < 0.05
+            mono = quiet_tone(tmp_path / "vc.wav", 1.0)
+            return SynthesisResult(audio=mono.read_bytes(), format="wav")
+
+        monkeypatch.setattr(gateway, "synthesize", fake_synthesize)
+
+        job = service.start_synth(project_id, None, [cue["id"]])
+        done = service.wait_job(job["id"], timeout=60)
+        assert done["state"] == "done", done["message"]
+        assert len(calls) == 1
+        assert calls[0]["engine_key"] == "rvc"
+        assert calls[0]["text"] == ""
+        assert calls[0]["voice_id"] == "manthos"
+        row = service.detail(project_id)["cues"][0]
+        assert row["state"] == "ready"
+        assert row["dub"] is True
+        # 切出来的源片段只是中间料，跑完不该留在 work 里。
+        assert not list((service.folder(project_id) / "work" / "tts").glob("*.cut.wav"))
+
+        # 改字不必重转：变声的产物只跟源音频这一段与音色走。
+        service.update_cue(project_id, cue["id"], {"text": "改了一句。"})
+        job = service.start_synth(project_id, None, [cue["id"]])
+        service.wait_job(job["id"], timeout=60)
+        assert len(calls) == 1
+
+        # 换音色就得重转，且新请求带的是新音色。
+        service.update_role(
+            project_id, role["id"], {"voice_id": "chocola", "voice_name": "Chocola"}
+        )
+        job = service.start_synth(project_id, None, [cue["id"]])
+        service.wait_job(job["id"], timeout=60)
+        assert len(calls) == 2
+        assert calls[1]["voice_id"] == "chocola"
+
+    def test_rvc_role_without_a_source_audio_fails_clearly(
+        self, tmp_path: Path, ffmpeg_ready: None, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """源音轨读不到时，这一段要给一句能看懂的话，而不是空产物。"""
+        from app.engines.base import SynthesisResult
+        from app.usecase import gateway
+
+        service = self._service(tmp_path)
+        source = make_tone(tmp_path / "source.wav", 1.0)
+        detail = service.create(name="缺源", upload=source, suffix=".wav")
+        project_id = detail["project"]["id"]
+        role = detail["roles"][0]
+        service.update_role(
+            project_id, role["id"], {"mode": "rvc", "voice_id": "manthos"}
+        )
+        cue = service.store.replace_cues(
+            project_id, [{"start_ms": 0, "end_ms": 800, "text": "一句。"}]
+        )[0]
+        service.original(service._project(project_id)).unlink()
+
+        async def fake_synthesize(*args, **kwargs):
+            mono = quiet_tone(tmp_path / "vc.wav", 0.8)
+            return SynthesisResult(audio=mono.read_bytes(), format="wav")
+
+        monkeypatch.setattr(gateway, "synthesize", fake_synthesize)
+        job = service.start_synth(project_id, None, [cue["id"]])
+        done = service.wait_job(job["id"], timeout=60)
+        assert done["state"] == "failed"
+        row = service.detail(project_id)["cues"][0]
+        assert row["state"] == "failed"
+        assert "源音频" in row["error"]
+
+    def test_switching_between_tts_and_rvc_clears_incompatible_voice_and_engine(
+        self, tmp_path: Path, ffmpeg_ready: None
+    ) -> None:
+        """从配音切到变声、再切回配音时，不能把旧音色或 rvc 引擎留给新模式。"""
+        service = self._service(tmp_path)
+        source = make_tone(tmp_path / "source.wav", 1.0)
+        detail = service.create(name="切模式", upload=source, suffix=".wav")
+        project_id = detail["project"]["id"]
+        role = detail["roles"][0]
+
+        tts_role = service.update_role(
+            project_id,
+            role["id"],
+            {
+                "mode": "tts",
+                "engine": "omnivoice",
+                "voice_id": "v1",
+                "voice_name": "音色1",
+            },
+        )
+        assert tts_role["voice_id"] == "v1"
+
+        rvc_role = service.update_role(project_id, role["id"], {"mode": "rvc"})
+        assert rvc_role["mode"] == "rvc"
+        assert rvc_role["engine"] == "rvc"
+        assert rvc_role["voice_id"] == ""
+        assert rvc_role["voice_name"] == ""
+
+        service.update_role(
+            project_id,
+            role["id"],
+            {"voice_id": "manthos", "voice_name": "Manthos"},
+        )
+        back_to_tts = service.update_role(project_id, role["id"], {"mode": "tts"})
+        assert back_to_tts["mode"] == "tts"
+        assert back_to_tts["engine"] == ""
+        assert back_to_tts["voice_id"] == ""
+        assert back_to_tts["voice_name"] == ""
+
+
+def make_video(path: Path, seconds: float) -> Path:
+    """用 ffmpeg 生成一条带画面与正弦波音轨的测试 MP4。"""
+    binary = ffmpeg_tools.find_ffmpeg()
+    assert binary
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg_tools.run_ffmpeg(
+        [
+            binary,
+            "-hide_banner",
+            "-nostdin",
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            f"testsrc=duration={seconds:.3f}:size=160x120:rate=25",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency=440:duration={seconds:.3f}",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "96k",
+            str(path),
+        ],
+        timeout=30,
+        what="生成测试视频",
+    )
+    return path
+
+
+class TestTimelineCuts:
+    """非破坏性裁剪（EDL options.cuts）：规范化、字幕重排、混音裁剪与视频导出。"""
+
+    def _service(self, tmp_path: Path, **settings) -> DubbingService:
+        return DubbingService(tmp_path / "svc", DubbingSettings(**settings))
+
+    def test_normalize_cuts_sorts_merges_and_validates_bounds(self) -> None:
+        from app.producers.builtin.dubbing.helpers import keep_ranges, normalize_cuts
+
+        assert normalize_cuts([], 5000) == []
+        # 乱序 + 重叠 + 相邻区间全部自动排序并合并。
+        merged = normalize_cuts(
+            [
+                {"start_ms": 3000, "end_ms": 4000},
+                {"start_ms": 500, "end_ms": 1200},
+                {"start_ms": 1200, "end_ms": 1800},
+                {"start_ms": 1000, "end_ms": 1500},
+            ],
+            5000,
+        )
+        assert merged == [
+            {"start_ms": 500, "end_ms": 1800},
+            {"start_ms": 3000, "end_ms": 4000},
+        ]
+        assert keep_ranges(5000, merged) == [(0, 500), (1800, 3000), (4000, 5000)]
+
+        # 恰好保留 100 ms 允许通过。
+        edge = normalize_cuts([{"start_ms": 0, "end_ms": 4900}], 5000)
+        assert edge == [{"start_ms": 0, "end_ms": 4900}]
+        assert keep_ranges(5000, edge) == [(4900, 5000)]
+
+        # 保留不足 100 ms（或全裁空）必须拒绝。
+        with pytest.raises(ProducerError, match="至少需要 100 ms"):
+            normalize_cuts([{"start_ms": 0, "end_ms": 4901}], 5000)
+        with pytest.raises(ProducerError, match="至少需要 100 ms"):
+            normalize_cuts(
+                [
+                    {"start_ms": 0, "end_ms": 2500},
+                    {"start_ms": 2500, "end_ms": 5000},
+                ],
+                5000,
+            )
+
+        # 越界、反转、非法类型均须报错。
+        for bad in (
+            "not-a-list",
+            [{"start_ms": -1, "end_ms": 100}],
+            [{"start_ms": 1000, "end_ms": 1000}],
+            [{"start_ms": 1200, "end_ms": 1000}],
+            [{"start_ms": 0, "end_ms": 5001}],
+            [{"start_ms": True, "end_ms": 500}],
+            [{"start_ms": float("nan"), "end_ms": 500}],
+            [{"start_ms": 0}],
+        ):
+            with pytest.raises(ProducerError):
+                normalize_cuts(bad, 5000)
+
+    def test_remap_subtitles_clips_and_shifts_timecodes(self) -> None:
+        from app.producers.builtin.dubbing.helpers import remap_subtitles
+
+        cuts = [
+            {"start_ms": 1000, "end_ms": 2000},
+            {"start_ms": 4000, "end_ms": 5000},
+        ]
+        entries = [
+            (0.2, 0.8, "裁剪前"),
+            (0.5, 1.4, "截尾"),
+            (1.1, 1.9, "整句被裁"),
+            (1.6, 2.5, "截头"),
+            (0.8, 2.6, "跨单个裁剪区"),
+            (3.5, 6.0, "跨第二裁剪区"),
+            (5.5, 7.0, "末尾前移"),
+        ]
+        mapped = remap_subtitles(entries, cuts, 8000)
+        assert mapped == [
+            (0.2, 0.8, "裁剪前"),
+            (0.5, 1.0, "截尾"),
+            (0.8, 1.6, "跨单个裁剪区"),
+            (1.0, 1.5, "截头"),
+            (2.5, 4.0, "跨第二裁剪区"),
+            (3.5, 5.0, "末尾前移"),
+        ]
+        # 无裁剪时原样返回。
+        assert remap_subtitles(entries, [], 8000) == entries
+
+    def test_options_api_saves_cuts_and_invalidates_assemble_key(
+        self, client, tmp_path: Path, ffmpeg_ready: None
+    ) -> None:
+        source = make_tone(tmp_path / "cuts-api.wav", 4.0)
+        with source.open("rb") as handle:
+            created = client.post(
+                "/api/v1/producers/dubbing/projects",
+                files={"file": ("cuts-api.wav", handle, "audio/wav")},
+                data={"name": "裁剪接口"},
+            )
+        assert created.status_code == 200, created.text
+        detail = created.json()
+        project_id = detail["project"]["id"]
+        before_content_at = detail["project"]["content_at"]
+
+        saved = client.post(
+            f"/api/v1/producers/dubbing/projects/{project_id}/options",
+            json={
+                "original_gain": -6.0,
+                "cuts": [
+                    {"start_ms": 2000, "end_ms": 2600},
+                    {"start_ms": 1500, "end_ms": 2100},
+                ],
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        proj = saved.json()["project"]
+        assert proj["options"]["original_gain"] == -6.0
+        assert proj["options"]["cuts"] == [{"start_ms": 1500, "end_ms": 2600}]
+        assert proj["content_at"] != before_content_at
+
+        # 非法全裁空被 400 拒绝。
+        bad = client.post(
+            f"/api/v1/producers/dubbing/projects/{project_id}/options",
+            json={"cuts": [{"start_ms": 0, "end_ms": proj["duration_ms"]}]},
+        )
+        assert bad.status_code == 400
+
+    def test_assemble_with_cuts_trims_mix_and_remaps_subtitles(
+        self, tmp_path: Path, ffmpeg_ready: None
+    ) -> None:
+        from app.usecase.subtitles import parse_subtitles
+
+        service = self._service(tmp_path)
+        source = make_tone(tmp_path / "audio-cut.wav", 4.0)
+        detail = service.create(name="音频裁剪", upload=source, suffix=".wav")
+        project_id = detail["project"]["id"]
+        original = service.folder(project_id) / "audio" / "original.wav"
+
+        cues = service.store.replace_cues(
+            project_id,
+            [
+                {"start_ms": 0, "end_ms": 800, "text": "第一句"},
+                {"start_ms": 1200, "end_ms": 1800, "text": "被裁掉的句子"},
+                {"start_ms": 2600, "end_ms": 3400, "text": "最后一句"},
+            ],
+        )
+        for cue in cues:
+            target = service._work(project_id, "tts") / f"{cue['id']}.wav"
+            ffmpeg_tools.slice_audio(
+                original,
+                target,
+                start=cue["start_ms"] / 1000,
+                end=cue["end_ms"] / 1000,
+                rate=44100,
+                channels=1,
+            )
+            service.store.update_cue(
+                cue["id"],
+                audio=target.relative_to(service.folder(project_id)).as_posix(),
+                state="ready",
+            )
+
+        base_key = service._assemble_key(service._project(project_id))
+        service.update_options(
+            project_id,
+            {"cuts": [{"start_ms": 1000, "end_ms": 2000}]},
+        )
+        cut_key = service._assemble_key(service._project(project_id))
+        assert cut_key != base_key
+
+        result = service.assemble(project_id)
+        out = service.folder(project_id) / "out"
+        mix_dur = probe_duration(out / "mix.wav") or 0.0
+        assert abs(mix_dur - 3.0) < 0.08
+        assert abs(result["duration"] - 3.0) < 0.08
+
+        # 字幕时间码同步裁去 [1.0, 2.0] 并前移 1.0 秒；原段落在库中保持非破坏。
+        parsed = parse_subtitles((out / "音频裁剪.srt").read_text(encoding="utf-8"))
+        assert [text for _, _, text in parsed] == ["第一句", "最后一句"]
+        assert parsed[0][0] == pytest.approx(0.0, abs=0.05)
+        assert parsed[1][0] == pytest.approx(1.6, abs=0.05)
+        assert len(service.store.cues(project_id)) == 3
+
+        # 静音原声轨（mix-full 短于总时长）时仍能按保留区间输出准确时长。
+        service.update_options(
+            project_id,
+            {"original_gain": -60.0, "cuts": [{"start_ms": 1000, "end_ms": 2500}]},
+        )
+        muted_res = service.assemble(project_id)
+        assert abs(muted_res["duration"] - 2.5) < 0.08
+
+        # 清空 cuts 后恢复与旧版兼容的 assemble_key，混音回到原时长。
+        service.update_options(project_id, {"original_gain": 0.0, "cuts": []})
+        assert service._assemble_key(service._project(project_id)) == base_key
+
+    def test_video_export_with_cuts_reencodes_and_empty_cuts_keeps_copy_path(
+        self, tmp_path: Path, ffmpeg_ready: None, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from app.usecase.subtitles import parse_subtitles
+
+        service = self._service(tmp_path)
+        source = make_video(tmp_path / "clip.mp4", 4.0)
+        detail = service.create(name="视频裁剪", upload=source, suffix=".mp4")
+        project_id = detail["project"]["id"]
+        original = service.folder(project_id) / "audio" / "original.wav"
+
+        cues = service.store.replace_cues(
+            project_id,
+            [
+                {"start_ms": 0, "end_ms": 800, "text": "开头"},
+                {"start_ms": 2500, "end_ms": 3300, "text": "结尾"},
+            ],
+        )
+        for cue in cues:
+            target = service._work(project_id, "tts") / f"{cue['id']}.wav"
+            ffmpeg_tools.slice_audio(
+                original,
+                target,
+                start=cue["start_ms"] / 1000,
+                end=cue["end_ms"] / 1000,
+                rate=44100,
+                channels=1,
+            )
+            service.store.update_cue(
+                cue["id"],
+                audio=target.relative_to(service.folder(project_id)).as_posix(),
+                state="ready",
+            )
+
+        # cuts 为空：必须走现有 mux_media（-c:v copy）快速路径。
+        mux_calls = 0
+        real_mux = ffmpeg_tools.mux_media
+
+        def spy_mux(*args, **kwargs):
+            nonlocal mux_calls
+            mux_calls += 1
+            return real_mux(*args, **kwargs)
+
+        monkeypatch.setattr(ffmpeg_tools, "mux_media", spy_mux)
+        full_export = service.export(project_id)
+        assert mux_calls == 1
+        assert abs(full_export["duration"] - 4.0) < 0.15
+
+        # 设置两段 cuts（共裁掉 1.5s），导出视频时长应缩短到 ~2.5s，且不走 mux_media。
+        service.update_options(
+            project_id,
+            {
+                "cuts": [
+                    {"start_ms": 1000, "end_ms": 2000},
+                    {"start_ms": 3500, "end_ms": 4000},
+                ]
+            },
+        )
+        cut_export = service.export(project_id)
+        assert mux_calls == 1
+        out = service.folder(project_id) / "out"
+        exported_file = out / cut_export["file"]
+        assert exported_file.is_file()
+        assert abs(cut_export["duration"] - 2.5) < 0.15
+
+        srt_path = out / f"{exported_file.stem}.srt"
+        parsed = parse_subtitles(srt_path.read_text(encoding="utf-8"))
+        assert [text for _, _, text in parsed] == ["开头", "结尾"]
+        assert parsed[1][0] == pytest.approx(1.5, abs=0.05)
+
+
+class TestUndo:
+    """撤销只覆盖两类：删除段落、改裁剪区间。"""
+
+    def _service(self, tmp_path: Path) -> DubbingService:
+        return DubbingService(tmp_path / "svc", DubbingSettings())
+
+    def _project_with_audio(self, tmp_path: Path) -> tuple[DubbingService, str, list[dict]]:
+        service = self._service(tmp_path)
+        source = make_tone(tmp_path / "undo.wav", 3.0)
+        detail = service.create(name="撤销", upload=source, suffix=".wav")
+        project_id = detail["project"]["id"]
+        cues = service.store.replace_cues(
+            project_id,
+            [
+                {"start_ms": 0, "end_ms": 900, "text": "第一句"},
+                {"start_ms": 1000, "end_ms": 1900, "text": "第二句"},
+                {"start_ms": 2000, "end_ms": 2900, "text": "第三句"},
+            ],
+        )
+        # 给第二句配一段音频：撤销必须把它连文件一起放回去。
+        target = service._work(project_id, "tts") / f"{cues[1]['id']}.wav"
+        quiet_tone(target, 0.9)
+        service.store.update_cue(
+            cues[1]["id"],
+            audio=target.relative_to(service.folder(project_id)).as_posix(),
+            state="ready",
+        )
+        return service, project_id, cues
+
+    def test_delete_cue_can_be_undone_with_its_audio(self, tmp_path: Path) -> None:
+        service, project_id, _ = self._project_with_audio(tmp_path)
+        # 重新读一遍：配过音的那一段在库里才有产物指针。
+        cues = service.store.cues(project_id)
+        victim = cues[1]
+        audio_path = service.folder(project_id) / victim["audio"]
+        assert audio_path.is_file()
+
+        service.delete_cue(project_id, victim["id"])
+        assert len(service.store.cues(project_id)) == 2
+        assert not audio_path.is_file()
+        assert service.detail(project_id)["undo"] == {"count": 1, "label": "删除 1 段"}
+
+        detail = service.undo(project_id)
+        restored = service.store.cues(project_id)
+        assert [cue["id"] for cue in restored] == [cue["id"] for cue in cues]
+        # 序号按时间重排回连续，原文与产物指针都还在。
+        assert [cue["ordinal"] for cue in restored] == [1, 2, 3]
+        assert restored[1]["text"] == "第二句"
+        assert restored[1]["audio"] == victim["audio"]
+        assert audio_path.is_file()
+        assert detail["undo"] == {"count": 0, "label": ""}
+
+    def test_batch_delete_undoes_as_one_step(self, tmp_path: Path) -> None:
+        service, project_id, cues = self._project_with_audio(tmp_path)
+        service.batch_cues(
+            project_id,
+            {"action": "delete", "cue_ids": [cues[0]["id"], cues[2]["id"]]},
+        )
+        assert len(service.store.cues(project_id)) == 1
+        assert service.detail(project_id)["undo"]["label"] == "删除 2 段"
+
+        service.undo(project_id)
+        restored = service.store.cues(project_id)
+        assert [cue["text"] for cue in restored] == ["第一句", "第二句", "第三句"]
+
+    def test_cuts_change_can_be_undone(self, tmp_path: Path) -> None:
+        service, project_id, _ = self._project_with_audio(tmp_path)
+        assert service.detail(project_id)["undo"]["count"] == 0
+
+        service.update_options(project_id, {"cuts": [{"start_ms": 1000, "end_ms": 2000}]})
+        assert service.detail(project_id)["undo"] == {"count": 1, "label": "裁剪区间"}
+
+        detail = service.undo(project_id)
+        assert detail["project"]["options"]["cuts"] == []
+        assert detail["undo"]["count"] == 0
+
+    def test_undo_without_history_reports_instead_of_failing_silently(
+        self, tmp_path: Path
+    ) -> None:
+        service, project_id, _ = self._project_with_audio(tmp_path)
+        with pytest.raises(ProducerError, match="没有可撤销的操作"):
+            service.undo(project_id)
+
+    def test_undo_is_unavailable_after_cues_are_replaced(self, tmp_path: Path) -> None:
+        """重转录 / 导入字幕整批换掉段落后，旧的前像撤不回去：日志要清空。"""
+        service, project_id, cues = self._project_with_audio(tmp_path)
+        service.delete_cue(project_id, cues[1]["id"])
+        assert service.detail(project_id)["undo"]["count"] == 1
+
+        service.store.replace_cues(
+            project_id, [{"start_ms": 0, "end_ms": 500, "text": "新的一句"}]
+        )
+        service._clear_undo(project_id)
+        assert service.detail(project_id)["undo"]["count"] == 0
+        with pytest.raises(ProducerError, match="没有可撤销的操作"):
+            service.undo(project_id)
+
+    def test_undo_log_is_capped(self, tmp_path: Path) -> None:
+        service, project_id, _ = self._project_with_audio(tmp_path)
+        for index in range(30):
+            service.update_options(
+                project_id, {"cuts": [{"start_ms": index * 10, "end_ms": index * 10 + 5}]}
+            )
+        assert service.detail(project_id)["undo"]["count"] == 20
+
+    def test_undo_over_http(
+        self, client, tmp_path: Path, data_dir: Path, ffmpeg_ready: None
+    ) -> None:
+        """撤销要走真实的 HTTP 口：删段 → 撤销 → 段落与字幕都回来。"""
+        source = make_tone(tmp_path / "undo-http.wav", 3.0)
+        with source.open("rb") as handle:
+            created = client.post(
+                "/api/v1/producers/dubbing/projects",
+                files={"file": ("undo-http.wav", handle, "audio/wav")},
+                data={"name": "撤销样片"},
+            )
+        assert created.status_code == 200, created.text
+        project_id = created.json()["project"]["id"]
+        assert created.json()["undo"] == {"count": 0, "label": ""}
+
+        srt = (
+            "1\n00:00:00,000 --> 00:00:01,000\n第一句\n\n"
+            "2\n00:00:01,000 --> 00:00:02,000\n第二句\n\n"
+        )
+        imported = client.post(
+            f"/api/v1/producers/dubbing/projects/{project_id}/subtitles",
+            files={"file": ("undo.srt", srt.encode("utf-8"), "application/x-subrip")},
+        )
+        assert imported.status_code == 200, imported.text
+        cues = imported.json()["cues"]
+        assert len(cues) == 2
+
+        removed = client.delete(
+            f"/api/v1/producers/dubbing/projects/{project_id}/cues/{cues[1]['id']}"
+        )
+        assert removed.status_code == 200, removed.text
+        assert [cue["text"] for cue in removed.json()["data"]] == ["第一句"]
+        # 删除响应只回段落表；"可撤销"在详情里，前端删完要补拉一次才拿得到。
+        detail = client.get(f"/api/v1/producers/dubbing/projects/{project_id}").json()
+        assert detail["undo"] == {"count": 1, "label": "删除 1 段"}
+
+        undone = client.post(f"/api/v1/producers/dubbing/projects/{project_id}/undo")
+        assert undone.status_code == 200, undone.text
+        body = undone.json()
+        assert [cue["text"] for cue in body["cues"]] == ["第一句", "第二句"]
+        assert body["undo"] == {"count": 0, "label": ""}
+        # 字幕成品也要跟着回来，不能只回库。
+        subtitle = (
+            data_dir / "producers" / "dubbing" / "projects" / project_id / "out" / "撤销样片.srt"
+        )
+        assert "第二句" in subtitle.read_text(encoding="utf-8")
+
+        empty = client.post(f"/api/v1/producers/dubbing/projects/{project_id}/undo")
+        assert empty.status_code == 400
+        assert "没有可撤销的操作" in empty.text
+
+    def test_split_merge_and_trim_can_be_undone(self, tmp_path: Path) -> None:
+        service, project_id, _ = self._project_with_audio(tmp_path)
+        cues = service.store.cues(project_id)
+        second = cues[1]
+        second_audio = service.folder(project_id) / second["audio"]
+        assert second_audio.is_file()
+
+        # 1. 分割段落 → 撤销恢复原段与原文本/状态
+        after_split = service.split_cue(project_id, second["id"], 1450)
+        assert len(after_split) == 4
+        assert service.detail(project_id)["undo"]["label"] == "分割段落"
+        service.undo(project_id)
+        restored = service.store.cues(project_id)
+        assert len(restored) == 3
+        assert restored[1]["start_ms"] == 1000
+        assert restored[1]["end_ms"] == 1900
+        assert restored[1]["text"] == "第二句"
+        assert restored[1]["state"] == "ready"
+
+        # 2. 合并两段 → 撤销恢复第二段及其暂存音频
+        after_merge = service.merge_cues(project_id, restored[0]["id"])
+        assert len(after_merge) == 2
+        assert not second_audio.is_file()
+        assert service.detail(project_id)["undo"]["label"] == "合并段落"
+        service.undo(project_id)
+        after_unmerge = service.store.cues(project_id)
+        assert [c["text"] for c in after_unmerge] == ["第一句", "第二句", "第三句"]
+        assert second_audio.is_file()
+
+        # 3. 调整起止时间 → 撤销恢复原时间码；越界与倒挂应被拒收
+        service.update_cue(project_id, after_unmerge[0]["id"], {"start_ms": 100, "end_ms": 800})
+        assert service.store.cue(after_unmerge[0]["id"])["start_ms"] == 100
+        assert service.detail(project_id)["undo"]["label"] == "调整起止时间"
+        service.undo(project_id)
+        reverted = service.store.cue(after_unmerge[0]["id"])
+        assert reverted is not None
+        assert (reverted["start_ms"], reverted["end_ms"]) == (0, 900)
+
+        with pytest.raises(ProducerError, match="早于终点"):
+            service.update_cue(project_id, after_unmerge[0]["id"], {"start_ms": 900, "end_ms": 900})
+        with pytest.raises(ProducerError, match="超出源文件时长"):
+            service.update_cue(project_id, after_unmerge[0]["id"], {"end_ms": 99999})
+
+    def test_trim_rvc_cue_marks_stale_immediately(self, tmp_path: Path) -> None:
+        service, project_id, _ = self._project_with_audio(tmp_path)
+        role = service.store.roles(project_id)[0]
+        service.update_role(
+            project_id,
+            role["id"],
+            {"mode": "rvc", "engine": "rvc", "voice_id": "v1", "voice_name": "V1"},
+        )
+        cue = service.store.cues(project_id)[1]
+        rvc_role = service.store.roles(project_id)[0]
+        key = service._audio_key(
+            cue,
+            rvc_role,
+            identity=service._identity_for(str(rvc_role.get("engine") or "")),
+            source_stamp=service._source_stamp(project_id),
+        )
+        service.store.update_cue(cue["id"], audio_key=key, state="ready")
+
+        trimmed = service.update_cue(project_id, cue["id"], {"end_ms": 1700})
+        assert trimmed["state"] == "stale"
+
+        # 撤销回原区间后，键值重新对齐并恢复 ready
+        undone = service.undo(project_id)
+        restored = next(item for item in undone["cues"] if item["id"] == cue["id"])
+        assert restored["end_ms"] == 1900
+        assert restored["state"] == "ready"

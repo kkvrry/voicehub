@@ -85,20 +85,6 @@
           {{ state.uploading ? '导入中…' : '导入音视频' }}
         </button>
         <button
-          class="sh-btn is-sm is-soft"
-          type="button"
-          :disabled="state.linking || state.uploading || working"
-          :title="
-            working
-              ? '先等当前任务结束'
-              : '选中电脑上的原片，只登记路径，不复制进项目'
-          "
-          @click="onLink"
-        >
-          <FileSymlink :size="14" :stroke-width="1.8" />
-          {{ state.linking ? '处理中…' : '引用本机文件' }}
-        </button>
-        <button
           class="sh-btn is-sm is-primary"
           type="button"
           :disabled="!project || working || !canExport"
@@ -117,11 +103,17 @@
     <div v-else-if="!project" class="dub-empty-body">
       <button class="dropzone" type="button" @click="pick">
         <Upload :size="26" :stroke-width="1.6" />
-        <b>把音频或视频拖到这里</b>
-        <span>导入后按停顿切段转写；也可以导入现成的 SRT / VTT 字幕当段落表</span>
-        <span class="dropzone-note">
-          支持 mp4 / mov / mkv / wav / mp3 / m4a / flac；大文件可点「引用本机文件」，不复制原片
-        </span>
+        <b>拖入音频或视频开始配音</b>
+        <span>支持 mp4 / mov / mkv / wav / mp3 / m4a / flac，也可直接拖入 SRT / VTT 字幕</span>
+      </button>
+      <button
+        class="sh-btn is-sm is-ghost"
+        type="button"
+        :disabled="state.linking || state.uploading || working"
+        @click="onLink"
+      >
+        <FileSymlink :size="14" :stroke-width="1.8" />
+        {{ state.linking ? '处理中…' : '引用本机大文件（不复制原片）' }}
       </button>
       <p v-if="state.asr.note" class="dub-empty-hint warn">{{ state.asr.note }}</p>
 
@@ -170,11 +162,13 @@ import CastBar from './components/CastBar.vue'
 import StagePanel from './components/StagePanel.vue'
 import WorkflowPanel from './components/WorkflowPanel.vue'
 import {
+  dispatchTimelineCommand,
   exportBlockers,
   exportFilm,
   importSubtitles,
   linkLocalProject,
   mergeCue,
+  nudgePlayTime,
   open,
   project,
   refresh,
@@ -183,9 +177,13 @@ import {
   renameProject,
   select,
   selectedCue,
-  splitCue,
+  splitCueAtPlayhead,
   state,
+  togglePreviewPlay,
+  undoInfo,
+  undoLast,
   uploadFile,
+  working,
 } from './store'
 
 const fileEl = ref(/** @type {HTMLInputElement | null} */ (null))
@@ -199,10 +197,6 @@ const durationLabel = computed(() => {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
 })
 
-/** 贴齐、合成或转录还在跑：导出要先等它们结束，不能同时写同一批产物。 */
-const working = computed(
-  () => Boolean(state.busy) || state.detail?.job?.state === 'running'
-)
 const exportRunning = computed(
   () =>
     state.busy === 'export' ||
@@ -339,22 +333,75 @@ async function onExport() {
 
 /** @param {any} target */
 function isTyping(target) {
-  const tag = (target?.tagName || '').toLowerCase()
-  return tag === 'input' || tag === 'textarea' || tag === 'select'
+  if (!target) return false
+  const tag = (target.tagName || '').toLowerCase()
+  return tag === 'input' || tag === 'textarea' || tag === 'select' || Boolean(target.isContentEditable)
 }
 
-/** @param {KeyboardEvent} event */
+/** 工作区统一快捷键：Space 播放、←/→ 微调、Ctrl+Z 撤销、Ctrl+B/K 分割、Ctrl+J 合并、I/O 标区间。
+ *  @param {KeyboardEvent} event
+ */
 async function onKey(event) {
-  if (!project.value || isTyping(event.target)) return
-  const cue = selectedCue()
-  if (!cue) return
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+  if (!project.value || event.defaultPrevented || isTyping(event.target)) return
+  const target = /** @type {HTMLElement | null} */ (event.target)
+  if (target?.closest?.('[role="dialog"], [role="menu"]')) return
+  const meta = event.ctrlKey || event.metaKey
+  const key = event.key.toLowerCase()
+
+  if (!meta && !event.altKey && event.key === ' ') {
     event.preventDefault()
-    const at = Math.round(state.playTime * 1000)
-    if (at > cue.start_ms && at < cue.end_ms) await splitCue(cue, at)
-  } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'j') {
+    togglePreviewPlay()
+    return
+  }
+
+  if (!meta && !event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
     event.preventDefault()
-    await mergeCue(cue)
+    const step = event.shiftKey ? 1 : 0.1
+    nudgePlayTime(event.key === 'ArrowRight' ? step : -step)
+    return
+  }
+
+  if (meta && key === 'z' && !event.shiftKey) {
+    if (undoInfo.value.count && !working.value) {
+      event.preventDefault()
+      await undoLast()
+    }
+    return
+  }
+
+  if (meta && (key === 'b' || key === 'k')) {
+    event.preventDefault()
+    if (state.view === 'timeline') {
+      dispatchTimelineCommand('split')
+    } else {
+      const cue = selectedCue()
+      if (cue) await splitCueAtPlayhead(cue)
+    }
+    return
+  }
+
+  if (meta && key === 'j') {
+    event.preventDefault()
+    if (state.view === 'timeline') {
+      dispatchTimelineCommand('merge')
+    } else {
+      const cue = selectedCue()
+      if (cue) await mergeCue(cue)
+    }
+    return
+  }
+
+  if (!meta && !event.altKey && state.view === 'timeline') {
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault()
+      dispatchTimelineCommand('delete')
+    } else if (key === 'i' || event.key === '[') {
+      event.preventDefault()
+      dispatchTimelineCommand('set-in')
+    } else if (key === 'o' || event.key === ']') {
+      event.preventDefault()
+      dispatchTimelineCommand('set-out')
+    }
   }
 }
 

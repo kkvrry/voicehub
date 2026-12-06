@@ -105,6 +105,7 @@
 | `voice_cloning` | 路由 | 平台注册式克隆、页签、分配候选 |
 | `sample_cloning` | 路由 | 样本式克隆（样本即音色，平台不保存 id） |
 | `voice_design` | 路由 / 能力 | 凭据判定、可合成引擎筛选、页签 |
+| `voice_conversion` | 路由 / 能力 | 网关允许空正文直通、跳过读音与语气词空文拦截；配音工作区变声角色筛选 |
 | `reference_audio` | 路由 | 凭据判定、通道推导、分配候选；**不作为能力标签** |
 | `max_chars` | 路由 / 限制 | 网关 `validate_against_spec`、有声书计划期；界面放在「引擎要求」 |
 | `max_concurrency` | 路由 | 有声书并发上限 |
@@ -351,7 +352,7 @@ POST /api/v1/synthesize
 - 插件在 client 里记录真正发出的请求体（长文本截断、参考音频只留文件名或长度），日志里的引擎名同样取自传入的 `label`。
 - 被剔除的扩展参数在网关记 warning，并进响应的 `warnings`（`code=parameter_ignored`），不静默消失。
 
-`extra` 的边界：`SynthesizeIn` 在入口拒绝 `text` / `voice_id` / `emotion` / `format` 作为 `extra` 键（422 `invalid_request`）。这四项已由顶层显式承载；`as_values()` 末尾的 `update(extra)` 只留给 `reference_audio` / `reference_text` 这类覆盖口（见 `usecase/reference.py`），不能让 `extra` 变成第二份正文或音色。
+`extra` 的边界：`SynthesizeIn` 在入口拒绝 `text` / `voice_id` / `emotion` / `format` 作为 `extra` 键（422 `invalid_request`）。这四项已由顶层显式承载；`as_values()` 末尾的 `update(extra)` 只留给 `reference_audio` / `reference_text` 这类覆盖口（见 `usecase/reference.py`）以及变声引擎（`voice_conversion=True`）的 `source_audio` 源音频路径，不能让 `extra` 变成第二份正文或音色。
 
 ## 6. 并发与限流
 

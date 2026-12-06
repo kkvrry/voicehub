@@ -425,6 +425,7 @@ class _TranscribeMixin:
             )
         for cue in old:
             self._remove_cue_audio(project_id, cue)
+        self._clear_undo(project_id)
         self.store.replace_cues(project_id, items)
         self.store.update_project(project_id, status="transcribed")
         # 转录完就把字幕落进成品区：等贴齐才写的话，用户得先混一遍音才能下载

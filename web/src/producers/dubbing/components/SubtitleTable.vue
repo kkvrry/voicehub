@@ -40,7 +40,7 @@
         class="seg-play"
         :disabled="!canPlay"
         :title="queueHint"
-        :aria-label="playWhole ? '从头播放导出结果' : '按顺序播放当前筛选的段落'"
+        aria-label="按顺序播放当前列表段落"
         @click.stop="playFiltered"
       >
         <Play :size="14" :stroke-width="1.8" />
@@ -157,6 +157,7 @@ import {
   applyRoleToSelection,
   auditionCue,
   clearPicks,
+  cueEffectiveStatus,
   cues,
   deleteSelection,
   mergeCue,
@@ -167,7 +168,7 @@ import {
   roles,
   seekTo,
   setPicks,
-  splitCue,
+  splitCueAtPlayhead,
   state,
   synthOne,
   synthSelection,
@@ -207,12 +208,7 @@ function cueRoleId(cue) {
 
 /** @param {any} cue */
 function cueStatus(cue) {
-  if (state.pending[cue.id]) return 'unsaved'
-  if (!cue.dub) return 'keep'
-  if (cue.state === 'failed') return 'failed'
-  if (cue.state === 'stale') return 'stale'
-  if (cue.state === 'ready' && cue.audio) return 'ready'
-  return 'empty'
+  return cueEffectiveStatus(cue)
 }
 
 /** @param {any} cue */
@@ -233,25 +229,10 @@ const filtered = computed(() => {
 
 const paths = computed(() => state.detail?.paths || {})
 
-/** 没筛选时播成片混音；筛选后按筛选结果逐段播。 */
-const playWhole = computed(() => !filtering.value && Boolean(paths.value.mix))
-
-const wholeTracks = computed(() => {
-  if (!playWhole.value || !state.currentId) return []
-  return [
-    {
-      url: api.mediaUrl(state.currentId, 'mix', '', paths.value.mix_version || ''),
-      label: state.detail?.project?.name || '配音成片',
-      sub: '成片混音 · 从头播放',
-    },
-  ]
-})
-
 /**
- * 当前筛选结果的连播队列。
+ * 当前列表的连播队列：始终跟随页面当前角色与最新音频，不播旧导出混音。
  *
- * 配音段放这一段的产物；原声段（含改回原声但还留着旧配音的段）放源音轨的
- * 对应区间——界面上的「原声」就是最终成片里那一段实际会发出的声音。
+ * 配音/变声段放这一段的最新产物；原声段放源音轨的对应区间。
  */
 const queueTracks = computed(() => {
   const id = state.currentId
@@ -285,27 +266,20 @@ const queueTracks = computed(() => {
   })
 })
 
-const canPlay = computed(() => playWhole.value || queueTracks.value.length > 0)
+const canPlay = computed(() => queueTracks.value.length > 0)
 
 const queueHint = computed(() => {
-  if (playWhole.value) {
-    return paths.value.mix_current === false
-      ? '从开头播放上一次成片混音（有改动，重新贴齐后更新）'
-      : '从开头播放导出结果（成片混音）'
-  }
   if (queueTracks.value.length) {
     return filtering.value
-      ? `按顺序播放当前筛选的 ${queueTracks.value.length} 段，原声段放源音轨`
-      : `按顺序播放全部 ${queueTracks.value.length} 段，原声段放源音轨（还没有成片混音）`
+      ? `按顺序播放当前筛选的 ${queueTracks.value.length} 段`
+      : `按当前配置顺序播放全部 ${queueTracks.value.length} 段`
   }
-  return filtering.value
-    ? '当前筛选里没有可播放的段落'
-    : '还没有可播放的段落：先贴齐混音或合成配音'
+  return filtering.value ? '当前筛选没有可播放的段落' : '暂无可播放的段落'
 })
 
 /** 连播走宿主播放条；本地原声试听与逐段配音先让位，避免两个声音一起响。 */
 function playFiltered() {
-  const tracks = playWhole.value ? wholeTracks.value : queueTracks.value
+  const tracks = queueTracks.value
   if (!tracks.length) return
   stopVoice()
   pausePreview()
@@ -477,7 +451,7 @@ async function onSynthSelected() {
 async function onDeleteSelected() {
   const count = state.selectedIds.length
   if (!count) return
-  if (!window.confirm(`删除选中的 ${count} 段？它们的配音产物一并删除。`)) return
+  if (!window.confirm(`删除选中的 ${count} 段？删除后可用 Ctrl+Z 撤销恢复。`)) return
   await deleteSelection()
 }
 
@@ -648,12 +622,7 @@ function onRowMenu(cue, event) {
 
 /** @param {any} cue */
 async function splitHere(cue) {
-  const at = Math.round(state.playTime * 1000)
-  if (at <= cue.start_ms || at >= cue.end_ms) {
-    state.error = '播放头不在这一段内：先点段落把播放头移过来。'
-    return
-  }
-  await splitCue(cue, at)
+  await splitCueAtPlayhead(cue)
 }
 
 /** @param {any} cue */
@@ -682,11 +651,6 @@ function onKey(event) {
   if (meta && event.key.toLowerCase() === 'a') {
     event.preventDefault()
     setPicks(filtered.value.map((/** @type {any} */ cue) => cue.id))
-    return
-  }
-  if (event.key === ' ' && state.selectedCue) {
-    event.preventDefault()
-    togglePick(state.selectedCue)
     return
   }
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return

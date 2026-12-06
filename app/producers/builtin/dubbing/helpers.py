@@ -7,12 +7,14 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+import math
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from app.infra.atomic import replace_file
+from app.producers.base import ProducerError
 from app.producers.builtin.dubbing import diar as speaker_models
 from app.usecase.engines import is_auto_engine
 
@@ -48,6 +50,11 @@ _SUBTITLE_SUFFIXES = frozenset({".srt", ".vtt", ".lrc", ".txt", ".ass"})
 
 #: 转录的段与说话轮次的重叠低于这个秒数不算命中：分离模型在段边界会多铺几帧。
 _TURN_MIN_OVERLAP_S = 0.05
+
+#: 非破坏性裁剪后整片至少保留的时长（毫秒）：禁止把整条片子全裁空。
+_MIN_KEEP_MS = 100
+#: 单次 ffmpeg 滤镜图可承载的保留区间数，避免 Windows 命令行超长或 split 缓冲过大。
+_TRIM_SEGMENTS_PER_CALL = 100
 
 #: 引擎中文名只在这里查一次：日志里写 key 等于让人自己翻译。
 _ENGINE_NAMES: dict[str, str] = {}
@@ -164,9 +171,9 @@ def role_of(cue: dict[str, Any], roles: Sequence[dict[str, Any]]) -> dict[str, A
 
 
 def is_dubbed(cue: dict[str, Any], roles: Sequence[dict[str, Any]]) -> bool:
-    """这一段要不要重新配音：角色是配音模式即要。原声角色只保留源音频。"""
+    """这一段要不要重做声音：角色是配音或变声模式即要。原声角色只保留源音频。"""
     role = role_of(cue, roles)
-    return bool(role and role.get("mode") == "tts")
+    return bool(role and role.get("mode") in {"tts", "rvc"})
 
 
 def _file_version(path: Path) -> str:
@@ -309,3 +316,165 @@ def _speaker_labels_from_turns(
             order[best_speaker] = len(order)
         labels[index] = order[best_speaker]
     return labels
+
+
+def _parse_cut_ms(value: Any, label: str) -> int:
+    """解析裁剪区间的毫秒端点：拒绝布尔值、非数字与非有限浮点数。"""
+    if isinstance(value, bool) or value is None:
+        raise ProducerError(f"裁剪区间 {label} 必须是毫秒数字。")
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ProducerError(f"裁剪区间 {label} 不是有效数字。")
+        return round(value)
+    raise ProducerError(f"裁剪区间 {label} 必须是毫秒数字。")
+
+
+def normalize_cuts(raw: Any, duration_ms: int) -> list[dict[str, int]]:
+    """校验并规范化非破坏性裁剪区间 ``cuts``。
+
+    - 校验每段满足 ``0 <= start_ms < end_ms <= duration_ms``；
+    - 自动按起点排序并合并重叠/相邻区间；
+    - 拒绝把整条片子裁空（保留总时长须 >= 100 ms）。
+    """
+    if not isinstance(raw, (list, tuple)):
+        raise ProducerError("裁剪区间 cuts 必须是列表。")
+    if not raw:
+        return []
+    duration = int(duration_ms or 0)
+    if duration <= 0:
+        raise ProducerError("项目时长无效，无法设置裁剪区间。")
+
+    parsed: list[tuple[int, int]] = []
+    for index, item in enumerate(raw, start=1):
+        if not isinstance(item, Mapping):
+            raise ProducerError(f"第 {index} 条裁剪区间格式不正确。")
+        if "start_ms" not in item or "end_ms" not in item:
+            raise ProducerError(f"第 {index} 条裁剪区间缺少 start_ms 或 end_ms。")
+        start_ms = _parse_cut_ms(item["start_ms"], f"第 {index} 条 start_ms")
+        end_ms = _parse_cut_ms(item["end_ms"], f"第 {index} 条 end_ms")
+        if start_ms < 0:
+            raise ProducerError(f"第 {index} 条裁剪区间起点不能小于 0。")
+        if end_ms > duration:
+            raise ProducerError(
+                f"第 {index} 条裁剪区间终点（{end_ms} ms）超过原片时长（{duration} ms）。"
+            )
+        if start_ms >= end_ms:
+            raise ProducerError(f"第 {index} 条裁剪区间起点必须小于终点。")
+        parsed.append((start_ms, end_ms))
+
+    merged: list[tuple[int, int]] = []
+    for start_ms, end_ms in sorted(parsed):
+        if merged and start_ms <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end_ms))
+        else:
+            merged.append((start_ms, end_ms))
+
+    total_cut = sum(end_ms - start_ms for start_ms, end_ms in merged)
+    if duration - total_cut < _MIN_KEEP_MS:
+        raise ProducerError(
+            f"不能把整条片子全部裁空：保留总时长至少需要 {_MIN_KEEP_MS} ms。"
+        )
+    return [{"start_ms": start_ms, "end_ms": end_ms} for start_ms, end_ms in merged]
+
+
+def _merged_clamped_cuts(
+    cuts: Sequence[Mapping[str, Any]], duration_ms: int
+) -> list[tuple[int, int]]:
+    """防御性读取已存储的裁剪区间：夹紧到 ``[0, duration_ms]`` 并排序合并。"""
+    duration = max(0, int(duration_ms or 0))
+    if duration <= 0 or not cuts:
+        return []
+    spans: list[tuple[int, int]] = []
+    for item in cuts:
+        if not isinstance(item, Mapping):
+            continue
+        raw_start = item.get("start_ms")
+        raw_end = item.get("end_ms")
+        if isinstance(raw_start, bool) or isinstance(raw_end, bool):
+            continue
+        if not isinstance(raw_start, (int, float)) or not isinstance(raw_end, (int, float)):
+            continue
+        if not (math.isfinite(raw_start) and math.isfinite(raw_end)):
+            continue
+        start_ms = max(0, min(duration, round(raw_start)))
+        end_ms = max(0, min(duration, round(raw_end)))
+        if end_ms > start_ms:
+            spans.append((start_ms, end_ms))
+    merged: list[tuple[int, int]] = []
+    for start_ms, end_ms in sorted(spans):
+        if merged and start_ms <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end_ms))
+        else:
+            merged.append((start_ms, end_ms))
+    return merged
+
+
+def cuts_of(project: Mapping[str, Any]) -> list[dict[str, int]]:
+    """取出项目当前生效的规范化裁剪区间；无裁剪时返回空表。"""
+    options = project.get("options")
+    raw = options.get("cuts") if isinstance(options, Mapping) else None
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+        return []
+    merged = _merged_clamped_cuts(raw, int(project.get("duration_ms") or 0))
+    return [{"start_ms": start_ms, "end_ms": end_ms} for start_ms, end_ms in merged]
+
+
+def keep_ranges(
+    duration_ms: int, cuts: Sequence[Mapping[str, Any]]
+) -> list[tuple[int, int]]:
+    """由裁剪区间 ``cuts`` 计算互补保留区间 ``[(start_ms, end_ms), ...]``。"""
+    duration = max(0, int(duration_ms or 0))
+    if duration <= 0:
+        return []
+    merged = _merged_clamped_cuts(cuts, duration)
+    if not merged:
+        return [(0, duration)]
+    keeps: list[tuple[int, int]] = []
+    cursor = 0
+    for start_ms, end_ms in merged:
+        if start_ms > cursor:
+            keeps.append((cursor, start_ms))
+        cursor = max(cursor, end_ms)
+    if duration > cursor:
+        keeps.append((cursor, duration))
+    return keeps
+
+
+def remap_subtitles(
+    entries: Sequence[tuple[float, float, str]],
+    cuts: Sequence[Mapping[str, Any]],
+    duration_ms: int,
+) -> list[tuple[float, float, str]]:
+    """按裁剪区间对字幕时间码做裁剪与前移重排。
+
+    - 完全落在裁剪区内的字幕被移除；
+    - 部分落入裁剪区的字幕裁去重叠部分并前移；
+    - 跨越裁剪区的字幕在输出时间轴上自然拼接为连续一段。
+    """
+    duration = max(0, int(duration_ms or 0))
+    merged = _merged_clamped_cuts(cuts, duration)
+    if not merged:
+        return list(entries)
+    duration_s = duration / 1000.0
+    cut_spans = [(start_ms / 1000.0, end_ms / 1000.0) for start_ms, end_ms in merged]
+
+    def map_time(point: float) -> float:
+        clamped = max(0.0, min(duration_s, float(point)))
+        removed = 0.0
+        for cut_start, cut_end in cut_spans:
+            if cut_start >= clamped:
+                break
+            removed += min(clamped, cut_end) - cut_start
+        return max(0.0, clamped - removed)
+
+    remapped: list[tuple[float, float, str]] = []
+    for start_s, end_s, text in entries:
+        mapped_start = round(map_time(start_s), 3)
+        mapped_end = round(map_time(end_s), 3)
+        if mapped_end <= mapped_start:
+            continue
+        remapped.append((mapped_start, mapped_end, text))
+    remapped.sort(key=lambda item: (item[0], item[1]))
+    return remapped

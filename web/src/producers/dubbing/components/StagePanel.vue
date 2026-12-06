@@ -6,7 +6,15 @@
     :style="state.panelMax ? null : { '--panel-h': `${panelH}px` }"
   >
     <div ref="previewEl" class="preview">
-      <div ref="frameEl" class="frame" :class="{ 'is-audio': !isVideo }">
+      <div
+        ref="frameEl"
+        class="frame"
+        :class="{
+          'is-audio': !isVideo,
+          'is-playing': state.playing,
+          'is-scrubbing': scrubbing,
+        }"
+      >
         <video
           v-if="isVideo"
           ref="mediaEl"
@@ -41,10 +49,8 @@
           <span class="audio-name">{{ project?.source_name }}</span>
         </div>
 
-        <span class="frame-badge">{{ isVideo ? '预览' : '音频' }}</span>
-
         <p v-if="sourceMissing" class="stage-warn" role="alert">
-          源文件不在了：原声试听不可用{{ isVideo ? '，导出成片也会失败' : '' }}。在项目头重新指定路径。
+          源文件缺失，请在顶部重新指定路径。
         </p>
 
         <button
@@ -55,43 +61,68 @@
           aria-label="播放"
           @click="toggle"
         >
-          <Play :size="20" :stroke-width="1.8" />
+          <Play :size="22" :stroke-width="1.8" />
         </button>
 
         <div v-if="state.overlay !== 'off' && currentCue" class="frame-sub">
           <b v-if="state.overlay === 'role'">{{ roleName(currentCue) }}</b>
           <span>{{ currentCue.text }}</span>
         </div>
-      </div>
 
-      <div class="transport">
-        <button class="tp-play" type="button" :title="state.playing ? '暂停' : '播放'" :aria-label="state.playing ? '暂停' : '播放'" @click="toggle">
-          <Pause v-if="state.playing" :size="14" :stroke-width="1.8" />
-          <Play v-else :size="14" :stroke-width="1.8" />
-        </button>
-        <span class="tp-time">{{ clockTime }}<span> / {{ durationLabel }}</span></span>
-        <input
-          class="tp-bar"
-          type="range"
-          min="0"
-          :max="Math.max(0.1, duration)"
-          step="0.01"
-          :value="scrubValue"
-          :style="{ '--p': `${progress}%` }"
-          aria-label="播放进度"
-          @pointerdown="scrubbing = true"
-          @pointerup="scrubbing = false"
-          @change="scrubbing = false"
-          @input="onScrub"
-        />
-        <div class="tp-overlay" role="group" aria-label="字幕叠加">
-          <button
-            v-for="item in OVERLAYS"
-            :key="item.key"
-            type="button"
-            :class="{ 'is-on': state.overlay === item.key }"
-            @click="state.overlay = item.key"
-          >{{ item.label }}</button>
+        <div class="player-bar" @click.stop>
+          <div class="tp-bar-wrap">
+            <div v-if="cutBarMarks.length" class="tp-cut-track" aria-hidden="true">
+              <span
+                v-for="mark in cutBarMarks"
+                :key="`${mark.left}-${mark.width}`"
+                class="tp-cut-mark"
+                :style="{ left: `${mark.left}%`, width: `${mark.width}%` }"
+              ></span>
+            </div>
+            <input
+              class="tp-bar"
+              type="range"
+              min="0"
+              :max="Math.max(0.1, duration)"
+              step="0.01"
+              :value="scrubValue"
+              :style="{ '--p': `${progress}%` }"
+              aria-label="播放进度"
+              @pointerdown="scrubbing = true"
+              @pointerup="scrubbing = false"
+              @change="scrubbing = false"
+              @input="onScrub"
+            />
+          </div>
+          <div class="player-row">
+            <button
+              class="tp-play"
+              type="button"
+              :title="state.playing ? '暂停（Space）' : '播放（Space）'"
+              :aria-label="state.playing ? '暂停' : '播放'"
+              @click="toggle"
+            >
+              <Pause v-if="state.playing" :size="14" :stroke-width="1.8" />
+              <Play v-else :size="14" :stroke-width="1.8" />
+            </button>
+            <span class="tp-time">{{ clockTime }}<span> / {{ durationLabel }}</span></span>
+            <button
+              type="button"
+              class="tp-rate"
+              :title="`当前 ${state.playbackRate}x 倍速，点击切换`"
+              :aria-label="`切换播放倍速，当前 ${state.playbackRate}x`"
+              @click="cycleRate"
+            >
+              {{ state.playbackRate }}x
+            </button>
+            <SegmentedControl
+              class="tp-overlay"
+              :model-value="state.overlay"
+              :options="OVERLAYS"
+              label="字幕叠加"
+              @update:model-value="onOverlayChange"
+            />
+          </div>
         </div>
       </div>
     </div>
@@ -113,24 +144,20 @@
 
     <section class="panel">
       <div class="panel-bar">
-        <div class="modes" role="tablist" aria-label="下区视图">
-          <button
-            v-for="item in VIEWS"
-            :key="item.key"
-            type="button"
-            role="tab"
-            :aria-selected="state.view === item.key"
-            :class="{ 'is-on': state.view === item.key }"
-            @click="state.view = item.key"
-          >{{ item.label }}</button>
-        </div>
+        <SegmentedControl
+          class="panel-modes"
+          :model-value="state.view"
+          :options="VIEWS"
+          label="下区视图"
+          @update:model-value="onViewChange"
+        />
         <span class="bar-hint">{{ hint }}</span>
         <span class="bar-grow"></span>
         <button
           class="bar-toggle"
           type="button"
-          :title="state.panelMax ? '显示预览' : '字幕占满整列'"
-          :aria-label="state.panelMax ? '显示预览' : '字幕占满整列'"
+          :title="panelMaxTitle"
+          :aria-label="panelMaxTitle"
           :aria-pressed="state.panelMax"
           @click="togglePanelMax"
         >
@@ -158,30 +185,35 @@
 // 滚一格就翻掉半屏。预览没有进度条时也分不清播放到哪，所以预览下面常驻一条走带。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Maximize2, Minimize2, Pause, Play } from 'lucide-vue-next'
+import SegmentedControl from '../../../components/ui/SegmentedControl.vue'
 import { actions as hostActions, store as hostStore } from '../../../store'
 import SubtitleTable from './SubtitleTable.vue'
 import TrackTimeline from './TrackTimeline.vue'
 import {
   cues,
+  cuts,
   project,
   roleName,
   seekTo,
   setPanelHeight,
+  setPlaybackRate,
   state,
   togglePanelMax,
 } from '../store'
 import { mediaUrl } from '../api'
 
 const VIEWS = [
-  { key: 'timeline', label: '时间轴' },
-  { key: 'subtitle', label: '字幕' },
+  { value: 'timeline', label: '时间轴' },
+  { value: 'subtitle', label: '字幕' },
 ]
 
 const OVERLAYS = [
-  { key: 'off', label: '关' },
-  { key: 'text', label: '文本' },
-  { key: 'role', label: '文本 + 角色' },
+  { value: 'off', label: '关' },
+  { value: 'text', label: '字幕' },
+  { value: 'role', label: '含角色' },
 ]
+
+const RATES = [1, 1.25, 1.5, 2, 0.75]
 
 const stageEl = ref(null)
 const previewEl = ref(null)
@@ -199,13 +231,42 @@ const duration = computed(() => (project.value?.duration_ms || 0) / 1000)
 
 const durationLabel = computed(() => {
   const total = Math.round(duration.value)
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
 })
 
 const clockTime = computed(() => {
-  const total = Math.max(0, Math.floor(state.playTime))
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+  const sec = Math.max(0, Number(state.playTime) || 0)
+  const mins = Math.floor(sec / 60)
+  const rem = (sec % 60).toFixed(1).padStart(4, '0')
+  return `${String(mins).padStart(2, '0')}:${rem}`
 })
+
+const panelMaxTitle = computed(() => {
+  if (state.panelMax) return '显示预览'
+  return state.view === 'timeline' ? '时间轴占满整列' : '字幕占满整列'
+})
+
+const cutBarMarks = computed(() => {
+  const durMs = Number(project.value?.duration_ms) || 0
+  if (!durMs || !cuts.value.length) return []
+  return cuts.value.map((cut) => ({
+    left: Math.min(100, Math.max(0, (cut.start_ms / durMs) * 100)),
+    width: Math.max(0.4, Math.min(100, ((cut.end_ms - cut.start_ms) / durMs) * 100)),
+  }))
+})
+
+function onViewChange(val) {
+  if (val === 'timeline' || val === 'subtitle') state.view = val
+}
+
+function onOverlayChange(val) {
+  if (val === 'off' || val === 'text' || val === 'role') state.overlay = val
+}
+
+function cycleRate() {
+  const idx = RATES.indexOf(state.playbackRate)
+  setPlaybackRate(RATES[(idx + 1) % RATES.length])
+}
 
 const progress = computed(() => {
   if (!duration.value) return 0
@@ -222,15 +283,17 @@ const hint = computed(() => {
   const pending = Object.keys(state.pending).length
   const picked = state.selectedIds.length
   if (state.view === 'subtitle') {
-    if (!stats?.total) return '还没有段落'
-    const base = `${stats.total} 段 · ${stats.dubbed} 需配音 · ${stats.ready} 已配音`
+    if (!stats?.total) return '暂无段落'
+    const base = `${stats.total} 段 · ${stats.ready}/${stats.dubbed} 已完成`
     // 写库一时失败的那几段：说清楚"还在这儿、在重试"，别让人以为改丢了。
     const more = []
-    if (pending) more.push(`${pending} 段未保存`)
-    if (picked) more.push(`已选 ${picked} 段`)
+    if (pending) more.push(`${pending} 未保存`)
+    if (picked) more.push(`已选 ${picked}`)
     return more.length ? `${base} · ${more.join(' · ')}` : base
   }
-  return `${cues.value.length} 段`
+  return cuts.value.length
+    ? `${cues.value.length} 段 · 已裁 ${cuts.value.length} 处`
+    : `${cues.value.length} 段`
 })
 
 function barHeight(n) {
@@ -243,18 +306,15 @@ function barHeight(n) {
 
 let observer = null
 
-/** 预览框按可用高度与 16:9 取小：宽了会顶进下区，窄了上下留一条黑边。 */
+/** 预览框按可用高度与 16:9 取小：进度条已融合进画面底边，整块高度全部给播放器。 */
 function fitFrame() {
   const box = previewEl.value
   const frame = frameEl.value
   if (!box || !frame) return
-  const bar = box.querySelector('.transport')
-  const room = box.clientHeight - (bar?.offsetHeight || 34) - 8
-  const width = Math.max(120, Math.min(box.clientWidth, (room * 16) / 9))
+  const room = Math.max(120, box.clientHeight - 4)
+  const width = Math.max(160, Math.min(box.clientWidth, (room * 16) / 9))
   frame.style.width = `${Math.round(width)}px`
   frame.style.height = `${Math.round((width * 9) / 16)}px`
-  // 走带与画面同宽：两边对齐才不会看着像两截。
-  if (bar) bar.style.width = `${Math.round(width)}px`
 }
 
 /** 下区高度：拖过就用拖出来的值，没拖过按窗口比例给一个默认值。
@@ -327,6 +387,63 @@ onBeforeUnmount(() => {
 let raf = 0
 /** 试听一段原声时的停点（秒）；0 = 没在试听，正常播放。 */
 let auditionEnd = 0
+/** 跳过裁剪区间后的目标毫秒与时间戳：防止关键帧对齐回弹触发重复跳转。 */
+let lastJumpToMs = -1
+let lastJumpPerf = 0
+
+/**
+ * 若播放头落在已裁剪区间 `[start_ms, end_ms)` 内，单遍扫描跳至末端。
+ * @param {number} ms
+ * @param {Array<{ start_ms: number, end_ms: number }>} cutList
+ */
+function skipCutMs(ms, cutList) {
+  let next = ms
+  for (const cut of cutList) {
+    if (next >= cut.start_ms && next < cut.end_ms) {
+      next = cut.end_ms
+    }
+  }
+  return next
+}
+
+/**
+ * 预览播放时跳过裁剪区间；到达片尾则暂停。
+ * @param {HTMLMediaElement} media
+ * @returns {'none' | 'jumped' | 'paused'}
+ */
+function applyCutSkip(media) {
+  if (auditionEnd || media.paused || media.seeking || !cuts.value.length) return 'none'
+  const nowMs = Math.round((media.currentTime || 0) * 1000)
+  if (lastJumpToMs >= 0) {
+    if (nowMs >= lastJumpToMs - 5 || performance.now() - lastJumpPerf >= 300) {
+      lastJumpToMs = -1
+    } else if (nowMs < lastJumpToMs) {
+      return 'none'
+    }
+  }
+  const jumpedMs = skipCutMs(nowMs, cuts.value)
+  if (jumpedMs <= nowMs) return 'none'
+  const mediaDurMs =
+    Number.isFinite(media.duration) && media.duration > 0
+      ? Math.round(media.duration * 1000)
+      : Math.round(duration.value * 1000)
+  if (mediaDurMs > 0 && jumpedMs >= mediaDurMs - 20) {
+    lastJumpToMs = -1
+    const endSec = mediaDurMs / 1000
+    media.pause()
+    media.currentTime = endSec
+    state.playTime = endSec
+    if (!scrubbing.value) scrubValue.value = endSec
+    return 'paused'
+  }
+  lastJumpToMs = jumpedMs
+  lastJumpPerf = performance.now()
+  const targetSec = jumpedMs / 1000
+  media.currentTime = targetSec
+  state.playTime = targetSec
+  if (!scrubbing.value) scrubValue.value = targetSec
+  return 'jumped'
+}
 
 /** 播放时按帧推进播放头：`timeupdate` 只有 4 Hz，进度条看着是一格一格跳的。 */
 function startClock() {
@@ -335,6 +452,19 @@ function startClock() {
     const media = mediaEl.value
     if (!media || media.paused) {
       raf = 0
+      return
+    }
+    if (media.seeking) {
+      raf = window.requestAnimationFrame(step)
+      return
+    }
+    const skip = applyCutSkip(media)
+    if (skip === 'paused') {
+      raf = 0
+      return
+    }
+    if (skip === 'jumped') {
+      raf = window.requestAnimationFrame(step)
       return
     }
     state.playTime = media.currentTime || 0
@@ -358,6 +488,7 @@ function stopClock() {
 function onPlay() {
   // 预览出声时宿主播放条让位：两边各有一个 <audio>，同时响就是两个声音。
   if (hostStore.player.playing) hostActions.stop()
+  if (mediaEl.value) mediaEl.value.playbackRate = state.playbackRate || 1
   state.playing = true
   startClock()
 }
@@ -371,6 +502,7 @@ function onPause() {
 function syncTime() {
   const media = mediaEl.value
   if (!media) return
+  if (applyCutSkip(media) !== 'none') return
   const at = media.currentTime || 0
   state.playTime = at
   if (!scrubbing.value) scrubValue.value = at
@@ -381,6 +513,26 @@ function toggle() {
   if (!media) return
   if (media.paused) {
     auditionEnd = 0
+    lastJumpToMs = -1
+    if (cuts.value.length) {
+      const mediaDurMs =
+        Number.isFinite(media.duration) && media.duration > 0
+          ? Math.round(media.duration * 1000)
+          : Math.round(duration.value * 1000)
+      const curMs = Math.round((media.currentTime || 0) * 1000)
+      let targetMs = skipCutMs(curMs, cuts.value)
+      if (mediaDurMs > 0 && targetMs >= mediaDurMs - 20) {
+        targetMs = skipCutMs(0, cuts.value)
+      }
+      if (targetMs !== curMs && (mediaDurMs <= 0 || targetMs < mediaDurMs - 20)) {
+        const targetSec = targetMs / 1000
+        lastJumpToMs = targetMs
+        lastJumpPerf = performance.now()
+        media.currentTime = targetSec
+        state.playTime = targetSec
+        scrubValue.value = targetSec
+      }
+    }
     void media.play()
   } else {
     media.pause()
@@ -390,12 +542,14 @@ function toggle() {
 /** 拖动即跳：等松手才跳会让人以为没拖上。 */
 function onScrub(event) {
   auditionEnd = 0
+  lastJumpToMs = -1
   scrubValue.value = Number(event.target.value) || 0
   seekTo(scrubValue.value)
 }
 
 function seek(seconds) {
   auditionEnd = 0
+  lastJumpToMs = -1
   seekTo(seconds)
 }
 
@@ -404,6 +558,7 @@ watch(
   () => {
     // 手动跳走就不再是"试听那一段"了：停点要清掉，否则放一半自己停住。
     auditionEnd = 0
+    lastJumpToMs = -1
     const media = mediaEl.value
     if (media) media.currentTime = state.seek.at
     scrubValue.value = state.seek.at
@@ -449,9 +604,24 @@ watch(
 watch(
   () => project.value?.id,
   () => {
+    lastJumpToMs = -1
     state.playTime = 0
     state.playing = false
     scrubValue.value = 0
+  }
+)
+
+watch(
+  () => state.playToggle.n,
+  () => {
+    toggle()
+  }
+)
+
+watch(
+  () => state.playbackRate,
+  (rate) => {
+    if (mediaEl.value) mediaEl.value.playbackRate = rate || 1
   }
 )
 
@@ -464,8 +634,7 @@ watch(
 )
 
 function onSelect(cue) {
-  state.selectedCue = cue.id
-  state.view = 'subtitle'
+  state.selectedCue = cue ? cue.id : ''
 }
 </script>
 
@@ -473,7 +642,7 @@ function onSelect(cue) {
 .stage {
   --panel-h: 320px;
   display: grid;
-  grid-template-rows: minmax(150px, 1fr) 6px var(--panel-h);
+  grid-template-rows: minmax(150px, 1fr) 12px var(--panel-h);
   min-height: 0;
   gap: 0;
 }
@@ -497,7 +666,7 @@ function onSelect(cue) {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   min-height: 0;
   padding: 2px 0 0;
 }
@@ -546,12 +715,12 @@ function onSelect(cue) {
 
 .audio-face {
   position: absolute;
-  inset: 0;
+  inset: 0 0 50px 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 10px;
   cursor: pointer;
 }
 
@@ -579,17 +748,8 @@ function onSelect(cue) {
   white-space: nowrap;
 }
 
-.frame-badge {
-  position: absolute;
-  left: 10px;
-  top: 9px;
-  padding: 2px 7px;
-  border-radius: 5px;
-  background: var(--sh-mask);
-  color: var(--sh-media-text);
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  pointer-events: none;
+.frame.is-audio .frame-play {
+  top: calc(50% - 24px);
 }
 
 .frame-play {
@@ -599,22 +759,36 @@ function onSelect(cue) {
   transform: translate(-50%, -50%);
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
+  width: 52px;
+  height: 52px;
   border-radius: 50%;
-  background: var(--sh-glass-strong);
-  color: var(--sh-text);
+  background: var(--sh-media-scrim);
+  color: var(--sh-media-text);
   box-shadow: var(--sh-shadow-pop);
   border: 1px solid var(--sh-glass-border);
-  opacity: 0.92;
+  backdrop-filter: blur(8px);
+  opacity: 0.94;
+  transition: transform var(--sh-t-fast) ease, opacity var(--sh-t-fast) ease, box-shadow var(--sh-t-fast) ease;
 }
 
-.frame-play:hover { opacity: 1; }
+.frame-play :deep(svg) {
+  margin-left: 2px;
+}
+
+.frame-play:hover {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1.06);
+}
+
+.frame-play:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--sh-accent-ring), var(--sh-shadow-pop);
+}
 
 .frame-sub {
   position: absolute;
   left: 50%;
-  bottom: 12px;
+  bottom: 58px;
   transform: translateX(-50%);
   max-width: 84%;
   display: flex;
@@ -639,42 +813,136 @@ function onSelect(cue) {
 
 .frame-sub span { word-break: break-word; }
 
-/* ---- 走带 ---- */
-.transport {
-  flex: none;
-  width: 100%;
-  height: 34px;
+/* ---- 融合式播放控制栏 ---- */
+.player-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 12px 8px;
+  background: linear-gradient(to top, var(--sh-media-scrim) 0%, transparent 100%);
+  color: var(--sh-media-text);
+  transition: opacity var(--sh-t-fast) ease;
+}
+
+.frame.is-playing:not(.is-audio):not(:hover):not(:focus-within):not(.is-scrubbing) .player-bar {
+  opacity: 0;
+}
+
+.frame.is-audio .player-bar {
+  padding: 6px 12px 8px;
+  background: var(--sh-panel);
+  border-top: 1px solid var(--sh-line-soft);
+  color: var(--sh-text);
+}
+
+.player-row {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 0 2px;
+  gap: 10px;
 }
 
 .tp-play {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   flex: none;
   border-radius: 50%;
   background: var(--sh-accent);
   color: var(--sh-accent-contrast);
+  transition: filter var(--sh-t-fast) ease, box-shadow var(--sh-t-fast) ease;
+}
+
+.tp-play:hover { filter: brightness(1.08); }
+
+.tp-play:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--sh-accent-ring);
 }
 
 .tp-time {
   flex: none;
   font-family: var(--sh-mono);
-  font-size: 10.5px;
-  color: var(--sh-text-2);
+  font-size: 11px;
+  color: var(--sh-media-text);
   font-variant-numeric: tabular-nums;
 }
 
-.tp-time span { color: var(--sh-text-4); }
+.tp-time span { color: var(--sh-media-sub); }
+
+.frame.is-audio .tp-time { color: var(--sh-text-2); }
+.frame.is-audio .tp-time span { color: var(--sh-text-4); }
+
+.tp-rate {
+  flex: none;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--sh-r-2xs);
+  border: 1px solid var(--sh-glass-border);
+  background: var(--sh-mask);
+  color: var(--sh-media-text);
+  font-family: var(--sh-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  transition: background var(--sh-t-fast) ease, color var(--sh-t-fast) ease;
+}
+
+.tp-rate:hover {
+  background: var(--sh-accent);
+  color: var(--sh-accent-contrast);
+  border-color: var(--sh-accent);
+}
+
+.frame.is-audio .tp-rate {
+  border-color: var(--sh-line);
+  background: var(--sh-chip);
+  color: var(--sh-text-2);
+}
+
+.frame.is-audio .tp-rate:hover {
+  border-color: var(--sh-accent);
+  color: var(--sh-accent);
+  background: var(--sh-accent-soft);
+}
+
+.tp-bar-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 12px;
+}
+
+.tp-cut-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 5px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.tp-cut-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  background: var(--sh-danger);
+  opacity: 0.7;
+}
 
 .tp-bar {
-  flex: 1;
-  min-width: 60px;
-  height: 16px;
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 12px;
   margin: 0;
   appearance: none;
   background: transparent;
@@ -682,8 +950,19 @@ function onSelect(cue) {
 }
 
 .tp-bar::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 2px;
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--sh-accent) 0%,
+    var(--sh-accent) var(--p, 0%),
+    var(--sh-glass-border) var(--p, 0%),
+    var(--sh-glass-border) 100%
+  );
+  transition: height var(--sh-t-fast) ease;
+}
+
+.frame.is-audio .tp-bar::-webkit-slider-runnable-track {
   background: linear-gradient(
     to right,
     var(--sh-accent) 0%,
@@ -694,20 +973,14 @@ function onSelect(cue) {
 }
 
 .tp-bar:hover::-webkit-slider-runnable-track {
-  background: linear-gradient(
-    to right,
-    var(--sh-accent) 0%,
-    var(--sh-accent) var(--p, 0%),
-    var(--sh-line) var(--p, 0%),
-    var(--sh-line) 100%
-  );
+  height: 5px;
 }
 
 .tp-bar::-webkit-slider-thumb {
   appearance: none;
   width: 11px;
   height: 11px;
-  margin-top: -3.5px;
+  margin-top: -4px;
   border-radius: 50%;
   background: var(--sh-accent);
   border: 2px solid var(--sh-panel);
@@ -715,14 +988,18 @@ function onSelect(cue) {
 }
 
 .tp-bar::-moz-range-track {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--sh-chip);
+  height: 3px;
+  border-radius: 999px;
+  background: var(--sh-glass-border);
+}
+
+.frame.is-audio .tp-bar::-moz-range-track {
+  background: var(--sh-track);
 }
 
 .tp-bar::-moz-range-progress {
-  height: 4px;
-  border-radius: 2px;
+  height: 3px;
+  border-radius: 999px;
   background: var(--sh-accent);
 }
 
@@ -735,32 +1012,29 @@ function onSelect(cue) {
 }
 
 .tp-bar:focus-visible {
-  outline: 2px solid var(--sh-accent-ring);
-  outline-offset: 4px;
+  outline: none;
+  box-shadow: 0 0 0 2px var(--sh-accent-ring);
   border-radius: 4px;
 }
 
 .tp-overlay {
+  margin-left: auto;
   flex: none;
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 6px;
-  background: var(--sh-chip);
 }
 
-.tp-overlay button {
+.frame:not(.is-audio) .tp-overlay :deep(.sh-seg) {
+  background: var(--sh-mask);
+  border-color: var(--sh-glass-border);
+}
+
+.tp-overlay :deep(.sh-seg-btn) {
   height: 20px;
   padding: 0 7px;
-  border-radius: 4px;
   font-size: 10.5px;
-  color: var(--sh-text-3);
 }
 
-.tp-overlay button.is-on {
-  background: var(--sh-panel);
-  color: var(--sh-text);
-  font-weight: 600;
+.frame:not(.is-audio) .tp-overlay :deep(.sh-seg-btn:not([aria-checked='true'])) {
+  color: var(--sh-media-sub);
 }
 
 /* ---- 分隔条 ---- */
@@ -768,23 +1042,31 @@ function onSelect(cue) {
   position: relative;
   display: grid;
   place-items: center;
+  margin: 2px 0;
+  border-radius: var(--sh-r-xs);
   cursor: row-resize;
   touch-action: none;
+  transition: background var(--sh-t-fast) ease;
 }
 
 .split i {
-  width: 44px;
-  height: 3px;
-  border-radius: 2px;
+  width: 48px;
+  height: 4px;
+  border-radius: 999px;
   background: var(--sh-line);
   transition: background var(--sh-t-fast) ease, width var(--sh-t-fast) ease;
+}
+
+.split:hover,
+:global(body.is-row-resizing) .split {
+  background: var(--sh-chip);
 }
 
 .split:hover i,
 .split:focus-visible i,
 :global(body.is-row-resizing) .split i {
-  width: 64px;
-  background: var(--sh-accent-ring);
+  width: 72px;
+  background: var(--sh-accent);
 }
 
 .split:focus-visible {
@@ -812,27 +1094,10 @@ function onSelect(cue) {
   border-bottom: 1px solid var(--sh-line-soft);
 }
 
-.modes {
-  display: inline-flex;
-  padding: 2px;
-  border-radius: 7px;
-  background: var(--sh-chip);
-  border: 1px solid var(--sh-line);
-}
-
-.modes button {
+.panel-modes :deep(.sh-seg-btn) {
   height: 22px;
   padding: 0 10px;
-  border-radius: 5px;
   font-size: 11.5px;
-  color: var(--sh-text-3);
-}
-
-.modes button.is-on {
-  background: var(--sh-panel);
-  color: var(--sh-text);
-  font-weight: 600;
-  box-shadow: var(--sh-shadow-1);
 }
 
 .bar-hint {

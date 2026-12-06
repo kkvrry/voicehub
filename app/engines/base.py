@@ -256,6 +256,9 @@ class Capabilities:
     #: 以后每次合成都带着它重新生成——平台侧不保存音色，见各插件的说明。
     voice_design: bool = False
     reference_audio: bool = False  # 接不接受参考音频（本地音色 → 引擎）
+    #: 吃音频、吐音频的**变声**（voice conversion）：正文可以为空，要换的那段声音
+    #: 放在 ``extra.source_audio``。它不念文本，所以网关不能拿"正文不能为空"卡它。
+    voice_conversion: bool = False
     #: 支持自由文本引导指令（语气、风格、演法）。与情绪分开：情绪是枚举，
     #: 引导是指令；两者都有原生落点时网关只发指令（见 ``_settle_expression``）。
     instruction_control: bool = False

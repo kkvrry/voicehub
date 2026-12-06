@@ -11,6 +11,12 @@ export const overview = () => request(`${base}/overview`)
 /** @param {string} id */
 export const detail = (id) => request(one(id))
 
+/** 引擎自己的音色清单（变声引擎的 .pth）：只读，不入库。
+ * @param {string} key
+ */
+export const engineVoices = (key) =>
+  request(`/api/v1/engines/${encodeURIComponent(key)}/voices`)
+
 /**
  * @param {File} file
  * @param {string} [name]
@@ -52,6 +58,7 @@ export const rename = (id, name) =>
 export const extract = (id) => request(`${one(id)}/extract`, { method: 'POST' })
 
 /**
+ * 保存混音增益（`original_gain` / `dub_gain` / `accompaniment_gain`）与非破坏性裁剪区间（`cuts`）。
  * @param {string} id
  * @param {Record<string, any>} patch
  */
@@ -158,6 +165,9 @@ export const mergeCue = (id, cueId) =>
  */
 export const deleteCue = (id, cueId) =>
   request(`${one(id)}/cues/${cueId}`, { method: 'DELETE' })
+
+/** 撤销最近一次删除段落或改裁剪区间。 @param {string} id */
+export const undo = (id) => request(`${one(id)}/undo`, { method: 'POST' })
 
 /**
  * @param {string} id

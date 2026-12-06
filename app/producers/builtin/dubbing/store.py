@@ -93,6 +93,16 @@ CREATE TABLE IF NOT EXISTS jobs (
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_project ON jobs(project_id, created_at);
+-- 撤销日志：只记「删除段落」与「改裁剪区间」两类可回退的操作。
+-- payload 是回退所需的前像（被删段落的整行、被改前的 cuts），按 id 顺序回放。
+CREATE TABLE IF NOT EXISTS undo_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    payload TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_undo_project ON undo_log(project_id, id);
 """
 
 
@@ -514,6 +524,46 @@ class DubbingStore:
         with self._conn() as conn:
             conn.execute("DELETE FROM cues WHERE id = ?", (cue_id,))
 
+    def restore_cue(self, row: dict[str, Any]) -> bool:
+        """把一条被删的段落整行放回原位（原 id、原序号、原产物指针）。
+
+        回退必须用原 id：逐段音频按 cue id 命名，换 id 就得重配一遍。
+        id 已被占用（理论上不会）时返回 False，由调用方决定怎么报。
+        """
+        cue_id = str(row.get("id") or "")
+        if not cue_id:
+            return False
+
+        def apply() -> None:
+            with self._conn() as conn:
+                exists = conn.execute(
+                    "SELECT 1 FROM cues WHERE id = ?", (cue_id,)
+                ).fetchone()
+                if exists:
+                    return
+                conn.execute(
+                    "INSERT INTO cues (id, project_id, ordinal, start_ms, end_ms, text,"
+                    " role_id, audio, audio_key, state, error, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        cue_id,
+                        str(row.get("project_id") or ""),
+                        int(row.get("ordinal") or 1),
+                        int(row.get("start_ms") or 0),
+                        int(row.get("end_ms") or 0),
+                        str(row.get("text") or ""),
+                        str(row.get("role_id") or ""),
+                        str(row.get("audio") or ""),
+                        str(row.get("audio_key") or ""),
+                        str(row.get("state") or "empty"),
+                        str(row.get("error") or ""),
+                        str(row.get("updated_at") or _now_precise()),
+                    ),
+                )
+
+        self._write(apply)
+        return self.cue(cue_id) is not None
+
     def renumber(self, project_id: str) -> None:
         """按时间顺序重排序号：删段、并段后会留出空洞，界面上的「第 N 段」必须连续。"""
         with self._conn() as conn:
@@ -586,6 +636,67 @@ class DubbingStore:
             "failed": int(row["failed"] or 0),
             "stale": int(row["stale"] or 0),
         }
+
+    # ---- 撤销日志 ---------------------------------------------------------
+
+    def push_undo(self, project_id: str, kind: str, payload: dict[str, Any]) -> int:
+        """记一条可回退的操作；返回日志 id（回退时按它定位）。"""
+        now = _now_precise()
+
+        def apply() -> None:
+            with self._conn() as conn:
+                conn.execute(
+                    "INSERT INTO undo_log (project_id, kind, payload, created_at)"
+                    " VALUES (?, ?, ?, ?)",
+                    (
+                        project_id,
+                        kind,
+                        json.dumps(payload, ensure_ascii=False),
+                        now,
+                    ),
+                )
+
+        self._write(apply)
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT id FROM undo_log WHERE project_id = ? ORDER BY id DESC LIMIT 1",
+                (project_id,),
+            ).fetchone()
+        return int(row["id"]) if row else 0
+
+    def undo_entries(self, project_id: str) -> list[dict[str, Any]]:
+        """按写入顺序列出日志（新的在后）。"""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM undo_log WHERE project_id = ? ORDER BY id",
+                (project_id,),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            item["payload"] = _loads(item.get("payload") or "{}")
+            out.append(item)
+        return out
+
+    def drop_undo(self, project_id: str, entry_id: int) -> None:
+        """删掉一条日志：回退成功或它已无法回退时调用。"""
+        def apply() -> None:
+            with self._conn() as conn:
+                conn.execute(
+                    "DELETE FROM undo_log WHERE id = ? AND project_id = ?",
+                    (int(entry_id), project_id),
+                )
+
+        self._write(apply)
+
+    def clear_undo(self, project_id: str) -> None:
+        """整批替换段落或删项目后清空：前像对应的段落已经不存在，回退没有意义。"""
+
+        def apply() -> None:
+            with self._conn() as conn:
+                conn.execute("DELETE FROM undo_log WHERE project_id = ?", (project_id,))
+
+        self._write(apply)
 
     # ---- 任务 -------------------------------------------------------------
 

@@ -148,18 +148,7 @@ def build_router(service: DubbingService) -> APIRouter:
 
     @router.post("/projects/{project_id}/options", summary="保存混音与导出选项")
     def save_options(project_id: str, body: dict[str, Any]) -> dict[str, Any]:
-        project = service.store.project(project_id)
-        if project is None:
-            raise ProducerError("找不到这个配音项目。")
-        options = dict(project["options"])
-        # 三条轨各自一个电平；−60 dB 当静音，界面上就是滑块最左端。
-        for key in ("original_gain", "dub_gain", "accompaniment_gain"):
-            if key in body:
-                gain = float(body[key])
-                options[key] = max(-60.0, min(12.0, gain))
-        service.store.update_project(project_id, options=options)
-        service.store.touch(project_id)
-        return service.detail(project_id)
+        return service.update_options(project_id, body or {})
 
     # ---- 转录 -------------------------------------------------------------
 
@@ -219,6 +208,10 @@ def build_router(service: DubbingService) -> APIRouter:
     @router.post("/projects/{project_id}/cues/batch", summary="批量修改或删除段落")
     def batch_cues(project_id: str, body: dict[str, Any]) -> dict[str, Any]:
         return service.batch_cues(project_id, body or {})
+
+    @router.post("/projects/{project_id}/undo", summary="撤销删除段落或改裁剪区间")
+    def undo(project_id: str) -> dict[str, Any]:
+        return service.undo(project_id)
 
     # ---- 角色 -------------------------------------------------------------
 
