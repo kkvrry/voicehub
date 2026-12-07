@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
@@ -116,7 +117,13 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
         #: 贴齐与导出会写同一批产物：同一项目同一时刻只允许一个操作。
         #: 用可重入锁是因为导出内部还要再走一次贴齐。
         self._project_locks: dict[str, threading.RLock] = {}
+        #: 启停任务检查与占位的按项目互斥锁：与操作锁分离，避免长操作阻塞新任务判重。
+        self._spawn_locks: dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
+        #: 运行中的后台任务线程：停机时逐一请求取消并等待收尾。
+        self._active_jobs: dict[str, threading.Thread] = {}
+        self._jobs_guard = threading.Lock()
+        self._closed = threading.Event()
         #: 运行中的分离模型：详情每几秒拉一遍，按短 TTL 缓存。
         self._stem_models: tuple[float, list[dict[str, Any]]] | None = None
         self._stem_models_guard = threading.Lock()
@@ -684,8 +691,12 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
 
     def delete(self, project_id: str) -> None:
         project = self._project(project_id)
-        self._ensure_idle(project_id)
-        self.store.delete_project(project_id)
+        with self._spawn_lock(project_id):
+            self._ensure_idle(project_id)
+            self.store.delete_project(project_id)
+        with self._locks_guard:
+            self._project_locks.pop(project_id, None)
+            self._spawn_locks.pop(project_id, None)
         folder = self.folder(project_id)
         if folder.is_dir():
             shutil.rmtree(folder, ignore_errors=True)
@@ -2006,6 +2017,14 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
                 self._project_locks[project_id] = lock
             return lock
 
+    def _spawn_lock(self, project_id: str) -> threading.Lock:
+        with self._locks_guard:
+            lock = self._spawn_locks.get(project_id)
+            if lock is None:
+                lock = threading.Lock()
+                self._spawn_locks[project_id] = lock
+            return lock
+
     def _lock_project(self, project_id: str) -> threading.RLock:
         """抢项目的操作位；忙就直说，不让第二个请求排到超时。"""
         lock = self._project_lock(project_id)
@@ -2033,15 +2052,26 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
         串行是刻意的：识别与合成共用一张显卡时，两个任务同时压模型只会都变慢；
         而且转录会整批替换段落，合成若同时在写这些段落，结果没有一致可言。
         """
-        current = self.store.latest_job(project_id)
-        if current and current["state"] == "running":
-            raise ProducerError(
-                f"已经有一个「{current['kind']}」任务在跑，等它结束或先取消。"
+        if self._closed.is_set():
+            raise ProducerError("配音服务正在关闭，无法启动新任务。")
+        with self._spawn_lock(project_id):
+            if self._closed.is_set():
+                raise ProducerError("配音服务正在关闭，无法启动新任务。")
+            current = self.store.latest_job(project_id)
+            if current and current["state"] == "running":
+                raise ProducerError(
+                    f"已经有一个「{current['kind']}」任务在跑，等它结束或先取消。"
+                )
+            job = self.store.start_job(project_id, kind, total)
+            thread = threading.Thread(
+                target=self._run_job,
+                args=(job["id"], kind, work),
+                name=f"dubbing-{job['id']}",
+                daemon=True,
             )
-        job = self.store.start_job(project_id, kind, total)
-        threading.Thread(
-            target=self._run_job, args=(job["id"], kind, work), daemon=True
-        ).start()
+            with self._jobs_guard:
+                self._active_jobs[job["id"]] = thread
+                thread.start()
         CHANNEL.info(
             f"任务开始：{kind} · {total} 段",
             source="dubbing",
@@ -2052,50 +2082,81 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
         )
         return job
 
+    def shutdown(self, *, timeout: float = 3.0) -> None:
+        """停机收尾：标记关闭、请求取消运行中的任务并等待工作线程退出。"""
+        self._closed.set()
+        with self._jobs_guard:
+            active = list(self._active_jobs.items())
+        for job_id, _thread in active:
+            with contextlib.suppress(Exception):
+                self.store.cancel_job(job_id)
+        current_thread = threading.current_thread()
+        deadline = time.monotonic() + max(0.0, timeout)
+        for _job_id, thread in active:
+            if thread is current_thread or not thread.is_alive():
+                continue
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            with contextlib.suppress(RuntimeError):
+                thread.join(timeout=remaining)
+        with self._stem_models_guard:
+            self._stem_models = None
+        with self._jobs_guard:
+            still_alive = any(thread.is_alive() for thread in self._active_jobs.values())
+        if not still_alive:
+            with self._locks_guard:
+                self._project_locks.clear()
+                self._spawn_locks.clear()
+
     def _run_job(self, job_id: str, kind: str, work: Callable[[str], str]) -> None:
         started = time.monotonic()
         try:
-            message = work(job_id)
-        except _JobCancelled:
-            self.store.update_job(job_id, state="cancelled", message="已取消")
+            try:
+                message = work(job_id)
+            except _JobCancelled:
+                self.store.update_job(job_id, state="cancelled", message="已取消")
+                CHANNEL.info(
+                    f"任务取消：{kind} · {round(time.monotonic() - started, 1)}s",
+                    source="dubbing",
+                    job=job_id,
+                    kind=kind,
+                )
+                return
+            except Exception as exc:  # noqa: BLE001 - 任何失败都要落到任务上，不能让线程静默死掉
+                self.store.update_job(job_id, state="failed", message=str(exc))
+                CHANNEL.error(
+                    f"配音任务失败（{kind}）：{exc}",
+                    source="dubbing",
+                    job=job_id,
+                    kind=kind,
+                    elapsed=round(time.monotonic() - started, 1),
+                )
+                return
+            elapsed = time.monotonic() - started
+            # 贴齐/导出在最后一个耗时阶段之后可能才收到取消：产物已经写完，
+            # 不能把一份已经落盘的成片记成"已取消"。取消只在检查点生效。
+            if self._cancelled(job_id) and kind not in {"assemble", "export"}:
+                self.store.update_job(job_id, state="cancelled", message="已取消")
+                CHANNEL.info(
+                    f"任务取消：{kind} · {elapsed:.1f}s",
+                    source="dubbing",
+                    job=job_id,
+                    kind=kind,
+                    elapsed=round(elapsed, 1),
+                )
+                return
+            self.store.update_job(job_id, state="done", message=message or "完成")
             CHANNEL.info(
-                f"任务取消：{kind} · {round(time.monotonic() - started, 1)}s",
-                source="dubbing",
-                job=job_id,
-                kind=kind,
-            )
-            return
-        except Exception as exc:  # noqa: BLE001 - 任何失败都要落到任务上，不能让线程静默死掉
-            self.store.update_job(job_id, state="failed", message=str(exc))
-            CHANNEL.error(
-                f"配音任务失败（{kind}）：{exc}",
-                source="dubbing",
-                job=job_id,
-                kind=kind,
-                elapsed=round(time.monotonic() - started, 1),
-            )
-            return
-        elapsed = time.monotonic() - started
-        # 贴齐/导出在最后一个耗时阶段之后可能才收到取消：产物已经写完，
-        # 不能把一份已经落盘的成片记成"已取消"。取消只在检查点生效。
-        if self._cancelled(job_id) and kind not in {"assemble", "export"}:
-            self.store.update_job(job_id, state="cancelled", message="已取消")
-            CHANNEL.info(
-                f"任务取消：{kind} · {elapsed:.1f}s",
+                f"任务结束：{kind} · {message or '完成'} · {elapsed:.1f}s",
                 source="dubbing",
                 job=job_id,
                 kind=kind,
                 elapsed=round(elapsed, 1),
             )
-            return
-        self.store.update_job(job_id, state="done", message=message or "完成")
-        CHANNEL.info(
-            f"任务结束：{kind} · {message or '完成'} · {elapsed:.1f}s",
-            source="dubbing",
-            job=job_id,
-            kind=kind,
-            elapsed=round(elapsed, 1),
-        )
+        finally:
+            with self._jobs_guard:
+                self._active_jobs.pop(job_id, None)
 
     # ---- 转录 -------------------------------------------------------------
 

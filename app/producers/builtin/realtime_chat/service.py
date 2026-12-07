@@ -252,6 +252,11 @@ class RealtimeChatService:
             self._write(normalized)
             return copy.deepcopy(normalized)
 
+    def shutdown(self) -> None:
+        """停机收尾：释放内存里缓存的角色与会话状态。"""
+        with self._lock:
+            self._state = None
+
     def _load(self) -> dict[str, Any]:
         if not self.state_path.is_file():
             return _default_state()

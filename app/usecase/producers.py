@@ -13,6 +13,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.infra import secrets as secret_store
 from app.infra.config import data_dir, load_config, update_config
+from app.infra.loghub import CHANNEL
 from app.infra.shell import open_folder
 from app.producers.base import ProducerError, ProducerPlugin
 from app.producers.registry import discover, require
@@ -109,7 +110,14 @@ def reset_runtimes() -> None:
         runtimes = list(_RUNTIMES.values())
         _RUNTIMES.clear()
     for runtime in runtimes:
-        runtime.shutdown()
+        try:
+            runtime.shutdown()
+        except Exception as exc:  # noqa: BLE001 - 单个插件收尾失败不拦住其余插件停机
+            CHANNEL.warning(
+                f"生产方「{runtime.plugin.key}」停机收尾失败：{exc}",
+                source="producers",
+                producer=runtime.plugin.key,
+            )
 
 
 def runtime_for(plugin: ProducerPlugin) -> ProducerRuntime:
@@ -158,7 +166,7 @@ def set_enabled(key: str, enabled: bool) -> dict[str, Any]:
                 lambda cfg: setattr(
                     cfg,
                     "producers_disabled",
-                    [item for item in cfg.producers_disabled if item != key],
+                    [item for item in cfg.producers_disabled if item != key] + [key],
                 )
             )
             raise

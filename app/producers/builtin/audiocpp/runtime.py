@@ -31,6 +31,8 @@ from urllib.parse import urlparse
 
 from app.infra.atomic import write_json
 from app.infra.loghub import CHANNEL
+from app.infra.process import CREATE_NO_WINDOW
+from app.infra.process import stop as stop_process
 from app.infra.trash import TrashError, move_to_trash
 from app.producers.base import ProducerError
 from app.producers.builtin.audiocpp import catalog, manager, runtimes
@@ -63,7 +65,6 @@ MIRRORS = (
 _MODELSCOPE_REPO = "HereIsMark/audio.cpp-gguf"
 #: 官方管理器随完整运行目录分发；内置运行包只解压可执行文件，可能没有它。
 _MANAGER_REL = Path("tools") / "model_manager_v2.py"
-_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 #: 下载器子进程继承宿主的环境变量。一条**失效的本地代理**（例如 Clash 关掉后
 #: ``http_proxy`` 还留在环境里）会让 urllib 每次去连那个端口，报
@@ -289,6 +290,7 @@ class RuntimeService:
         self.state_path = root / "state.json"
         self.pool = ProcessPool(root)
         self._lock = threading.RLock()
+        self._closed = threading.Event()
         self._download = {"state": "idle", "progress": 0.0, "note": ""}
         #: ModelScope 下载由官方 Python 管理器执行，任务状态只有插件自己知道。
         self._model_jobs: dict[str, dict[str, Any]] = {}
@@ -822,12 +824,36 @@ class RuntimeService:
             return
         self.pool.stop_all()
 
+    def shutdown(self) -> None:
+        """停机收尾：停掉所有托管实例以及运行中的 ModelScope 下载进程。"""
+        self._closed.set()
+        with contextlib.suppress(Exception):
+            atexit.unregister(self.pool.stop_all)
+        with self._lock:
+            procs = list(self._model_procs.items())
+            self._model_procs.clear()
+            for package_id, _process in procs:
+                job = self._model_jobs.get(package_id)
+                if job is not None and job.get("state") in ("queued", "running", "cancelling"):
+                    job["state"] = "cancelling"
+                    job["message"] = "正在停止"
+        for package_id, process in procs:
+            cancel = self._model_cancel_path(package_id)
+            with contextlib.suppress(OSError):
+                cancel.parent.mkdir(parents=True, exist_ok=True)
+                cancel.write_text("stop", encoding="utf-8")
+            with contextlib.suppress(Exception):
+                stop_process(process, grace=2.0)
+        self.pool.stop_all()
+
     def _auto_start(self) -> None:
         """只拉起「模型已装」的那些：勾选本身也只对它们开放，这里再挡一次。"""
         wanted = list(self._cfg.get("auto_start") or [])
         families = catalog.installed_families(self.models_root(), self.root)
         ports = {item.model: item for item in self.instances()}
         for model in wanted:
+            if self._closed.is_set():
+                return
             item = ports.get(model)
             if item is None or (item.family and item.family not in families):
                 continue
@@ -920,7 +946,7 @@ class RuntimeService:
                 encoding="utf-8",
                 errors="replace",
                 timeout=120,
-                creationflags=_CREATE_NO_WINDOW,
+                creationflags=CREATE_NO_WINDOW,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ProducerError(f"模型管理器执行失败：{exc}") from exc
@@ -966,7 +992,7 @@ class RuntimeService:
                 encoding="utf-8",
                 errors="replace",
                 bufsize=1,
-                creationflags=_CREATE_NO_WINDOW,
+                creationflags=CREATE_NO_WINDOW,
                 env=_download_env(),
             )
         except OSError as exc:

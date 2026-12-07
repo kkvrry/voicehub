@@ -132,7 +132,7 @@ def _quiet_proactor_noise() -> None:
 
 @contextlib.asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    """启动时清临时录音并装事件循环噪音过滤；退出时关闭复用的 HTTP 客户端。"""
+    """启动时清临时录音并装事件循环噪音过滤；退出时停生产方服务并关闭复用的 HTTP 客户端。"""
     _quiet_proactor_noise()
     with contextlib.suppress(OSError):
         recordings.clear()
@@ -141,7 +141,10 @@ async def _lifespan(_app: FastAPI):
     finally:
         from app.engines import http_pool
         from app.llm import http as llm_http
+        from app.usecase.producers import reset_runtimes
 
+        with contextlib.suppress(Exception):
+            reset_runtimes()
         with contextlib.suppress(Exception):
             await http_pool.aclose()
         with contextlib.suppress(Exception):
@@ -249,10 +252,6 @@ def create_app(*, host: str | None = None) -> FastAPI:
         allow_headers=["*"],
         expose_headers=["X-Request-Id"],
     )
-
-    # 录音是"这一次用哪段声音"的临时产物：上一次跑留下的那些已经没有请求会指向它们，
-    # 而界面上没有入口能删（不在扫描范围内），所以**启动时清一次**。
-    recordings.clear()
 
     db = HubDB(data_dir() / "hub.db")
     service = LibraryService(db)

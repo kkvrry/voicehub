@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import shutil
 from collections.abc import Callable
@@ -52,6 +53,27 @@ __all__ = ["NARRATOR", "AudiobookService"]
 
 #: 任务心跳间隔。另一个实例（或重启后的自己）靠它判断"这个任务还有人在推进"。
 _HEARTBEAT_S = 5.0
+
+
+def _cancel_task(task: asyncio.Task[Any]) -> None:
+    """取消一个 asyncio 任务：同事件循环直接 cancel，跨线程走 call_soon_threadsafe。"""
+    if task.done():
+        return
+    try:
+        loop = task.get_loop()
+    except Exception:  # noqa: BLE001
+        return
+    if loop.is_closed():
+        return
+    try:
+        running = asyncio.get_running_loop()
+    except RuntimeError:
+        running = None
+    if running is loop:
+        task.cancel()
+    else:
+        with contextlib.suppress(RuntimeError):
+            loop.call_soon_threadsafe(task.cancel)
 
 
 class AudiobookService:
@@ -862,6 +884,24 @@ class AudiobookService:
                 self.store.update_job(job_id, state="failed", message="任务意外终止。")
         except Exception:  # noqa: BLE001 - 兜底路径不能再把异常抛回事件循环
             CHANNEL.warning("任务收尾失败", source="audiobook", project=job_id)
+
+    def shutdown(self) -> None:
+        """停机收尾：取消活跃任务与心跳协程，并停止进行中的合并。"""
+        tasks = list(self._tasks.items())
+        self._tasks.clear()
+        beats = list(self._beats.values())
+        self._beats.clear()
+        for job_id, task in tasks:
+            with contextlib.suppress(Exception):
+                self.store.request_cancel(job_id)
+            _cancel_task(task)
+        for beat in beats:
+            _cancel_task(beat)
+        with self.output._controls_guard:
+            merge_projects = list(self.output._controls)
+        for project_id in merge_projects:
+            with contextlib.suppress(Exception):
+                self.output.cancel(project_id)
 
     # ---- 生成（实现见 audio_stage）---------------------------------------
 

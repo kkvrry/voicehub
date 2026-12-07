@@ -1025,11 +1025,16 @@ class VoiceCleanService:
             items=items,
             normalize=normalize,
         )
-        with self._lock:
-            self._job = job
         self._save(job)
-        self._thread = threading.Thread(target=self._work, args=(job,), name=f"voiceclean-{job_id}", daemon=True)
-        self._thread.start()
+        thread = threading.Thread(
+            target=self._work, args=(job,), name=f"voiceclean-{job_id}", daemon=True
+        )
+        with self._lock:
+            if self._job is not None and self._job.state == "running":
+                raise ProducerError("上一次处理还在进行，先等它结束或取消。")
+            self._job = job
+            self._thread = thread
+            thread.start()
         return job.view()
 
     def _work(self, job: _Job) -> None:
@@ -1052,6 +1057,9 @@ class VoiceCleanService:
             job.state = "cancelled" if job.cancel.is_set() else "done"
         finally:
             self._save(job)
+            with self._lock:
+                if self._thread is threading.current_thread():
+                    self._thread = None
 
     def _process(self, job: _Job, item: _Item) -> None:
         work = job.folder / f"{item.index:04d}"
@@ -1145,6 +1153,23 @@ class VoiceCleanService:
                 raise ProducerError("当前任务还在进行，先取消再清空。")
             self._job = None
         return {"cleared": True}
+
+    def shutdown(self, *, timeout: float = 3.0) -> None:
+        """停机收尾：请求取消当前处理任务、等待工作线程退出并清理缓存引用。"""
+        with self._lock:
+            job = self._job
+            thread = self._thread
+        if job is not None and job.state == "running":
+            job.cancel.set()
+            job.note = "服务关闭，正在结束当前这一条…"
+        if thread is not None and thread is not threading.current_thread() and thread.is_alive():
+            thread.join(timeout=max(0.0, timeout))
+        with self._lock:
+            if self._thread is thread and (thread is None or not thread.is_alive()):
+                self._thread = None
+            self._models_cache = None
+            self._library_cache = None
+            self._package_done_at.clear()
 
     # ---------------------------------------------------------------- 试听、替换与入库
 
