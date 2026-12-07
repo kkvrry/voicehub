@@ -214,7 +214,7 @@
         </div>
       </div>
       <AvatarPicker
-        :voice="avatarVoice"
+        :voice="avatarVoice || undefined"
         @close="avatarVoice = null"
         @applied="onAvatarApplied"
       />
@@ -481,10 +481,12 @@ function close() {
 }
 
 async function toggleFavorite() {
+  if (!voice.value) return
   await actions.setPrefs(voice.value, { favorite: !voice.value.favorite })
 }
 
 async function toggleHidden() {
+  if (!voice.value) return
   await actions.setPrefs(voice.value, { hidden: !voice.value.hidden })
 }
 

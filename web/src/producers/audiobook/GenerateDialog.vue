@@ -95,8 +95,8 @@ function defaultOf(key, fallback) {
  */
 function clamp(value, key, fallback) {
   const spec = schema.value[key] || {}
-  const min = Number.isFinite(spec.minimum) ? spec.minimum : 1
-  const max = Number.isFinite(spec.maximum) ? spec.maximum : 16
+  const min = typeof spec.minimum === 'number' && Number.isFinite(spec.minimum) ? spec.minimum : 1
+  const max = typeof spec.maximum === 'number' && Number.isFinite(spec.maximum) ? spec.maximum : 16
   const number = Number(value)
   const base = Number.isFinite(number) ? number : Number(defaultOf(key, fallback))
   return Math.round(Math.min(max, Math.max(min, base)))

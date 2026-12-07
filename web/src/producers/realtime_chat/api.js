@@ -1,7 +1,7 @@
 // @ts-check
 // 本插件自己的接口：角色、背景与聊天记录。
 // 对话 / 合成 / 识别不在这里——它们走宿主的通用接口，换模型不用改本插件。
-import { errorMessage, isTimeout, request, uploadFile } from '../../api'
+import { errorMessage, isTimeout, request, toLogin, uploadFile } from '../../api'
 
 const base = '/api/v1/producers/realtime_chat'
 
@@ -56,7 +56,7 @@ export async function synthesizeAudio(payload) {
     }
     throw error
   }
-  if (resp.status === 401) throw new Error('登录已失效，正在返回登录页。')
+  if (resp.status === 401) throw toLogin()
   if (!resp.ok) throw new Error(await errorMessage(resp))
   return resp.blob()
 }

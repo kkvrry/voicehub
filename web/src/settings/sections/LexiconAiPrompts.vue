@@ -474,7 +474,7 @@ watch(
   ([key, enabled], [, previousEnabled]) => {
     if (!key || enabled === false) return
     // 分析预设保存后会重拉插件清单：同一个 key 不必再读一次提示词。
-    if (key !== loadedKey.value || (previousEnabled === false && enabled !== false)) {
+    if (key !== loadedKey.value || previousEnabled === false) {
       void reload()
     }
   }

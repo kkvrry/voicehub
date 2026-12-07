@@ -14,11 +14,15 @@ export async function resolve(specifier, context, nextResolve) {
     const base = path.dirname(fileURLToPath(context.parentURL))
     const raw = path.resolve(base, specifier)
     if (!path.extname(raw)) {
-      if (fs.existsSync(`${raw}.js`)) {
-        return nextResolve(pathToFileURL(`${raw}.js`).href, context)
-      }
-      if (fs.existsSync(path.join(raw, 'index.js'))) {
-        return nextResolve(pathToFileURL(path.join(raw, 'index.js')).href, context)
+      for (const candidate of [
+        `${raw}.ts`,
+        `${raw}.js`,
+        path.join(raw, 'index.ts'),
+        path.join(raw, 'index.js'),
+      ]) {
+        if (fs.existsSync(candidate)) {
+          return nextResolve(pathToFileURL(candidate).href, context)
+        }
       }
     }
   }

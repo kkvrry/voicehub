@@ -4,6 +4,7 @@
 // 放进这里的理由：`overview/projects/chapters/rows/speaker/emotion` 是这本书的数据形状，
 // 不属于宿主。宿主只保留「当前打开哪一家生产方」这一个键，其余全在本模块内。
 import { reactive, watch } from 'vue'
+import { downloadBlob } from '../../api'
 import { actions, say, store } from '../../store'
 import * as api from './api'
 import { namedSpeakersOf } from './assign'
@@ -1157,15 +1158,8 @@ export async function downloadChapters() {
   if (!detail) return
   state.busy = 'export'
   try {
-    const resp = await fetch(api.exportUrl(key(), detail.id))
-    if (!resp.ok) throw new Error(`导出失败（${resp.status}）`)
-    const url = URL.createObjectURL(await resp.blob())
-    const link = document.createElement('a')
-    link.href = url
     // 包名就是书名：不带「分章」这类后缀，播放器与资源管理器里一眼认得出是哪本。
-    link.download = `${detail.name}.zip`
-    link.click()
-    URL.revokeObjectURL(url)
+    await downloadBlob(api.exportUrl(key(), detail.id), `${detail.name}.zip`)
     say('ZIP 已开始下载', { kind: 'success' })
   } catch (error) {
     fail(error)
@@ -1179,14 +1173,7 @@ export async function downloadM4b() {
   if (!detail) return
   state.busy = 'export-m4b'
   try {
-    const resp = await fetch(api.exportM4bUrl(key(), detail.id))
-    if (!resp.ok) throw new Error(`导出失败（${resp.status}）`)
-    const url = URL.createObjectURL(await resp.blob())
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `${detail.name}.m4b`
-    link.click()
-    URL.revokeObjectURL(url)
+    await downloadBlob(api.exportM4bUrl(key(), detail.id), `${detail.name}.m4b`)
     say('M4B 已开始下载', { kind: 'success' })
   } catch (error) {
     fail(error)

@@ -1460,7 +1460,7 @@ export function isLocalVoice(char) {
   if (char.voice_local) return true
   return (Array.isArray(char.voice_engines) ? char.voice_engines : []).some((key) => {
     const engine = engineOf(key)
-    return Boolean(engine) && engine.kind !== 'cloud'
+    return engine !== null && engine.kind !== 'cloud'
   })
 }
 

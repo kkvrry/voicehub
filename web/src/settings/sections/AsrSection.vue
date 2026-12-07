@@ -141,23 +141,8 @@ import SettingRow from '../ui/SettingRow.vue'
 import ToggleSwitch from '../../components/ui/ToggleSwitch.vue'
 import ActionButton from '../../components/ui/ActionButton.vue'
 
-interface AsrEngineRow {
-  key: string
-  label: string
-  ready: boolean
-  note: string
-  capabilities?: { returns_language?: boolean }
-  returns?: { key: string; has: boolean }[]
-}
-
-interface AsrState {
-  engines: AsrEngineRow[]
-  current: string
-  auto: boolean
-}
-
 const settings = useSettingsStore()
-const asr = computed(() => store.asr as unknown as AsrState)
+const asr = computed(() => store.asr)
 const currentEngine = computed(
   () => asr.value.engines.find((row) => row.key === asr.value.current) || null
 )

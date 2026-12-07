@@ -63,9 +63,9 @@ export function enginesForVoice(voice) {
   return keys.map(
     /** @param {string} key */
     (key) => {
-    const engine = (store.engines || []).find((item) => item.key === key) || {}
+    const engine = (store.engines || []).find((item) => item.key === key)
     const clone = !voice.is_local && voice.source !== key
-      return { key, label: `${engine.label || key}${clone ? '（克隆）' : ''}` }
+      return { key, label: `${engine?.label || key}${clone ? '（克隆）' : ''}` }
     }
   )
 }

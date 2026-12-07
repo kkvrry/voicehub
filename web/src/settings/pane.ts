@@ -20,7 +20,7 @@ import {
   SlidersHorizontal,
   Tags,
 } from 'lucide-vue-next'
-import { useSettingsStore } from '../store/settings'
+import { useSettingsStore, type SectionKey } from '../store/settings'
 import { hitTest, type SearchContext, type SearchRow } from './search'
 import { prettyCombo } from './utils'
 
@@ -55,10 +55,17 @@ export const search: SearchContext = {
   matches: (row) => hitTest(query.value, row.title, row.desc, row.keywords, row.context),
 }
 
+function isDirtySectionKey(
+  section: string,
+  flags: Record<SectionKey, boolean>
+): section is SectionKey {
+  return section in flags
+}
+
 /** 有未保存改动的分组（读 `settings.dirtySections`）。 */
 export function isDirty(section: string): boolean {
-  const flags = useSettingsStore().dirtySections as unknown as Record<string, boolean>
-  return Boolean(flags[section])
+  const flags = useSettingsStore().dirtySections
+  return isDirtySectionKey(section, flags) ? flags[section] : false
 }
 
 /** 顶部搜索框右侧提示：聚焦快捷键。 */

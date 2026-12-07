@@ -159,7 +159,7 @@
                        失败没有东西可放，整条不出现——空着一条反而像少了什么。
                        波形也是一条进度：可点、可键盘走（左右键 5%），悬停报时间。 -->
                   <span
-                    v-if="hasBar(row.job)"
+                    v-if="row.job && hasBar(row.job)"
                     class="engine-bar"
                     :role="row.job.audio_url ? 'slider' : undefined"
                     :tabindex="row.job.audio_url ? 0 : undefined"

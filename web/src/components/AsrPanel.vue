@@ -193,60 +193,17 @@ import { computed, ref, watch } from 'vue'
 import { Check, Minus } from 'lucide-vue-next'
 import { actions, say, store } from '../store'
 import { asrEngineOf } from '../store/asr'
+import type { AsrEngineInfo } from '../types/api'
 import ActionButton from './ui/ActionButton.vue'
 import NoteText from './NoteText.vue'
 import PanelCard from './ui/PanelCard.vue'
 import SchemaFields from './ui/SchemaFields.vue'
 
-/** 一台识别引擎的自描述（后端 `/api/v1/asr` 那一行，已掩码）。
- *  形状与合成引擎的 describe 平行：前端照字段画，不认识任何一家。 */
-interface AsrEngineRow {
-  key: string
-  label: string
-  vendor: string
-  version: string
-  homepage: string
-  kind: string
-  kind_label: string
-  kind_note: string
-  icon_url: string
-  ready: boolean
-  note: string
-  needs_key: boolean
-  values: Record<string, unknown>
-  secrets_set: string[]
-  settings_schema: Record<string, any>
-  capabilities?: {
-    languages?: string
-    returns_language?: boolean
-    returns_emotion?: boolean
-    returns_events?: boolean
-    timestamps?: boolean
-  }
-  returns?: { key: string; label: string; note: string; has: boolean }[]
-  language_groups?: {
-    key: string
-    label: string
-    note: string
-    items: { code: string; name: string }[]
-  }[]
-  input?: { formats?: string[]; note?: string }
-  streaming?: { supported?: boolean; note?: string }
-  api_format?: { request: string; response: string }
-}
-
-const asr = store.asr as unknown as {
-  engines: AsrEngineRow[]
-  current: string
-  ready: boolean
-  note: string
-}
+const asr = computed(() => store.asr)
 
 /** 正在看的这一台：左栏点哪行看哪台（与 TTS 面板同一个 engineKey，pluginKind 区分种类）。 */
-const engine = computed<AsrEngineRow | null>(
-  () => asrEngineOf(store.engineKey) as unknown as AsrEngineRow | null
-)
-const isCurrent = computed(() => engine.value?.key === asr.current)
+const engine = computed<AsrEngineInfo | null>(() => asrEngineOf(store.engineKey))
+const isCurrent = computed(() => engine.value?.key === asr.value.current)
 
 const tabs = [
   { key: 'settings', label: '设置' },
@@ -292,11 +249,11 @@ function toggleClear(key: string) {
 }
 
 /** 表单初值 = schema 的默认值，再被服务器上真正存着的值覆盖（机密是空的）。 */
-function resetFrom(payload: Record<string, any> | null) {
+function resetFrom(payload: AsrEngineInfo | null) {
   if (!payload) return
   const next: Record<string, unknown> = {}
   for (const [key, spec] of Object.entries(payload.settings_schema?.properties || {})) {
-    next[key] = (spec as { default?: unknown }).default ?? ''
+    next[key] = spec.default ?? ''
   }
   Object.assign(next, payload.values || {})
   values.value = next

@@ -153,7 +153,7 @@ const pickingTarget = computed(() => {
  *  判据看**打开的那条音色**，不看当前选中：从生成页点开 A 时若 `voiceId` 还停在 B，
  *  在这里点「使用」应当连音色一起落到 A。 */
 const choosing = computed(
-  () => pickingTarget.value && Boolean(store.detail?.id) && store.detail.id === props.voice.id
+  () => pickingTarget.value && Boolean(store.detail && store.detail.id === props.voice.id)
 )
 /** 这一条是不是"这次用的那一条"。 */
 const chosen = computed(() => {

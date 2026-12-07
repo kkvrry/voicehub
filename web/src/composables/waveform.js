@@ -12,12 +12,31 @@
 /** 解码后保留的点数。够画一条 500px 的波形，也够再降采样到行内的小图。 */
 export const POINTS = 180
 
+/** 波形 LRU 缓存上限：长时间切项目/刷试听列表时避免 Map 无限增长。 */
+export const MAX_CACHE_ENTRIES = 200
+
 /** @typedef {{ peaks: number[], duration: number }} Waveform */
 
 /** @type {Map<string, Promise<Waveform>>} */
 const cache = new Map()
 /** @type {OfflineAudioContext | null} */
 let decoder = null
+
+/**
+ * 写入 LRU 缓存并淘汰最久未使用的条目。
+ *
+ * @param {string} url
+ * @param {Promise<Waveform>} job
+ */
+function cacheSet(url, job) {
+  if (cache.has(url)) cache.delete(url)
+  cache.set(url, job)
+  while (cache.size > MAX_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value
+    if (oldest === undefined) break
+    cache.delete(oldest)
+  }
+}
 
 /**
  * @param {ArrayBuffer} raw
@@ -75,7 +94,13 @@ async function decodeAudio(raw) {
  * @returns {Promise<Waveform>}
  */
 export function loadWaveform(url) {
-  if (cache.has(url)) return /** @type {Promise<Waveform>} */ (cache.get(url))
+  if (cache.has(url)) {
+    const hit = /** @type {Promise<Waveform>} */ (cache.get(url))
+    // 命中时移到队尾，保持 Map 迭代序即 LRU 顺序。
+    cache.delete(url)
+    cache.set(url, hit)
+    return hit
+  }
   const job = (async () => {
     const nothing = { peaks: [], duration: 0 }
     const response = await fetch(url, { cache: 'no-store' })
@@ -103,7 +128,7 @@ export function loadWaveform(url) {
       peaks: values.map((value) => 0.05 + Math.pow(value / top, 0.85) * 0.95),
     }
   })().catch(() => ({ peaks: [], duration: 0 }))
-  cache.set(url, job)
+  cacheSet(url, job)
   return job
 }
 
@@ -115,6 +140,16 @@ export function loadWaveform(url) {
  */
 export function invalidateWaveform(url) {
   if (url) cache.delete(url)
+}
+
+/** 清空波形缓存（供测试隔离或显式释放内存使用）。 */
+export function clearWaveformCache() {
+  cache.clear()
+}
+
+/** 当前缓存条目数。 */
+export function waveformCacheSize() {
+  return cache.size
 }
 
 /**

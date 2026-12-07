@@ -481,8 +481,9 @@ const requirementTags = computed(() => {
       tone: '',
     })
   }
-  if ((spec.reference_duration || []).length === 2) {
-    const [low, high] = spec.reference_duration
+  const durationRange = spec.reference_duration || []
+  if (durationRange.length === 2) {
+    const [low, high] = durationRange
     tags.push({
       key: 'duration',
       label: '参考音频时长',
@@ -597,11 +598,13 @@ const canSave = computed(() => {
 })
 
 async function save() {
+  const current = engine.value
+  if (!current) return
   saving.value = true
   try {
     const body = /** @type {Record<string, any>} */ ({ ...values.value })
     if (cleared.value.length) body._clear = [...cleared.value]
-    const saved = await actions.saveEngineSettings(engine.value.key, body)
+    const saved = await actions.saveEngineSettings(current.key, body)
     resetFrom(saved) // 服务器回来的那份才是准的（机密重新变回空串）
   } catch (error) {
     say(error instanceof Error ? error.message : String(error))
@@ -612,9 +615,11 @@ async function save() {
 
 /** 恢复默认：**后端落**（非机密回落、机密保留），回来的那一份重画表单。 */
 async function resetDefaults() {
+  const current = engine.value
+  if (!current) return
   saving.value = true
   try {
-    const saved = await actions.resetEngineSettings(engine.value.key)
+    const saved = await actions.resetEngineSettings(current.key)
     resetFrom(saved)
   } catch (error) {
     say(error instanceof Error ? error.message : String(error))
@@ -642,8 +647,10 @@ const ownCount = computed(() => engineRow.value?.total || 0)
 const libraryCount = computed(() => store.tree.roots.reduce((sum, root) => sum + root.total, 0))
 
 async function refresh() {
+  const current = engine.value
+  if (!current) return
   try {
-    await actions.refreshEngine(engine.value.key)
+    await actions.refreshEngine(current.key)
   } catch (error) {
     say(error instanceof Error ? error.message : String(error))
   }
@@ -651,7 +658,9 @@ async function refresh() {
 
 /** 「在全部音色中查看」：回音色库并按这台引擎筛一次；标题与左栏高亮说状态。 */
 async function openVoicesInLibrary() {
-  store.selection = { kind: 'platform', name: engine.value.key }
+  const current = engine.value
+  if (!current) return
+  store.selection = { kind: 'platform', name: current.key }
   await actions.openLibrary()
   await actions.loadVoices()
 }
@@ -684,15 +693,17 @@ const outputSaving = ref(false)
 
 function resetOutputDraft() {
   const output = engine.value?.output || {}
-  outputDraft.value = output.custom ? output.dir : ''
+  outputDraft.value = output.custom ? output.dir || '' : ''
 }
 
 async function saveOutput() {
+  const active = engine.value
+  if (!active) return
   outputSaving.value = true
   try {
     const wanted = outputDraft.value.trim()
-    const output = engine.value?.output || {}
-    const current = output.custom ? output.dir : ''
+    const output = active.output || {}
+    const current = output.custom ? output.dir || '' : ''
     if (wanted === current) {
       say('保存目录未变更')
       return
@@ -700,13 +711,13 @@ async function saveOutput() {
     // 改目录前先问一句：旧目录里可能有这台引擎生成过的东西，不搬的话它们就从库里消失。
     let migrate = false
     try {
-      const preview = await actions.previewEngineOutput(engine.value.key, wanted)
+      const preview = await actions.previewEngineOutput(active.key, wanted)
       if (preview.needed) migrate = confirmMigrate(preview)
     } catch (error) {
       // 预览失败（旧目录读不动之类）不该挡住保存——照不搬处理，用户仍能改配置。
       say(`无法检查旧目录：${error instanceof Error ? error.message : String(error)}`)
     }
-    const saved = await actions.saveEngineOutput(engine.value.key, wanted, migrate)
+    const saved = await actions.saveEngineOutput(active.key, wanted, migrate)
     resetOutputDraft()
     reportMove(saved)
   } catch (error) {
@@ -840,10 +851,12 @@ async function recognizeSource() {
 }
 
 async function submitClone() {
+  const current = engine.value
+  if (!current) return
   cloning.value = true
   try {
     const sourceName = cloneSources.value.find(/** @param {any} item */ (item) => item.id === clone.source)?.shown_name || ''
-    const meta = await actions.cloneVoice(engine.value.key, {
+    const meta = await actions.cloneVoice(current.key, {
       name: clone.name.trim() || `${sourceName || '未命名'} 克隆`,
       transcript: clone.transcript.trim(),
       source_voice_id: clone.source,
@@ -854,7 +867,7 @@ async function submitClone() {
       try {
         // 与卡片上的「生成样例」同一条路：落进这条音色的样例目录并挂回它自己。
         await api.synthesize({
-          engine: engine.value.key,
+          engine: current.key,
           voice_id: meta.voice_id || meta.id,
           text: preview,
           persist: 'sample',
@@ -882,9 +895,11 @@ const canDesignSubmit = computed(
 
 /** 不上传音源：描述交给引擎，凭据由后端写进库内音色的 payload。 */
 async function submitDesign() {
+  const current = engine.value
+  if (!current) return
   designing.value = true
   try {
-    await actions.cloneVoice(engine.value.key, {
+    await actions.cloneVoice(current.key, {
       name: design.name.trim(),
       design_prompt: design.prompt.trim(),
     })
