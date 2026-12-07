@@ -1,10 +1,12 @@
-"""停子进程：先礼后兵（terminate → 等 → kill）。
+"""受管子进程：统一启动、守护、超时、取消与先礼后兵停止（terminate → 等 → kill）。
 
 Windows 上 terminate 就是 ``TerminateProcess``，子进程不会自己收尾；等一会儿是为了
 让它把管道关掉——读 stderr 的那一端还在等，句柄不关就一直挂着。等不到才 kill，
 kill 之后仍再等一次，否则句柄留在进程表里。
 
-三处用它：有声书的响度批处理与合并、audio.cpp 实例的启停。
+主要用途：ffmpeg / CLI 命令统一经 :func:`run_managed` 执行（防黑窗、UTF-8 解码、
+Job Object 守护、总超时与取消闭环）；长期驻留实例（如 audio.cpp）直接组合
+:data:`CREATE_NO_WINDOW`、:func:`guard_child` 与 :func:`stop`。
 """
 
 from __future__ import annotations
@@ -14,9 +16,27 @@ import ctypes
 import os
 import subprocess
 import sys
+import tempfile
 import threading
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
 
-__all__ = ["CREATE_NO_WINDOW", "DEFAULT_GRACE", "ChildJob", "alive", "guard_child", "stop"]
+__all__ = [
+    "CREATE_NO_WINDOW",
+    "DEFAULT_GRACE",
+    "ChildJob",
+    "ManagedResult",
+    "ProcessCancelledError",
+    "ProcessError",
+    "ProcessExecutionError",
+    "ProcessTimeoutError",
+    "alive",
+    "guard_child",
+    "run_managed",
+    "stop",
+]
 
 #: 等它自己退的秒数。ffmpeg 收到 terminate 后通常立刻退出，3 秒足够。
 DEFAULT_GRACE = 3.0
@@ -206,3 +226,206 @@ def stop(process: subprocess.Popen, *, grace: float = DEFAULT_GRACE) -> None:
         process.wait(timeout=grace)
     except subprocess.TimeoutExpired:
         pass
+
+
+@dataclass(frozen=True, slots=True)
+class ManagedResult:
+    """受管子进程的执行结果。"""
+
+    returncode: int
+    stdout: str
+    stderr: str
+
+
+class ProcessError(RuntimeError):
+    """受管子进程执行失败的基类。"""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        cmd: Sequence[str] = (),
+        stdout: str = "",
+        stderr: str = "",
+        returncode: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.cmd = tuple(cmd)
+        self.stdout = stdout
+        self.stderr = stderr
+        self.returncode = returncode
+
+
+class ProcessTimeoutError(ProcessError):
+    """子进程超出总超时时间被强制终止。"""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        timeout: float,
+        cmd: Sequence[str] = (),
+        stdout: str = "",
+        stderr: str = "",
+    ) -> None:
+        super().__init__(message, cmd=cmd, stdout=stdout, stderr=stderr)
+        self.timeout = timeout
+
+
+class ProcessCancelledError(ProcessError):
+    """子进程因取消信号被终止。"""
+
+
+class ProcessExecutionError(ProcessError):
+    """子进程启动失败（如找不到可执行文件）或启用 ``check=True`` 时非零退出。"""
+
+
+def _read_stream(handle: Any | None) -> str:
+    if handle is None:
+        return ""
+    try:
+        handle.seek(0)
+        data = handle.read()
+    except OSError:
+        return ""
+    if isinstance(data, bytes):
+        return data.decode("utf-8", errors="replace")
+    return str(data)
+
+
+def run_managed(
+    cmd: Sequence[str | os.PathLike[str]],
+    *,
+    timeout: float,
+    cancel_check: Callable[[], object] | None = None,
+    cwd: str | os.PathLike[str] | None = None,
+    env: Mapping[str, str] | None = None,
+    capture_output: bool = True,
+    capture_stdout: bool | None = None,
+    capture_stderr: bool | None = None,
+    check: bool = False,
+    poll_interval: float = 0.2,
+    grace: float = DEFAULT_GRACE,
+    on_start: Callable[[subprocess.Popen[Any]], None] | None = None,
+    on_exit: Callable[[subprocess.Popen[Any]], None] | None = None,
+) -> ManagedResult:
+    """统一执行短生命周期子进程：防黑窗、UTF-8 解码、Job 守护、总超时与可取消。
+
+    使用临时文件承载被捕获的标准输出/错误，避免在轮询等待期间因缓冲区写满导致
+    管道死锁；无论正常结束、超时还是取消，``finally`` 均会调用 :func:`stop` 收尾。
+
+    ``cancel_check`` 既可以返回真值表示取消（抛出 :class:`ProcessCancelledError`），
+    也可以直接抛出调用方自定义取消异常（原样向上传播，同时确保子进程被停止）。
+    """
+    argv = [os.fspath(part) for part in cmd]
+    if not argv:
+        raise ValueError("cmd 不能为空。")
+    limit = float(timeout)
+    if limit <= 0:
+        raise ValueError("timeout 必须大于 0。")
+
+    if cancel_check is not None and cancel_check():
+        raise ProcessCancelledError("子进程已取消。", cmd=argv)
+
+    want_stdout = capture_output if capture_stdout is None else capture_stdout
+    want_stderr = capture_output if capture_stderr is None else capture_stderr
+
+    with contextlib.ExitStack() as stack:
+        if want_stdout:
+            stdout_file = stack.enter_context(tempfile.TemporaryFile())
+            stdout_arg: Any = stdout_file
+        else:
+            stdout_file = None
+            stdout_arg = subprocess.DEVNULL if capture_stdout is False else None
+
+        if want_stderr:
+            stderr_file = stack.enter_context(tempfile.TemporaryFile())
+            stderr_arg: Any = stderr_file
+        else:
+            stderr_file = None
+            stderr_arg = subprocess.DEVNULL if capture_stderr is False else None
+
+        try:
+            proc = subprocess.Popen(
+                argv,
+                cwd=os.fspath(cwd) if cwd is not None else None,
+                env=dict(env) if env is not None else None,
+                stdin=subprocess.DEVNULL,
+                stdout=stdout_arg,
+                stderr=stderr_arg,
+                creationflags=CREATE_NO_WINDOW,
+            )
+        except OSError as exc:
+            raise ProcessExecutionError(f"无法启动子进程：{exc}", cmd=argv) from exc
+
+        deadline = time.monotonic() + limit
+        timed_out = False
+        cancelled = False
+        started = False
+        try:
+            guard_child(proc)
+            if on_start is not None:
+                on_start(proc)
+                started = True
+
+            if cancel_check is None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    timed_out = True
+                else:
+                    try:
+                        proc.wait(timeout=remaining)
+                    except subprocess.TimeoutExpired:
+                        timed_out = True
+            else:
+                step = max(0.01, float(poll_interval))
+                while True:
+                    if cancel_check():
+                        cancelled = True
+                        break
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        timed_out = True
+                        break
+                    try:
+                        proc.wait(timeout=min(step, remaining))
+                        break
+                    except subprocess.TimeoutExpired:
+                        continue
+                if not timed_out and not cancelled and cancel_check():
+                    cancelled = True
+        finally:
+            if started and on_exit is not None:
+                with contextlib.suppress(Exception):
+                    on_exit(proc)
+            stop(proc, grace=grace)
+
+        stdout_text = _read_stream(stdout_file)
+        stderr_text = _read_stream(stderr_file)
+
+    if cancelled:
+        raise ProcessCancelledError(
+            "子进程已取消。",
+            cmd=argv,
+            stdout=stdout_text,
+            stderr=stderr_text,
+        )
+    if timed_out:
+        raise ProcessTimeoutError(
+            f"子进程执行超时（{limit:g} 秒）。",
+            timeout=limit,
+            cmd=argv,
+            stdout=stdout_text,
+            stderr=stderr_text,
+        )
+
+    returncode = proc.returncode if proc.returncode is not None else -1
+    if check and returncode != 0:
+        raise ProcessExecutionError(
+            f"子进程执行失败（退出码 {returncode}）。",
+            cmd=argv,
+            returncode=returncode,
+            stdout=stdout_text,
+            stderr=stderr_text,
+        )
+    return ManagedResult(returncode=returncode, stdout=stdout_text, stderr=stderr_text)

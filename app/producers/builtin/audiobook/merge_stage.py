@@ -19,7 +19,7 @@ import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from tempfile import TemporaryDirectory, TemporaryFile
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 
 from app.infra.atomic import replace_file
@@ -31,7 +31,7 @@ from app.infra.audioprobe import (
 )
 from app.infra.ffmpeg import find_ffmpeg
 from app.infra.loghub import CHANNEL
-from app.infra.process import CREATE_NO_WINDOW, stop
+from app.infra.process import ProcessCancelledError, ProcessError, run_managed, stop
 from app.producers.base import ProducerError
 from app.producers.builtin.audiobook.cues import (
     SUBTITLE_ENCODING,
@@ -69,6 +69,8 @@ _FIT_MIN_GAIN = 1.005
 
 #: 字幕文本里要去掉的表达标注：``[[笑]]`` 念不出来，也不该写进字幕。
 _SUBTITLE_MARK = re.compile(r"\[\[.*?\]\]")
+#: 单次 ffmpeg 合并/混音/流拷贝的总超时（秒）。
+_FFMPEG_TIMEOUT = 3600.0
 
 
 def _concat_line(path: Path) -> str:
@@ -556,42 +558,35 @@ class MergeStage:
         command: list[str],
         listing: Path | None = None,
         control: _MergeControl | None = None,
+        *,
+        timeout: float = _FFMPEG_TIMEOUT,
     ) -> None:
         """跑一条 ffmpeg 命令；停止时杀掉进程，失败时报最后一句话。"""
         control = control or _MergeControl("")
         control.check()
         try:
-            with TemporaryFile() as errors:
-                try:
-                    process = subprocess.Popen(
-                        command,
-                        stdout=subprocess.DEVNULL,
-                        stderr=errors,
-                        creationflags=CREATE_NO_WINDOW,
-                    )
-                except OSError as exc:
-                    raise ProducerError(f"ffmpeg 合并失败：{exc}") from exc
-                control.attach(process)
-                try:
-                    while True:
-                        try:
-                            process.wait(timeout=0.2)
-                            break
-                        except subprocess.TimeoutExpired:
-                            if control.event.is_set():
-                                raise MergeCancelled("合并已停止。") from None
-                finally:
-                    control.detach(process)
-                    stop(process)
-                errors.seek(0)
-                stderr = errors.read().decode("utf-8", "replace")
+            result = run_managed(
+                command,
+                timeout=timeout,
+                cancel_check=control.event.is_set,
+                capture_stdout=False,
+                capture_stderr=True,
+                on_start=control.attach,
+                on_exit=control.detach,
+            )
+        except ProcessCancelledError:
+            raise MergeCancelled("合并已停止。") from None
+        except ProcessError as exc:
+            if control.event.is_set():
+                raise MergeCancelled("合并已停止。") from None
+            raise ProducerError(f"ffmpeg 合并失败：{exc}") from exc
         finally:
             if listing is not None:
                 listing.unlink(missing_ok=True)
         if control.event.is_set():
             raise MergeCancelled("合并已停止。")
-        if process.returncode != 0:
-            tail = stderr.strip().splitlines()[-1:]
+        if result.returncode != 0:
+            tail = result.stderr.strip().splitlines()[-1:]
             raise ProducerError(f"ffmpeg 合并失败：{' / '.join(tail) or '未知错误'}")
 
     @staticmethod

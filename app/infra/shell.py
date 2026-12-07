@@ -15,12 +15,13 @@ import threading
 import time
 from pathlib import Path
 
+from app.infra.process import CREATE_NO_WINDOW
+
 __all__ = ["open_folder", "pick_media_file"]
 
 _ASFW_ANY = -1
 _SW_RESTORE = 9
 _WAIT_SECONDS = 0.45
-_CREATE_NO_WINDOW = 0x08000000
 
 #: 文件选择框的过滤器：与项目导入接受的容器一致，避免选中后才发现不认。
 _PICK_SCRIPT = r"""
@@ -117,7 +118,7 @@ def pick_media_file() -> Path | None:
             encoding="utf-8",
             errors="replace",
             timeout=1800,
-            creationflags=_CREATE_NO_WINDOW,
+            creationflags=CREATE_NO_WINDOW,
         )
     except subprocess.TimeoutExpired:
         raise OSError("文件选择框停留过久，已关闭；再点一次即可。") from None

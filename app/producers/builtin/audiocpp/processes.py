@@ -21,13 +21,11 @@ from typing import Any
 from urllib.parse import urlparse
 
 from app.infra.loghub import CHANNEL
-from app.infra.process import guard_child
+from app.infra.process import CREATE_NO_WINDOW, guard_child
 from app.infra.process import stop as stop_process
 from app.producers.builtin.audiocpp import manager
 
 __all__ = ["Instance", "ProcessPool", "url_of"]
-
-_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 #: 端口探测结果的复用窗口（秒）：几处请求同时轮询不必重复打端口。
 _PROBE_TTL = 1.5
@@ -101,7 +99,7 @@ class ProcessPool:
                 stdout=handle,
                 stderr=subprocess.STDOUT,
                 env=env,
-                creationflags=_CREATE_NO_WINDOW,
+                creationflags=CREATE_NO_WINDOW,
             )
         except OSError:
             handle.close()

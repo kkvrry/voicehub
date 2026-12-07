@@ -11,12 +11,12 @@ from __future__ import annotations
 import json
 import logging
 import os
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 from app.infra.atomic import write_json
+from app.infra.process import ProcessError, ProcessTimeoutError, run_managed
 
 __all__ = [
     "config_path",
@@ -286,16 +286,13 @@ def status(*, default_endpoint: str = "") -> dict[str, Any]:
 
 
 def _run_ps(argv: list[str], *, timeout: int = 180) -> None:
-    """在子进程中执行 PowerShell 脚本；非零退出时抛出带摘要的 RuntimeError。"""
-    proc = subprocess.run(
-        argv,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-        check=False,
-    )
+    """在子进程中执行 PowerShell 脚本；超时、启动失败或非零退出时抛出带摘要的 RuntimeError。"""
+    try:
+        proc = run_managed(argv, timeout=timeout)
+    except ProcessTimeoutError as exc:
+        raise RuntimeError(f"PowerShell 执行超时（{timeout} 秒）。") from exc
+    except ProcessError as exc:
+        raise RuntimeError(f"无法执行 PowerShell：{exc}") from exc
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()
         last_line = detail.splitlines()[-1].strip() if detail else f"退出码 {proc.returncode}"

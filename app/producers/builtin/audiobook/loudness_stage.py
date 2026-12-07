@@ -3,15 +3,16 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import subprocess
+import threading
 import time
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from app.infra.atomic import write_json
+from app.infra.atomic import replace_file, write_json
 from app.infra.loghub import CHANNEL
-from app.infra.process import CREATE_NO_WINDOW
+from app.infra.process import ProcessCancelledError, ProcessError, run_managed
 from app.producers.base import ProducerError
 from app.producers.builtin.audiobook.loudness import (
     apply_gain,
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
     from app.producers.builtin.audiobook.settings import AudiobookSettings
 
 _BATCH = 12
+_RENDER_TIMEOUT = 3600.0
 _CODECS = {"wav": "pcm_s16le", "m4a": "aac", "mp3": "libmp3lame"}
 
 
@@ -164,7 +166,12 @@ class LoudnessStage:
             batch = missing[offset:offset + _BATCH]
             progress("rows_measure", offset, len(missing),
                      f"行级响度测量 {offset}/{len(missing)} · 其余复用缓存")
-            values = measure_audio(binary, batch)
+            try:
+                values = measure_audio(binary, batch, cancelled)
+            except ProducerError:
+                if cancelled():
+                    return {"cancelled": True}
+                raise
             for path, metrics in values.items():
                 if _source_key(path) != keys[path]:
                     raise ProducerError("分析期间行音频发生变化，请重新处理。")
@@ -219,7 +226,10 @@ class LoudnessStage:
                 return {"cancelled": True}
             progress("rows_apply", offset, len(renders),
                      f"行级增益处理 {offset}/{len(renders)} · 原始音频保留")
-            self._render_batch(binary, renders[offset:offset + _BATCH])
+            try:
+                self._render_batch(binary, renders[offset:offset + _BATCH], cancelled=cancelled)
+            except ProcessCancelledError:
+                return {"cancelled": True}
         if cancelled():
             return {"cancelled": True}
         if _source_keys(list(indexed)) != indexed:
@@ -254,27 +264,53 @@ class LoudnessStage:
                 "apply_seconds": finished - measured_at, "message": message}
 
     @staticmethod
-    def _render_batch(binary: str, items: list[tuple[Path, Path, float]]) -> None:
+    def _render_batch(
+        binary: str,
+        items: list[tuple[Path, Path, float]],
+        *,
+        cancelled: Callable[[], bool] | None = None,
+        timeout: float = _RENDER_TIMEOUT,
+    ) -> None:
         command = [binary, "-hide_banner", "-nostdin", "-y", "-threads", "1"]
         for source, _, _ in items:
             command += ["-i", str(source)]
         temporaries = []
+        tag = f"{os.getpid()}-{threading.get_ident()}-{uuid.uuid4().hex[:6]}"
         for index, (_, target, gain) in enumerate(items):
-            temporary = target.with_suffix(".part.wav")
+            temporary = target.with_name(f"{target.name}.{tag}.part")
             temporaries.append((temporary, target))
-            command += ["-map", f"{index}:a:0", "-af", f"volume={gain:.4f}dB:precision=double",
-                        "-c:a", "pcm_f32le", "-ar", "44100", "-threads", "1", str(temporary)]
+            command += [
+                "-map",
+                f"{index}:a:0",
+                "-af",
+                f"volume={gain:.4f}dB:precision=double",
+                "-c:a",
+                "pcm_f32le",
+                "-ar",
+                "44100",
+                "-threads",
+                "1",
+                "-f",
+                "wav",
+                str(temporary),
+            ]
         try:
-            result = subprocess.run(
-                command,
-                capture_output=True,
-                check=False,
-                creationflags=CREATE_NO_WINDOW,
-            )
+            try:
+                result = run_managed(
+                    command,
+                    timeout=timeout,
+                    cancel_check=cancelled,
+                    capture_stdout=False,
+                    capture_stderr=True,
+                )
+            except ProcessCancelledError:
+                raise
+            except ProcessError as exc:
+                raise ProducerError(f"行级增益处理失败：{exc}") from exc
             if result.returncode:
-                raise ProducerError("行级增益处理失败：" + result.stderr.decode("utf-8", "replace")[-800:])
+                raise ProducerError("行级增益处理失败：" + result.stderr[-800:])
             for temporary, target in temporaries:
-                temporary.replace(target)
+                replace_file(temporary, target)
         finally:
             for temporary, _ in temporaries:
                 temporary.unlink(missing_ok=True)

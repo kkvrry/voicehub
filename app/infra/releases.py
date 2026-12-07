@@ -14,7 +14,6 @@
 from __future__ import annotations
 
 import re
-import subprocess
 import sys
 import threading
 import time
@@ -24,6 +23,7 @@ from typing import Any
 import httpx
 
 from app.infra.netenv import normalize_no_proxy_env
+from app.infra.process import ProcessError, run_managed
 
 __all__ = ["REPO", "REPO_URL", "check"]
 
@@ -69,17 +69,12 @@ def _repo_root() -> Path:
 
 def _git(*args: str) -> str:
     try:
-        done = subprocess.run(
+        done = run_managed(
             ["git", *args],
-            cwd=str(_repo_root()),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
+            cwd=_repo_root(),
             timeout=5,
-            check=False,
         )
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, ProcessError):
         return ""
     return done.stdout.strip() if done.returncode == 0 else ""
 

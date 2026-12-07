@@ -25,6 +25,7 @@ import httpx
 
 from app.infra import download
 from app.infra.atomic import write_json
+from app.infra.process import CREATE_NO_WINDOW
 from app.producers.base import ProducerError
 from app.producers.builtin.audiocpp.manager import client
 
@@ -47,7 +48,6 @@ _HERE = Path(__file__).resolve().parent
 _SNAPSHOT = _HERE / "runtimes.json"
 _REMOTE = "runtimes.remote.json"
 BACKENDS = ("cpu", "cuda", "vulkan", "metal", "hip")
-_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 #: GitHub Release 直连不通时依次换的镜像前缀（空串 = 直连）。
 _MIRRORS = ("", "https://ghfast.top/", "https://gh-proxy.com/", "https://ghproxy.net/")
@@ -367,7 +367,7 @@ class Installer:
                 encoding="utf-8",
                 errors="replace",
                 timeout=8,
-                creationflags=_CREATE_NO_WINDOW,
+                creationflags=CREATE_NO_WINDOW,
                 check=False,
             )
             for line in (result.stdout or "").splitlines():

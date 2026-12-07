@@ -16,14 +16,22 @@
 from __future__ import annotations
 
 import hashlib
-import subprocess
+import os
+import threading
+import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from app.infra.atomic import replace_file
 from app.infra.audioprobe import find_ffprobe, probe_duration
 from app.infra.ffmpeg import find_ffmpeg
-from app.infra.process import CREATE_NO_WINDOW
+from app.infra.process import (
+    ProcessCancelledError,
+    ProcessError,
+    ProcessTimeoutError,
+    run_managed,
+)
 
 __all__ = [
     "AssemblyOptions",
@@ -42,6 +50,9 @@ MIN_GAIN = 1.005
 QUANTUM_MS = 10
 #: atempo 单级只认 0.5–2.0；配置被手改到更大也不让 ffmpeg 失败。
 ATEMPO_MAX = 2.0
+#: 单段静音/变速与整轨拼接/混音的默认超时（秒）。
+_SEGMENT_TIMEOUT = 300.0
+_TRACK_TIMEOUT = 3600.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,8 +126,20 @@ def _slot_end(slots: Sequence[Slot], index: int, *, own_end: bool = False) -> in
     return max(0, int(slots[index].end_ms))
 
 
+def _scratch_for(target: Path) -> Path:
+    """同目录唯一临时文件：避免并发写冲突与失败残留半截 WAV。"""
+    tag = f"{os.getpid()}-{threading.get_ident()}-{uuid.uuid4().hex[:6]}"
+    return target.with_name(f"{target.name}.{tag}.part")
+
+
 def _silence_file(
-    ffmpeg: str, work_dir: Path, milliseconds: int, options: AssemblyOptions
+    ffmpeg: str,
+    work_dir: Path,
+    milliseconds: int,
+    options: AssemblyOptions,
+    *,
+    check: Callable[[], None] | None = None,
+    timeout: float = _SEGMENT_TIMEOUT,
 ) -> Path | None:
     """按毫秒复用静音文件；``milliseconds <= 0`` 时返回 ``None``（不需要补）。"""
     if milliseconds <= 0:
@@ -125,6 +148,7 @@ def _silence_file(
     if target.is_file() and target.stat().st_size > 44:
         return target
     layout = "mono" if options.channels == 1 else "stereo"
+    scratch = _scratch_for(target)
     command = [
         ffmpeg,
         "-hide_banner",
@@ -140,20 +164,34 @@ def _silence_file(
         f"{milliseconds / 1000:.3f}",
         "-c:a",
         "pcm_s16le",
-        str(target),
+        "-f",
+        "wav",
+        str(scratch),
     ]
-    done = subprocess.run(
-        command,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-        creationflags=CREATE_NO_WINDOW,
-    )
-    if done.returncode != 0 or not target.is_file():
-        detail = " ".join((done.stderr or "").split())[-200:] or "原因未知"
-        raise AssemblyError(f"生成静音段失败：{detail}")
+    try:
+        try:
+            done = run_managed(
+                command,
+                timeout=timeout,
+                cancel_check=check,
+                capture_stdout=False,
+                capture_stderr=True,
+            )
+        except ProcessCancelledError:
+            raise
+        except ProcessTimeoutError as exc:
+            raise AssemblyError(f"生成静音段超时（{timeout:.0f} 秒）。") from exc
+        except ProcessError as exc:
+            raise AssemblyError(f"生成静音段失败：{exc}") from exc
+        if done.returncode != 0 or not scratch.is_file() or scratch.stat().st_size <= 44:
+            detail = " ".join((done.stderr or "").split())[-200:] or "原因未知"
+            raise AssemblyError(f"生成静音段失败：{detail}")
+        try:
+            replace_file(scratch, target)
+        except OSError as exc:
+            raise AssemblyError(f"写入静音段缓存失败：{exc}") from exc
+    finally:
+        scratch.unlink(missing_ok=True)
     return target
 
 
@@ -164,6 +202,9 @@ def _speed_file(
     source: Path,
     speed: float,
     options: AssemblyOptions,
+    *,
+    check: Callable[[], None] | None = None,
+    timeout: float = _SEGMENT_TIMEOUT,
 ) -> Path:
     """按「段 + 倍率 + 源文件指纹」缓存变速产物；同样的输入只转一次。"""
     stat = source.stat()
@@ -173,6 +214,7 @@ def _speed_file(
     target = work_dir / f"fit-{slot.key}-{speed:.3f}-{digest}.wav"
     if target.is_file() and target.stat().st_size > 44:
         return target
+    scratch = _scratch_for(target)
     command = [
         ffmpeg,
         "-hide_banner",
@@ -190,20 +232,34 @@ def _speed_file(
         str(options.rate),
         "-c:a",
         options.codec,
-        str(target),
+        "-f",
+        "wav",
+        str(scratch),
     ]
-    done = subprocess.run(
-        command,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-        creationflags=CREATE_NO_WINDOW,
-    )
-    if done.returncode != 0 or not target.is_file():
-        detail = " ".join((done.stderr or "").split())[-200:] or "原因未知"
-        raise AssemblyError(f"第 {slot.ordinal} 段变速失败：{detail}")
+    try:
+        try:
+            done = run_managed(
+                command,
+                timeout=timeout,
+                cancel_check=check,
+                capture_stdout=False,
+                capture_stderr=True,
+            )
+        except ProcessCancelledError:
+            raise
+        except ProcessTimeoutError as exc:
+            raise AssemblyError(f"第 {slot.ordinal} 段变速超时（{timeout:.0f} 秒）。") from exc
+        except ProcessError as exc:
+            raise AssemblyError(f"第 {slot.ordinal} 段变速失败：{exc}") from exc
+        if done.returncode != 0 or not scratch.is_file() or scratch.stat().st_size <= 44:
+            detail = " ".join((done.stderr or "").split())[-200:] or "原因未知"
+            raise AssemblyError(f"第 {slot.ordinal} 段变速失败：{detail}")
+        try:
+            replace_file(scratch, target)
+        except OSError as exc:
+            raise AssemblyError(f"写入第 {slot.ordinal} 段变速缓存失败：{exc}") from exc
+    finally:
+        scratch.unlink(missing_ok=True)
     return target
 
 
@@ -216,6 +272,7 @@ def plan_timeline(
     ffprobe: str | None = None,
     check: Callable[[], None] | None = None,
     on_progress: Callable[[int, int], None] | None = None,
+    timeout: float = _SEGMENT_TIMEOUT,
 ) -> AssemblyPlan:
     """算出拼装计划并生成所需的静音段与变速段。
 
@@ -252,7 +309,9 @@ def plan_timeline(
             gap = 0
         quantized = round(gap / QUANTUM_MS) * QUANTUM_MS
         if quantized > 0:
-            silence = _silence_file(binary, work_dir, quantized, opts)
+            silence = _silence_file(
+                binary, work_dir, quantized, opts, check=check, timeout=timeout
+            )
             if silence is not None:
                 plan.inputs.append(silence)
                 cursor += quantized
@@ -268,7 +327,9 @@ def plan_timeline(
             space = _slot_end(slots, index, own_end=opts.fit_to_slot) - max(cursor, start)
             need = duration / (space / 1000) if space > 0 else 0.0
             if MIN_GAIN < need <= max_speed:
-                path = _speed_file(binary, work_dir, slot, path, need, opts)
+                path = _speed_file(
+                    binary, work_dir, slot, path, need, opts, check=check, timeout=timeout
+                )
                 plan.fitted.append(slot.ordinal)
                 duration = probe_duration(path, ffprobe_path=probe)
                 if duration <= 0:
@@ -297,6 +358,7 @@ def concat_audio(
     options: AssemblyOptions | None = None,
     ffmpeg: str | None = None,
     check: Callable[[], None] | None = None,
+    timeout: float = _TRACK_TIMEOUT,
 ) -> Path:
     """按顺序把若干 wav 接成一条；走 concat 解复用器，不吃命令行长度上限。
 
@@ -313,8 +375,12 @@ def concat_audio(
         check()
     work_dir.mkdir(parents=True, exist_ok=True)
     target.parent.mkdir(parents=True, exist_ok=True)
-    listing = work_dir / f"{target.stem}.concat.txt"
+    listing_tag = f"{os.getpid()}-{threading.get_ident()}-{uuid.uuid4().hex[:6]}"
+    listing = work_dir / f"{target.stem}.{listing_tag}.concat.txt"
     listing.write_text("\n".join(_concat_line(path) for path in inputs) + "\n", encoding="utf-8")
+    use_wav_scratch = target.suffix.lower() == ".wav"
+    scratch = _scratch_for(target) if use_wav_scratch else None
+    out_path = scratch if scratch is not None else target
     command = [
         binary,
         "-hide_banner",
@@ -335,21 +401,39 @@ def concat_audio(
         str(opts.rate),
         "-c:a",
         opts.codec,
-        str(target),
     ]
-    done = subprocess.run(
-        command,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-        creationflags=CREATE_NO_WINDOW,
-    )
-    listing.unlink(missing_ok=True)
-    if done.returncode != 0 or not target.is_file():
-        detail = " ".join((done.stderr or "").split())[-300:] or "原因未知"
-        raise AssemblyError(f"拼接音频失败：{detail}")
+    if use_wav_scratch:
+        command += ["-f", "wav"]
+    command.append(str(out_path))
+    try:
+        try:
+            done = run_managed(
+                command,
+                timeout=timeout,
+                cancel_check=check,
+                capture_stdout=False,
+                capture_stderr=True,
+            )
+        except ProcessCancelledError:
+            raise
+        except ProcessTimeoutError as exc:
+            raise AssemblyError(f"拼接音频超时（{timeout:.0f} 秒）。") from exc
+        except ProcessError as exc:
+            raise AssemblyError(f"拼接音频失败：{exc}") from exc
+        if done.returncode != 0 or not out_path.is_file() or (
+            use_wav_scratch and out_path.stat().st_size <= 44
+        ):
+            detail = " ".join((done.stderr or "").split())[-300:] or "原因未知"
+            raise AssemblyError(f"拼接音频失败：{detail}")
+        if scratch is not None:
+            try:
+                replace_file(scratch, target)
+            except OSError as exc:
+                raise AssemblyError(f"写入拼接音频失败：{exc}") from exc
+    finally:
+        listing.unlink(missing_ok=True)
+        if scratch is not None:
+            scratch.unlink(missing_ok=True)
     return target
 
 
@@ -361,6 +445,7 @@ def mix_tracks(
     rate: int = 44100,
     loudnorm: str = "",
     check: Callable[[], None] | None = None,
+    timeout: float = _TRACK_TIMEOUT,
 ) -> Path:
     """把若干条轨按各自电平混成一条立体声。
 
@@ -376,6 +461,10 @@ def mix_tracks(
     if check is not None:
         check()
     target.parent.mkdir(parents=True, exist_ok=True)
+
+    use_wav_scratch = target.suffix.lower() == ".wav"
+    scratch = _scratch_for(target) if use_wav_scratch else None
+    out_path = scratch if scratch is not None else target
 
     command = [binary, "-hide_banner", "-nostdin", "-y", "-v", "error"]
     for path, _ in usable:
@@ -402,17 +491,36 @@ def mix_tracks(
         command += ["-filter_complex", filter_complex, "-map", last]
     else:
         command += ["-map", "0:a:0"]
-    command += ["-c:a", "pcm_s16le", "-ar", str(rate), str(target)]
-    done = subprocess.run(
-        command,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-        creationflags=CREATE_NO_WINDOW,
-    )
-    if done.returncode != 0 or not target.is_file():
-        detail = " ".join((done.stderr or "").split())[-300:] or "原因未知"
-        raise AssemblyError(f"混音失败：{detail}")
+    command += ["-c:a", "pcm_s16le", "-ar", str(rate)]
+    if use_wav_scratch:
+        command += ["-f", "wav"]
+    command.append(str(out_path))
+    try:
+        try:
+            done = run_managed(
+                command,
+                timeout=timeout,
+                cancel_check=check,
+                capture_stdout=False,
+                capture_stderr=True,
+            )
+        except ProcessCancelledError:
+            raise
+        except ProcessTimeoutError as exc:
+            raise AssemblyError(f"混音超时（{timeout:.0f} 秒）。") from exc
+        except ProcessError as exc:
+            raise AssemblyError(f"混音失败：{exc}") from exc
+        if done.returncode != 0 or not out_path.is_file() or (
+            use_wav_scratch and out_path.stat().st_size <= 44
+        ):
+            detail = " ".join((done.stderr or "").split())[-300:] or "原因未知"
+            raise AssemblyError(f"混音失败：{detail}")
+        if scratch is not None:
+            try:
+                replace_file(scratch, target)
+            except OSError as exc:
+                raise AssemblyError(f"写入混音产物失败：{exc}") from exc
+    finally:
+        if scratch is not None:
+            scratch.unlink(missing_ok=True)
     return target

@@ -28,6 +28,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -102,18 +103,27 @@ def is_stale() -> tuple[bool, str]:
     return False, f"产物是最新的（源码 {source:.0f} ≤ 产物 {built:.0f}）"
 
 
+def _find_npm() -> str | None:
+    """定位 npm 可执行文件（Windows 优先 ``npm.cmd``，避免 ``shell=True``）。"""
+    return shutil.which("npm.cmd") or shutil.which("npm")
+
+
 def install() -> int:
     """``npm ci`` 按锁装依赖；装不上多半是锁没跟上 ``package.json``，说清楚怎么补。"""
-    if not _has("npm"):
+    npm = _find_npm()
+    if not npm:
         print("[VoiceHub] 没找到 npm，无法安装界面依赖。", file=sys.stderr, flush=True)
         return 1
     print("[VoiceHub] 安装界面依赖……", flush=True)
-    done = subprocess.run(
-        ["npm", "ci", f"--registry={_REGISTRY}", "--no-audit", "--no-fund"],
-        cwd=str(WEB),
-        shell=True,
-        check=False,
-    )
+    try:
+        done = subprocess.run(
+            [npm, "ci", f"--registry={_REGISTRY}", "--no-audit", "--no-fund"],
+            cwd=str(WEB),
+            check=False,
+        )
+    except OSError as exc:
+        print(f"[VoiceHub] 无法启动 npm：{exc}", file=sys.stderr, flush=True)
+        return 1
     if done.returncode != 0:
         print(
             "[VoiceHub] 依赖安装失败：`package-lock.json` 与 `package.json` 可能不同步。"
@@ -127,12 +137,16 @@ def install() -> int:
 
 def build() -> int:
     """在 ``web/`` 下跑 ``npm run build``；``npm`` 不在就说明白，别静默跳过。"""
-    npm = "npm"
-    if not _has(npm):
+    npm = _find_npm()
+    if not npm:
         print("[VoiceHub] 没找到 npm，跳过了界面构建——界面可能还是旧的那份。", file=sys.stderr)
         return 1
     print("[VoiceHub] 构建界面……", flush=True)
-    done = subprocess.run([npm, "run", "build"], cwd=str(WEB), shell=True, check=False)
+    try:
+        done = subprocess.run([npm, "run", "build"], cwd=str(WEB), check=False)
+    except OSError as exc:
+        print(f"[VoiceHub] 无法启动 npm：{exc}", file=sys.stderr)
+        return 1
     if done.returncode != 0:
         print("[VoiceHub] 界面构建失败——不带着旧界面启动。", file=sys.stderr)
         return done.returncode
@@ -141,12 +155,6 @@ def build() -> int:
         return 1
     print("[VoiceHub] 界面已更新。", flush=True)
     return 0
-
-
-def _has(command: str) -> bool:
-    from shutil import which
-
-    return bool(which(command))
 
 
 def main() -> int:

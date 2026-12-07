@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from app.infra.ffmpeg import find_ffmpeg
+from app.infra.process import ProcessTimeoutError
 from app.producers.base import ProducerError
 from app.producers.builtin.audiobook import loudness
 
@@ -118,7 +119,7 @@ def test_measure_batch_is_bounded_and_uses_named_executed_filters(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     paths = [_tone(tmp_path / f"row-{i}.wav", amplitude=0.03 + i * 0.02) for i in range(25)]
-    original = loudness.subprocess.run
+    original = loudness.run_managed
     calls = []
     logs = []
 
@@ -128,7 +129,7 @@ def test_measure_batch_is_bounded_and_uses_named_executed_filters(
         logs.append(result.stderr)
         return result
 
-    monkeypatch.setattr(loudness.subprocess, "run", recording)
+    monkeypatch.setattr(loudness, "run_managed", recording)
     measurements = loudness.measure_audio(binary, paths)
     assert [command.count("-i") for command in calls] == [12, 12, 1]
     assert len(measurements) == 25
@@ -241,9 +242,11 @@ def test_missing_binary_is_producer_error(tmp_path: Path) -> None:
 
 def test_timeout_is_producer_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     def timeout(command, **kwargs):
-        raise subprocess.TimeoutExpired(command, 3600)
+        raise ProcessTimeoutError(
+            "子进程执行超时", timeout=kwargs.get("timeout", 3600), cmd=command
+        )
 
-    monkeypatch.setattr(loudness.subprocess, "run", timeout)
+    monkeypatch.setattr(loudness, "run_managed", timeout)
     with pytest.raises(ProducerError):
         loudness.measure_audio("ffmpeg", [tmp_path / "source.wav"])
 

@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import math
 import re
-import subprocess
-import tempfile
 from collections import defaultdict
 from collections.abc import Callable
 from pathlib import Path
 from statistics import median
 
-from app.infra.process import CREATE_NO_WINDOW, stop
+from app.infra.process import ProcessCancelledError, ProcessError, run_managed
 from app.producers.base import ProducerError
 
 __all__ = ["apply_gain", "balance_gains", "evaluate_master", "master_gain", "measure_audio"]
@@ -41,52 +39,22 @@ def _finite(value: object) -> float | None:
 
 
 def _run(command: list[str], cancelled: Callable[[], bool] | None = None) -> str:
-    if cancelled is None:
-        try:
-            result = subprocess.run(
-                command,
-                capture_output=True,
-                check=False,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=_TIMEOUT,
-                creationflags=CREATE_NO_WINDOW,
-            )
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise ProducerError(f"FFmpeg 音频处理失败：{exc}") from exc
-        if result.returncode:
-            detail = " ".join((result.stderr or "").split())[-1600:] or "未返回错误信息"
-            raise ProducerError(f"FFmpeg 音频处理失败：{detail}")
-        return result.stderr or ""
-    if cancelled():
-        raise ProducerError("音频处理已停止。")
     try:
-        with tempfile.TemporaryFile() as errors:
-            process = subprocess.Popen(
-                command,
-                stdout=subprocess.DEVNULL,
-                stderr=errors,
-                creationflags=CREATE_NO_WINDOW,
-            )
-            try:
-                while True:
-                    try:
-                        process.wait(timeout=0.2)
-                        break
-                    except subprocess.TimeoutExpired:
-                        if cancelled is not None and cancelled():
-                            raise ProducerError("音频处理已停止。") from None
-            finally:
-                stop(process)
-            errors.seek(0)
-            stderr = errors.read().decode("utf-8", "replace")
-    except OSError as exc:
+        result = run_managed(
+            command,
+            timeout=_TIMEOUT,
+            cancel_check=cancelled,
+            capture_stdout=False,
+            capture_stderr=True,
+        )
+    except ProcessCancelledError:
+        raise ProducerError("音频处理已停止。") from None
+    except ProcessError as exc:
         raise ProducerError(f"FFmpeg 音频处理失败：{exc}") from exc
-    if process.returncode:
-        detail = " ".join(stderr.split())[-1600:] or "未返回错误信息"
+    if result.returncode:
+        detail = " ".join(result.stderr.split())[-1600:] or "未返回错误信息"
         raise ProducerError(f"FFmpeg 音频处理失败：{detail}")
-    return stderr
+    return result.stderr
 
 
 def _measurement_command(binary: str, paths: list[Path]) -> list[str]:
