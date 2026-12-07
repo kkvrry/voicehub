@@ -691,12 +691,14 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
 
     def delete(self, project_id: str) -> None:
         project = self._project(project_id)
-        with self._spawn_lock(project_id):
+        lock = self._spawn_lock(project_id)
+        with lock:
             self._ensure_idle(project_id)
             self.store.delete_project(project_id)
-        with self._locks_guard:
-            self._project_locks.pop(project_id, None)
-            self._spawn_locks.pop(project_id, None)
+            with self._locks_guard:
+                self._project_locks.pop(project_id, None)
+                if self._spawn_locks.get(project_id) is lock:
+                    self._spawn_locks.pop(project_id, None)
         folder = self.folder(project_id)
         if folder.is_dir():
             shutil.rmtree(folder, ignore_errors=True)
@@ -2025,6 +2027,11 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
                 self._spawn_locks[project_id] = lock
             return lock
 
+    def _discard_spawn_lock(self, project_id: str, lock: threading.Lock) -> None:
+        with self._locks_guard:
+            if self._spawn_locks.get(project_id) is lock:
+                self._spawn_locks.pop(project_id, None)
+
     def _lock_project(self, project_id: str) -> threading.RLock:
         """抢项目的操作位；忙就直说，不让第二个请求排到超时。"""
         lock = self._project_lock(project_id)
@@ -2054,9 +2061,15 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
         """
         if self._closed.is_set():
             raise ProducerError("配音服务正在关闭，无法启动新任务。")
-        with self._spawn_lock(project_id):
+        lock = self._spawn_lock(project_id)
+        with lock:
             if self._closed.is_set():
+                if self.store.project(project_id) is None:
+                    self._discard_spawn_lock(project_id, lock)
                 raise ProducerError("配音服务正在关闭，无法启动新任务。")
+            if self.store.project(project_id) is None:
+                self._discard_spawn_lock(project_id, lock)
+                raise ProducerError("找不到这个配音项目：它可能已被删除。")
             current = self.store.latest_job(project_id)
             if current and current["state"] == "running":
                 raise ProducerError(
@@ -2069,9 +2082,16 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
                 name=f"dubbing-{job['id']}",
                 daemon=True,
             )
+            closed_after_create = False
             with self._jobs_guard:
-                self._active_jobs[job["id"]] = thread
-                thread.start()
+                if self._closed.is_set():
+                    closed_after_create = True
+                else:
+                    self._active_jobs[job["id"]] = thread
+                    thread.start()
+            if closed_after_create:
+                self.store.update_job(job["id"], state="cancelled", message="服务关闭")
+                raise ProducerError("配音服务正在关闭，无法启动新任务。")
         CHANNEL.info(
             f"任务开始：{kind} · {total} 段",
             source="dubbing",
@@ -2084,8 +2104,8 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
 
     def shutdown(self, *, timeout: float = 3.0) -> None:
         """停机收尾：标记关闭、请求取消运行中的任务并等待工作线程退出。"""
-        self._closed.set()
         with self._jobs_guard:
+            self._closed.set()
             active = list(self._active_jobs.items())
         for job_id, _thread in active:
             with contextlib.suppress(Exception):

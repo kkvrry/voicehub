@@ -291,6 +291,7 @@ class VoiceCleanService:
         self._models_fn = running_models
         self._runtime_fn = runtime_reader
         self._lock = threading.Lock()
+        self._closed = threading.Event()
         self._job: _Job | None = None
         self._thread: threading.Thread | None = None
         self._library_cache: LibraryService | None = None
@@ -937,6 +938,8 @@ class VoiceCleanService:
 
     def run(self, scope: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]:
         with self._lock:
+            if self._closed.is_set():
+                raise ProducerError("音色处理服务正在关闭，无法启动新任务。")
             if self._job is not None and self._job.state == "running":
                 raise ProducerError("上一次处理还在进行，先等它结束或取消。")
 
@@ -1029,12 +1032,19 @@ class VoiceCleanService:
         thread = threading.Thread(
             target=self._work, args=(job,), name=f"voiceclean-{job_id}", daemon=True
         )
+        rejected = ""
         with self._lock:
-            if self._job is not None and self._job.state == "running":
-                raise ProducerError("上一次处理还在进行，先等它结束或取消。")
-            self._job = job
-            self._thread = thread
-            thread.start()
+            if self._closed.is_set():
+                rejected = "音色处理服务正在关闭，无法启动新任务。"
+            elif self._job is not None and self._job.state == "running":
+                rejected = "上一次处理还在进行，先等它结束或取消。"
+            else:
+                self._job = job
+                self._thread = thread
+                thread.start()
+        if rejected:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise ProducerError(rejected)
         return job.view()
 
     def _work(self, job: _Job) -> None:
@@ -1157,6 +1167,7 @@ class VoiceCleanService:
     def shutdown(self, *, timeout: float = 3.0) -> None:
         """停机收尾：请求取消当前处理任务、等待工作线程退出并清理缓存引用。"""
         with self._lock:
+            self._closed.set()
             job = self._job
             thread = self._thread
         if job is not None and job.state == "running":

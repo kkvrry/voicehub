@@ -31,7 +31,7 @@ from urllib.parse import urlparse
 
 from app.infra.atomic import write_json
 from app.infra.loghub import CHANNEL
-from app.infra.process import CREATE_NO_WINDOW
+from app.infra.process import CREATE_NO_WINDOW, guard_child
 from app.infra.process import stop as stop_process
 from app.infra.trash import TrashError, move_to_trash
 from app.producers.base import ProducerError
@@ -773,6 +773,8 @@ class RuntimeService:
 
     def start(self, port: int | None = None) -> None:
         """拉起实例；端口上已有服务就不抢，交给界面标成外部实例。"""
+        if self._closed.is_set():
+            raise ProducerError("audio.cpp 服务正在关闭，无法启动实例。")
         if self.endpoint:
             raise ProducerError("当前接入的是已有服务，无需启动实例。")
         exe, _source = self.exe()
@@ -784,6 +786,8 @@ class RuntimeService:
         installed = catalog.installed_packages(self.models_root(), self.root)
         failures: list[str] = []
         for item in targets:
+            if self._closed.is_set():
+                raise ProducerError("audio.cpp 服务正在关闭，无法启动实例。")
             if self.pool.probe(item.port)[0]:
                 continue  # 端口已有服务，不抢、不接管
             if self.pool.port_open(item.port):
@@ -791,17 +795,27 @@ class RuntimeService:
                 failures.append(f":{item.port} 端口已被其他进程占用，未启动")
                 continue
             config = self._config_for(item, installed)
+            if self._closed.is_set():
+                raise ProducerError("audio.cpp 服务正在关闭，无法启动实例。")
             try:
                 _process, handle = self.pool.spawn(exe, config, self._spawn_env())
             except OSError as exc:
                 failures.append(f":{item.port} 启动失败：{exc}")
                 continue
+            if self._closed.is_set():
+                self.pool.stop(item.port)
+                with contextlib.suppress(Exception):
+                    handle.close()
+                raise ProducerError("audio.cpp 服务正在关闭，无法启动实例。")
             if not self.pool.wait_ready(item.port, timeout=12.0):
                 self.pool.stop(item.port)
                 handle.close()
                 tail = self.pool.tail(item.port, 400).strip().replace("\n", " ")[-220:]
                 failures.append(f":{item.port} 未就绪{'：' + tail if tail else ''}")
                 continue
+            if self._closed.is_set():
+                self.pool.stop(item.port)
+                raise ProducerError("audio.cpp 服务正在关闭，无法启动实例。")
             self._sync_models_root(item.port)
             CHANNEL.info(f"audio.cpp 实例已启动：{item.port}", source="audiocpp")
         if failures:
@@ -826,10 +840,8 @@ class RuntimeService:
 
     def shutdown(self) -> None:
         """停机收尾：停掉所有托管实例以及运行中的 ModelScope 下载进程。"""
-        self._closed.set()
-        with contextlib.suppress(Exception):
-            atexit.unregister(self.pool.stop_all)
         with self._lock:
+            self._closed.set()
             procs = list(self._model_procs.items())
             self._model_procs.clear()
             for package_id, _process in procs:
@@ -837,6 +849,8 @@ class RuntimeService:
                 if job is not None and job.get("state") in ("queued", "running", "cancelling"):
                     job["state"] = "cancelling"
                     job["message"] = "正在停止"
+        with contextlib.suppress(Exception):
+            atexit.unregister(self.pool.stop_all)
         for package_id, process in procs:
             cancel = self._model_cancel_path(package_id)
             with contextlib.suppress(OSError):
@@ -860,6 +874,8 @@ class RuntimeService:
             try:
                 self.start(item.port)
             except ProducerError as exc:
+                if self._closed.is_set():
+                    return
                 CHANNEL.warning(f"audio.cpp 自动启动 :{item.port} 未执行：{exc}", source="audiocpp")
 
     # ------------------------------------------------------------------ #
@@ -959,6 +975,8 @@ class RuntimeService:
         if manager is None:
             raise self._model_manager_error()
         with self._lock:
+            if self._closed.is_set():
+                raise ProducerError("audio.cpp 服务正在关闭，无法开始下载。")
             current = self._model_jobs.get(package_id)
             if current and current.get("state") in ("queued", "running", "cancelling"):
                 raise ProducerError("这个模型正在下载，等它结束或先停止。")
@@ -999,9 +1017,25 @@ class RuntimeService:
             with self._lock:
                 self._model_jobs[package_id].update(state="failed", message=f"启动下载器失败：{exc}")
             raise ProducerError(f"启动下载器失败：{exc}") from exc
+        guard_child(process)
         with self._lock:
-            self._model_procs[package_id] = process
-            self._model_jobs[package_id].update(state="running", message="正在下载")
+            closed_after_spawn = self._closed.is_set()
+            if closed_after_spawn:
+                self._model_jobs[package_id].update(state="cancelled", message="已停止")
+            else:
+                self._model_procs[package_id] = process
+                self._model_jobs[package_id].update(state="running", message="正在下载")
+        if closed_after_spawn:
+            with contextlib.suppress(OSError):
+                cancel.parent.mkdir(parents=True, exist_ok=True)
+                cancel.write_text("stop", encoding="utf-8")
+            with contextlib.suppress(Exception):
+                stop_process(process, grace=2.0)
+            if process.stdout is not None:
+                with contextlib.suppress(Exception):
+                    process.stdout.close()
+            cancel.unlink(missing_ok=True)
+            raise ProducerError("audio.cpp 服务正在关闭，无法开始下载。")
         threading.Thread(
             target=self._watch_model_install,
             args=(package_id, process, cancel),

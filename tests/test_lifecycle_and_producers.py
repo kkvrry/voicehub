@@ -442,3 +442,242 @@ def test_realtime_chat_shutdown_releases_cached_state(tmp_path: Path) -> None:
     assert service.state_path.is_file()
     # 停机后再新建/重载仍能从磁盘读出已保存状态
     assert service.state()["llm_model"] == "test-model"
+
+
+def test_dubbing_spawn_rolls_back_job_if_shutdown_races_after_start_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """shutdown() 落在 start_job() 与登记 _active_jobs 之间时，不启线程且把任务标为 cancelled。"""
+    service = DubbingService(tmp_path / "dubbing-shutdown-race")
+    project = _seed_dubbing_project(service)
+    created_ids: list[str] = []
+    work_called = False
+    orig_start_job = service.store.start_job
+
+    def racing_start_job(pid: str, kind: str, total: int = 0) -> dict[str, Any]:
+        job = orig_start_job(pid, kind, total)
+        created_ids.append(job["id"])
+        # 模拟停机正好在写库之后、进入 _jobs_guard 之前触发。
+        service.shutdown(timeout=1.0)
+        return job
+
+    def work(_job_id: str) -> str:
+        nonlocal work_called
+        work_called = True
+        return "should not run"
+
+    monkeypatch.setattr(service.store, "start_job", racing_start_job)
+
+    with pytest.raises(ProducerError, match="正在关闭"):
+        service._spawn(project["id"], "synth", 1, work)
+
+    assert not work_called
+    assert service._active_jobs == {}
+    assert len(created_ids) == 1
+    stored = service.store.job(created_ids[0])
+    assert stored is not None
+    assert stored["state"] == "cancelled"
+    assert stored["message"] == "服务关闭"
+
+
+def test_dubbing_spawn_rejects_deleted_project_and_cleans_spawn_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """delete() 与 _spawn() 并发以及删后再 _spawn()，均不产生孤儿任务且不泄漏锁。"""
+    service = DubbingService(tmp_path / "dubbing-delete-race")
+    project = _seed_dubbing_project(service)
+    project_id = project["id"]
+    deleting = threading.Event()
+    proceed_delete = threading.Event()
+    orig_delete_project = service.store.delete_project
+
+    def slow_delete_project(pid: str) -> None:
+        deleting.set()
+        proceed_delete.wait(timeout=3.0)
+        orig_delete_project(pid)
+
+    monkeypatch.setattr(service.store, "delete_project", slow_delete_project)
+
+    spawn_error: list[BaseException] = []
+    work_ran = False
+
+    def work(_jid: str) -> str:
+        nonlocal work_ran
+        work_ran = True
+        return "orphan"
+
+    delete_thread = threading.Thread(target=service.delete, args=(project_id,))
+    delete_thread.start()
+    assert deleting.wait(timeout=2.0)
+
+    def try_spawn() -> None:
+        try:
+            service._spawn(project_id, "synth", 1, work)
+        except BaseException as exc:  # noqa: BLE001
+            spawn_error.append(exc)
+
+    spawn_thread = threading.Thread(target=try_spawn)
+    spawn_thread.start()
+    time.sleep(0.03)
+    proceed_delete.set()
+
+    delete_thread.join(timeout=3.0)
+    spawn_thread.join(timeout=3.0)
+
+    assert len(spawn_error) == 1
+    assert isinstance(spawn_error[0], ProducerError)
+    assert not work_ran
+    assert service.store.latest_job(project_id) is None
+    assert project_id not in service._spawn_locks
+    assert project_id not in service._project_locks
+
+    # 删除之后再次调用 _spawn() 也不得留下锁字典残留
+    with pytest.raises(ProducerError, match="已被删除"):
+        service._spawn(project_id, "synth", 1, work)
+    assert project_id not in service._spawn_locks
+
+
+def test_audiocpp_modelscope_install_stops_process_if_shutdown_races_during_popen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """_install_from_modelscope() 挂 guard_child；Popen 期间遇 shutdown 则立刻收掉子进程。"""
+    service = RuntimeService(tmp_path / "audiocpp-ms-race", autostart=False)
+    fake_manager = tmp_path / "bin" / "tools" / "model_manager_v2.py"
+    fake_manager.parent.mkdir(parents=True, exist_ok=True)
+    fake_manager.write_text("# stub\n", encoding="utf-8")
+
+    guarded: list[Any] = []
+    stopped: list[Any] = []
+    stdout_closed = False
+
+    class _FakeStdout:
+        def close(self) -> None:
+            nonlocal stdout_closed
+            stdout_closed = True
+
+    class _FakeProc:
+        def __init__(self) -> None:
+            self.stdout = _FakeStdout()
+
+        def poll(self) -> None:
+            return None
+
+    fake_proc = _FakeProc()
+
+    def racing_popen(*_args: Any, **_kwargs: Any) -> Any:
+        # 模拟停机正好在第一次解锁后、Popen 返回前发生
+        service.shutdown()
+        return fake_proc
+
+    monkeypatch.setattr(service, "_model_manager", lambda: fake_manager)
+    monkeypatch.setattr(service, "_manager_args", lambda cmd, pkg: ["python", cmd, pkg])
+    monkeypatch.setattr(audiocpp_runtime.subprocess, "Popen", racing_popen)
+    monkeypatch.setattr(audiocpp_runtime, "guard_child", lambda proc: guarded.append(proc) or True)
+    monkeypatch.setattr(
+        audiocpp_runtime, "stop_process", lambda proc, *, grace=3.0: stopped.append((proc, grace))
+    )
+
+    with pytest.raises(ProducerError, match="正在关闭"):
+        service._install_from_modelscope("pkg-race")
+
+    assert guarded == [fake_proc]
+    assert len(stopped) == 1 and stopped[0][0] is fake_proc
+    assert stdout_closed is True
+    assert service._model_procs == {}
+    assert service._model_jobs["pkg-race"]["state"] == "cancelled"
+
+    # 停机后再次发起应在前置锁内直接拒绝，不再调用 Popen
+    popen_again = False
+
+    def fail_popen(*_args: Any, **_kwargs: Any) -> Any:
+        nonlocal popen_again
+        popen_again = True
+        return fake_proc
+
+    monkeypatch.setattr(audiocpp_runtime.subprocess, "Popen", fail_popen)
+    with pytest.raises(ProducerError, match="正在关闭"):
+        service._install_from_modelscope("pkg-after")
+    assert not popen_again
+
+
+def test_audiocpp_start_stops_instance_if_shutdown_races_during_spawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """start() 在 pool.spawn() 期间遇 shutdown() 应立刻 stop 该端口并抛错，不泄漏托管实例。"""
+    from app.producers.builtin.audiocpp.processes import Instance
+
+    service = RuntimeService(tmp_path / "audiocpp-start-race", autostart=False)
+    fake_exe = tmp_path / "audiocpp_server.exe"
+    fake_exe.write_bytes(b"stub")
+    target = Instance(port=18123, model="demo", label="Demo", family="demo")
+
+    stopped_ports: list[int] = []
+    handle_closed = False
+    wait_called = False
+
+    class _FakeHandle:
+        def close(self) -> None:
+            nonlocal handle_closed
+            handle_closed = True
+
+    def racing_spawn(_exe: Path, _cfg: Path, _env: dict[str, str]) -> tuple[Any, Any]:
+        service.shutdown()
+        return object(), _FakeHandle()
+
+    monkeypatch.setattr(service, "exe", lambda: (fake_exe, "builtin"))
+    monkeypatch.setattr(service, "instances", lambda: (target,))
+    monkeypatch.setattr(service.pool, "probe", lambda _port: (False, 0))
+    monkeypatch.setattr(service.pool, "port_open", lambda _port: False)
+    monkeypatch.setattr(service, "_config_for", lambda _item, _inst: tmp_path / "cfg.json")
+    monkeypatch.setattr(service.pool, "spawn", racing_spawn)
+    monkeypatch.setattr(service.pool, "stop", lambda port: stopped_ports.append(port))
+
+    def fake_wait_ready(_port: int, timeout: float = 10.0) -> bool:
+        nonlocal wait_called
+        wait_called = True
+        return True
+
+    monkeypatch.setattr(service.pool, "wait_ready", fake_wait_ready)
+
+    with pytest.raises(ProducerError, match="正在关闭"):
+        service.start(target.port)
+
+    assert stopped_ports == [target.port]
+    assert handle_closed is True
+    assert not wait_called
+
+    # 停机后再调 start() 直接在入口拒绝
+    with pytest.raises(ProducerError, match="正在关闭"):
+        service.start(target.port)
+
+
+def test_voiceclean_run_rejects_on_shutdown_and_cleans_job_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """VoiceCleanService.run() 遇并发 shutdown() 拒单时须清理已建任务目录且不启线程。"""
+    service = VoiceCleanService(tmp_path / "voiceclean-race", lambda: VoiceCleanSettings())
+    monkeypatch.setattr(service, "_running_models", lambda *, fresh=False: [])
+    monkeypatch.setattr(service, "_runtime", lambda: None)
+
+    def racing_resolve(_scope: dict[str, Any]) -> tuple[list[_Item], dict[str, Any]]:
+        # 模拟停机发生在耗时解析期间（首次校验通过之后、二次锁校验之前）
+        service.shutdown()
+        return (
+            [_Item(index=0, voice_id="file:x", voice="a.wav", file="a.wav", source="a.wav", trimmed=True)],
+            {"kind": "file", "file": "a.wav"},
+        )
+
+    monkeypatch.setattr(service, "_resolve", racing_resolve)
+
+    with pytest.raises(ProducerError, match="正在关闭"):
+        service.run({"kind": "file"}, [{"key": "normalize", "enabled": True}])
+
+    assert service._job is None
+    assert service._thread is None
+    jobs_dir = tmp_path / "voiceclean-race" / "jobs"
+    assert not jobs_dir.exists() or list(jobs_dir.iterdir()) == []
+
+    # 已关闭状态下入口直接拒绝
+    with pytest.raises(ProducerError, match="正在关闭"):
+        service.run({"kind": "file"}, [{"key": "normalize", "enabled": True}])
+
