@@ -20,7 +20,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import random
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -31,7 +33,7 @@ from app.domain.credential import DESIGN, PLATFORM, REFERENCE, credential_of
 from app.embedding import service as embedding_uc
 from app.llm.base import ChatMessage
 from app.producers.builtin.audiobook import ai_prompts
-from app.producers.builtin.audiobook.assist import voice_profile, voice_recall
+from app.producers.builtin.audiobook.assist import voice_profile, voice_recall, voice_scope
 from app.usecase import engines as engines_uc
 from app.usecase import voice_design
 from app.usecase.assist import AssistContext, AssistError, AssistInvalid
@@ -39,7 +41,9 @@ from app.usecase.assist import AssistContext, AssistError, AssistInvalid
 __all__ = [
     "VoiceAssignTask",
     "allowed_engines",
+    "design_revision",
     "engine_caps",
+    "random_assignment",
     "resolve_voice",
     "voice_options",
 ]
@@ -158,8 +162,13 @@ def engine_caps() -> dict[str, dict[str, Any]]:
     留在表里就会给出"选了就失败"的候选。
 
     ``default_mode`` 由通道推出来（``own`` → 预置、``library`` → 克隆），不在这里
-    按 kind 再写一段同构的分支。
+    按 kind 再写一段同构的分支。``available`` 与引擎清单同一个判据：云端看就绪，
+    本地还要实例在跑（分配默认只落在这里为真的引擎上）。
     """
+    # 绿点直接取引擎清单算好的那一维：两处各推一遍，迟早会不一致。
+    available = {
+        str(item["key"]): bool(item.get("available")) for item in engines_uc.engine_choices()
+    }
     out: dict[str, dict[str, Any]] = {}
     for key, engine in engines_uc.active_engines().items():
         try:
@@ -173,9 +182,12 @@ def engine_caps() -> dict[str, dict[str, Any]]:
                 modes.append("clone")
             if caps.voice_design:
                 modes.append("design")
+            ready = not engine.readiness(cfg)
             out[key] = {
                 "label": engine.label,
-                "ready": not engine.readiness(cfg),
+                "ready": ready,
+                # 此刻真能合成；只就绪不算——本地实例没起时逐行会撞「连不上」。
+                "available": available.get(key, False),
                 "reference": bool(caps.reference_audio),
                 "kind": caps.kind,
                 "listing": bool(caps.voice_listing),
@@ -211,23 +223,35 @@ def _modes_of(item: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(out)
 
 
-def _default_engine(
-    info: Mapping[str, Mapping[str, Any]], mode: str = ""
-) -> str:
-    """未指定引擎时：第一台就绪的本地引擎；没有本地才用云端。
+def _default_engine(info: Mapping[str, Mapping[str, Any]], mode: str = "") -> str:
+    """未指定引擎时：此刻可用的本地引擎优先，其次可用的云端。
+
+    ``available`` 才是"现在能生成"（本地实例在跑、云端填了 Key）；只按 ``ready``
+    挑会把默认落到一台没启动的本地引擎上，逐行撞「连不上」。一台可用的都没有时
+    退回就绪的本地引擎，留给用户自己启动。
+
+    这个默认只填**还没有音色**的行：角色 / 章一旦指定过，引擎与音色按库里的读回，
+    不随在线状态变——音频已经生成的那部分必须保持同一颗声音。
 
     ``mode`` 指定时只在支持该方式的引擎里挑——"自动引擎 + 音色设计"应落到
     支持设计的那台，而不是先选本地再把方式悄悄改掉。
     """
-    for key, item in info.items():
-        if (
-            item.get("ready")
-            and item.get("kind") == "local"
-            and (not mode or mode in _modes_of(item))
-        ):
-            return key
-    for key, item in info.items():
-        if item.get("ready") and (not mode or mode in _modes_of(item)):
+    order = (
+        (True, "local"),
+        (True, ""),
+        (False, "local"),
+        (False, ""),
+    )
+    for live_only, kind in order:
+        for key, item in info.items():
+            if not item.get("ready"):
+                continue
+            if live_only and not item.get("available"):
+                continue
+            if kind and item.get("kind") != kind:
+                continue
+            if mode and mode not in _modes_of(item):
+                continue
             return key
     for key, item in info.items():
         if item.get("ready"):
@@ -246,7 +270,7 @@ def _default_mode(engine: str, info: Mapping[str, Mapping[str, Any]]) -> str:
 
 
 def _voice_rows(
-    library: Any, info: Mapping[str, Mapping[str, Any]]
+    entries: Sequence[tuple[Any, tuple[str, ...]]],
 ) -> list[dict[str, Any]]:
     """手动挑选用的音色清单：每条带上「能落到哪些引擎」。
 
@@ -254,12 +278,7 @@ def _voice_rows(
     同一个判断错在两个地方，界面上就会出现点了就失败的选项。
     """
     rows: list[dict[str, Any]] = []
-    for voice in library.list_voices():
-        if voice.hidden or not voice.shown_name:
-            continue
-        engines = allowed_engines(voice, info)
-        if not engines:
-            continue
+    for voice, engines in entries:
         design_prompt = str((voice.payload or {}).get("design_prompt") or "").strip()
         rows.append(
             {
@@ -275,18 +294,33 @@ def _voice_rows(
                 "design": bool(design_prompt),
                 # 设计音色的描述就是它的凭据：带上原话，调整时能原样填回输入框。
                 "design_prompt": design_prompt,
-                "engines": engines,
+                "engines": list(engines),
             }
         )
     rows.sort(key=lambda row: (row["design"], row["samples"] == 0, row["name"]))
     return rows
 
 
+def _assignable(
+    library: Any, info: Mapping[str, Mapping[str, Any]]
+) -> list[tuple[Any, tuple[str, ...]]]:
+    """全库里能用的音色：有显示名、没隐藏、至少能落到一台就绪引擎上。"""
+    out: list[tuple[Any, tuple[str, ...]]] = []
+    for voice in library.list_voices():
+        if voice.hidden or not voice.shown_name:
+            continue
+        engines = tuple(allowed_engines(voice, info))
+        if engines:
+            out.append((voice, engines))
+    return out
+
+
 def voice_options(library: Any = None) -> dict[str, Any]:
     """分配弹窗可选的引擎、方式与音色；默认值在这里定，前端不写规则。
 
-    ``library`` 给得出来时顺带下发音色清单（手动改音色用），没给就只有
-    引擎与方式——老调用不受影响。
+    ``library`` 给得出来时顺带下发音色清单（手动改音色用）与可选范围
+    （``scope``：按目录切出来的块，带子树条数），没给就只有引擎与方式——
+    老调用不受影响。
     """
     info = engine_caps()
     engines: list[dict[str, Any]] = []
@@ -298,6 +332,8 @@ def voice_options(library: Any = None) -> dict[str, Any]:
                 "key": key,
                 "label": str(item.get("label") or key),
                 "kind": str(item.get("kind") or ""),
+                # 绿点与默认引擎同一个判据；下拉据此标注，不再自己推。
+                "available": bool(item.get("available")),
                 "modes": list(_modes_of(item)),
                 "default_mode": _default_mode(key, info),
             }
@@ -309,13 +345,13 @@ def voice_options(library: Any = None) -> dict[str, Any]:
         "default_mode": _default_mode(default_engine, info) if default_engine else "",
     }
     if library is not None:
-        payload["voices"] = _voice_rows(library, info)
+        entries = _assignable(library, info)
+        payload["voices"] = _voice_rows(entries)
+        payload["scope"] = voice_scope.tree(library, info, [voice for voice, _ in entries])
     return payload
 
 
-def allowed_engines(
-    voice: Any, info: Mapping[str, Mapping[str, Any]] | None = None
-) -> list[str]:
+def allowed_engines(voice: Any, info: Mapping[str, Mapping[str, Any]] | None = None) -> list[str]:
     """这条音色能被哪些**就绪**引擎使用。
 
     凭据由 :func:`app.domain.credential.credential_of` 判（与网关同一个函数），
@@ -341,6 +377,22 @@ def allowed_engines(
     return out
 
 
+def design_revision(library: Any, voice_id: str) -> str:
+    """设计音色的描述版本：描述正文的短哈希，空 = 不是设计音色。
+
+    描述就是设计音色唯一的凭据（每次合成随请求发送），所以它必须进合成指纹：
+    改了描述，同一颗音色的声音就变了，旧音频不能继续算数。
+    """
+    if not voice_id or library is None:
+        return ""
+    try:
+        voice = library.get_voice(voice_id)
+    except Exception:  # noqa: BLE001 - 音色没了就是没有版本，交给分配复核去报
+        return ""
+    text = str((getattr(voice, "payload", None) or {}).get("design_prompt") or "").strip()
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:8] if text else ""
+
+
 def resolve_voice(
     library: Any,
     voice_id: str,
@@ -355,9 +407,7 @@ def resolve_voice(
     return voice
 
 
-def _scope_of(
-    raw: Any, by_name: Mapping[str, dict[str, Any]]
-) -> list[dict[str, Any]] | None:
+def _scope_of(raw: Any, by_name: Mapping[str, dict[str, Any]]) -> list[dict[str, Any]] | None:
     """``speakers`` 点名了哪些角色。
 
     没点名（缺省 / 空表 / 不是数组）返回 ``None``，调用方沿用「只补空的」；
@@ -395,9 +445,7 @@ def _resolve_scope(
     if not speakers:
         raise AssistError("这本书还没有角色：先完成对白分析。")
     by_name = {str(item["speaker"]): item for item in speakers}
-    unassigned = [
-        item for item in speakers if not str(item.get("voice_id") or "").strip()
-    ]
+    unassigned = [item for item in speakers if not str(item.get("voice_id") or "").strip()]
     picked = _scope_of(body.get("speakers"), by_name)
     if picked is None:
         if not unassigned:
@@ -423,9 +471,7 @@ def _dominant_engine(
 
 def _candidate_voices(library: Any) -> list[Any]:
     """全库候选：有样例、收藏优先——向量召回不可用时的默认顺序。"""
-    voices = [
-        voice for voice in library.list_voices() if not voice.hidden and voice.shown_name
-    ]
+    voices = [voice for voice in library.list_voices() if not voice.hidden and voice.shown_name]
     voices.sort(
         key=lambda voice: (
             int(voice.sample_count or 0) == 0,
@@ -540,8 +586,7 @@ def _role_prefs(
             pool.append((voice, allowed))
     if not pool and any(pref["mode"] != "design" for pref in prefs.values()):
         raise AssistError(
-            "；".join(warnings)
-            or "按当前选择没有可用音色：换引擎或方式，或改用音色设计。"
+            "；".join(warnings) or "按当前选择没有可用音色：换引擎或方式，或改用音色设计。"
         )
     return prefs, per_role, pool, warnings
 
@@ -620,9 +665,7 @@ def _design_rows(
                 "mode": "design",
                 "design_prompt": prompt_text,
                 "reason": (
-                    "用户描述"
-                    if own
-                    else str(item.get("reason") or "按角色设计").strip()[:60]
+                    "用户描述" if own else str(item.get("reason") or "按角色设计").strip()[:60]
                 ),
                 "shared": False,
             }
@@ -637,11 +680,7 @@ def _engine_for(candidate: Candidate, prepared: Prepared, speaker: str) -> str:
     if prepared.prefs:
         engine = str((prepared.prefs.get(speaker) or {}).get("engine") or "")
         return engine if engine in engines else engines[0]
-    return (
-        prepared.dominant_engine
-        if prepared.dominant_engine in engines
-        else engines[0]
-    )
+    return prepared.dominant_engine if prepared.dominant_engine in engines else engines[0]
 
 
 def _is_shared(
@@ -661,9 +700,7 @@ def _is_shared(
 
 def _design_role(prepared: Prepared, speaker: str) -> bool:
     """这个角色这次按「音色设计」处理：没有编号可挑，凭据是描述。"""
-    return bool(prepared.prefs) and (
-        (prepared.prefs.get(speaker) or {}).get("mode") == "design"
-    )
+    return bool(prepared.prefs) and ((prepared.prefs.get(speaker) or {}).get("mode") == "design")
 
 
 def _unmatched_rows(
@@ -687,8 +724,7 @@ def _unmatched_rows(
             unmatched.append(
                 {
                     "speaker": speaker,
-                    "reason": str(item.get("reason") or "").strip()[:60]
-                    or "没有合适的音色",
+                    "reason": str(item.get("reason") or "").strip()[:60] or "没有合适的音色",
                 }
             )
             reported.add(speaker)
@@ -699,11 +735,7 @@ def _unmatched_rows(
         unmatched.append(
             {
                 "speaker": speaker,
-                "reason": (
-                    "音色设计缺少描述（可先自己填一句）"
-                    if design
-                    else "模型没有给出建议"
-                ),
+                "reason": ("音色设计缺少描述（可先自己填一句）" if design else "模型没有给出建议"),
             }
         )
         reported.add(speaker)
@@ -718,9 +750,7 @@ class VoiceAssignTask:
 
     def build(self, ctx: AssistContext) -> Prepared:
         service = ctx.service
-        project, unassigned, scope = _resolve_scope(
-            service, ctx.project_id, ctx.body
-        )
+        project, unassigned, scope = _resolve_scope(service, ctx.project_id, ctx.body)
         existing = service.store.voice_map(ctx.project_id)
         info = engine_caps()
         dominant_engine = _dominant_engine(existing, info)
@@ -730,6 +760,11 @@ class VoiceAssignTask:
             raise AssistError("还没有可用的 TTS 引擎：先在设置里配置一台。")
 
         voices = _candidate_voices(ctx.library)
+        tokens = voice_scope.normalize(ctx.body.get("scope"))
+        if tokens:
+            voices = [voice for voice in voices if voice_scope.matches(voice, tokens)]
+            if not voices:
+                raise AssistError("所选范围里没有可用的音色。")
         raw_choices = ctx.body.get("choices")
         choices = raw_choices if isinstance(raw_choices, Mapping) else None
         prefs: dict[str, dict[str, str]] = {}
@@ -966,9 +1001,7 @@ class VoiceAssignTask:
             if speaker in seen:
                 # 设计音色已经成条，模型再给编号也当没看见（不记驳回）。
                 if speaker not in design_done:
-                    rejected.append(
-                        {"speaker": speaker, "reason": "同一个角色出现了多条建议"}
-                    )
+                    rejected.append({"speaker": speaker, "reason": "同一个角色出现了多条建议"})
                 continue
             candidate = prepared.candidate_map.get(key)
             if candidate is None:
@@ -979,9 +1012,7 @@ class VoiceAssignTask:
                 if role.get("mode") == "design":
                     continue
                 if key not in set(role.get("candidates") or []):
-                    rejected.append(
-                        {"speaker": speaker, "reason": "音色不在该角色可选范围内"}
-                    )
+                    rejected.append({"speaker": speaker, "reason": "音色不在该角色可选范围内"})
                     continue
             voice = candidate.voice
             shared = _is_shared(voice, speaker, prepared.existing, used)
@@ -1003,8 +1034,7 @@ class VoiceAssignTask:
         design_missing = [
             str(item["speaker"])
             for item in prepared.roles
-            if _design_role(prepared, str(item["speaker"]))
-            and str(item["speaker"]) not in seen
+            if _design_role(prepared, str(item["speaker"])) and str(item["speaker"]) not in seen
         ]
         if design_missing and not assignments:
             # 设计角色必须有描述：模型一条都没给，等于这次没有提案。回喂一次让它
@@ -1066,8 +1096,7 @@ class VoiceAssignTask:
             {
                 **item,
                 "rows": int(
-                    prepared.role_map.get(str(item.get("speaker") or ""), {}).get("rows")
-                    or 0
+                    prepared.role_map.get(str(item.get("speaker") or ""), {}).get("rows") or 0
                 ),
             }
             for item in proposal.get("unmatched") or []
@@ -1085,3 +1114,186 @@ class VoiceAssignTask:
             "semantic": prepared.semantic,
             "profile_count": sum(1 for role in prepared.roles if role.get("profile")),
         }
+
+
+def _random_pool(
+    library: Any, body: Mapping[str, Any]
+) -> tuple[dict[str, Mapping[str, Any]], list[Any], list[str]]:
+    """随机分配共用的一池候选：就绪引擎、范围收窄后的音色、范围键。"""
+    info = engine_caps()
+    if not any(item.get("ready") for item in info.values()):
+        raise AssistError("还没有可用的 TTS 引擎：先在设置里配置一台。")
+    tokens = voice_scope.normalize(body.get("scope"))
+    voices = [voice for voice in _candidate_voices(library) if voice_scope.matches(voice, tokens)]
+    if not voices:
+        raise AssistError("所选范围里没有可用音色。")
+    return info, voices, tokens
+
+
+def _random_picks(
+    prefs: Mapping[str, dict[str, str]],
+    labels: Mapping[str, str],
+    voices: Sequence[Any],
+    info: Mapping[str, Mapping[str, Any]],
+    taken: set[str],
+    warnings: list[str],
+) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
+    """按每项（角色或章）的引擎与方式随机挑一颗音色。
+
+    同一批里一颗音色优先只给一个人，候选不足才复用；``taken`` 是项目里
+    已经用掉的那些。返回选中项与未匹配项（键 + 原因）。
+    """
+    rng = random.Random()
+    used: set[str] = set()
+    picks: list[dict[str, Any]] = []
+    unmatched: list[tuple[str, str]] = []
+    for key, pref in prefs.items():
+        label = labels.get(key, key)
+        if pref["mode"] == "design":
+            unmatched.append((key, "音色设计需要一句描述，随机不适用"))
+            continue
+        candidates = _role_voices(label, pref, voices, info, warnings)
+        fresh = [item for item in candidates if item[0].id not in taken | used]
+        pool = fresh or [item for item in candidates if item[0].id not in used] or candidates
+        if not pool:
+            unmatched.append((key, "范围内没有可用的音色"))
+            continue
+        voice, allowed = rng.choice(pool)
+        used.add(voice.id)
+        picks.append(
+            {
+                "key": key,
+                "voice": voice,
+                "engine": pref["engine"] if pref["engine"] in allowed else allowed[0],
+                "mode": pref["mode"],
+            }
+        )
+    return picks, unmatched
+
+
+def _random_chapters(
+    service: Any, library: Any, project_id: str, body: Mapping[str, Any]
+) -> dict[str, Any]:
+    """按章随机：全书没有对白时，分配表一行一章。
+
+    与按章分配同一条前置：书里有对白行就拒绝——那张表本身不参与合成，
+    存一份不生效的分配没有意义。
+    """
+    requested = body.get("chapters")
+    if not isinstance(requested, Sequence) or isinstance(requested, (str, bytes)):
+        raise AssistError("没有要分配的章节。")
+    if service.store.has_dialogue(project_id):
+        raise AssistError("这本书有对白，按角色分配音色。")
+    chapters = {str(item["id"]): item for item in service.store.chapters(project_id)}
+    ids = [cid for cid in (str(item).strip() for item in requested) if cid in chapters]
+    if not ids:
+        raise AssistError("没有要分配的章节。")
+
+    info, voices, tokens = _random_pool(library, body)
+    raw_choices = body.get("choices")
+    choices = raw_choices if isinstance(raw_choices, Mapping) else {}
+    existing = service.store.chapter_voice_map(project_id)
+    taken = {str(item.get("voice_id") or "") for item in existing.values()} - {""}
+    warnings: list[str] = []
+    prefs: dict[str, dict[str, str]] = {}
+    labels: dict[str, str] = {}
+    for cid in ids:
+        labels[cid] = str(chapters[cid].get("title") or cid)
+        raw = choices.get(cid)
+        prefs[cid] = _normalize_pref(
+            labels[cid], raw if isinstance(raw, Mapping) else {}, info, warnings
+        )
+    picks, unmatched = _random_picks(prefs, labels, voices, info, taken, warnings)
+    if not picks:
+        raise AssistError("；".join(warnings) or "范围内没有可用的音色。")
+    return {
+        "preview": {
+            "assignments": [
+                {
+                    "chapter_id": item["key"],
+                    "engine": item["engine"],
+                    "voice_id": item["voice"].id,
+                    "voice_name": item["voice"].shown_name,
+                    "mode": item["mode"],
+                }
+                for item in picks
+            ],
+            "unmatched": [{"chapter_id": key, "reason": reason} for key, reason in unmatched],
+            "warnings": warnings,
+        },
+        "scope": tokens,
+    }
+
+
+def random_assignment(
+    service: Any, library: Any, project_id: str, body: Mapping[str, Any]
+) -> dict[str, Any]:
+    """在所选范围里随机挑音色：不调模型，其余规则与 AI 匹配同一套。
+
+    范围、引擎、方式三处收窄都复用同一批函数，随机不是第二条判定链。只补
+    未指定音色的角色；``speakers`` 点名时只处理这几个，``chapters`` 给了就按
+    章走（全书没有对白时的分配表）。结果按提案形状返回，表格照常预览确认。
+    """
+    if body.get("chapters") is not None:
+        return _random_chapters(service, library, project_id, body)
+    project, unassigned, scope = _resolve_scope(service, project_id, body)
+    info, voices, tokens = _random_pool(library, body)
+
+    raw_choices = body.get("choices")
+    choices = raw_choices if isinstance(raw_choices, Mapping) else {}
+    warnings: list[str] = []
+    prefs: dict[str, dict[str, str]] = {}
+    for item in scope:
+        speaker = str(item["speaker"])
+        raw = choices.get(speaker)
+        prefs[speaker] = _normalize_pref(
+            speaker, raw if isinstance(raw, Mapping) else {}, info, warnings
+        )
+
+    existing = service.store.voice_map(project_id)
+    taken = {str(item.get("voice_id") or "") for item in existing.values()} - {""}
+    picks, unmatched = _random_picks(
+        prefs, {speaker: speaker for speaker in prefs}, voices, info, taken, warnings
+    )
+    if not picks:
+        raise AssistError("；".join(warnings) or "范围内没有可用的音色。")
+    assignments = [
+        {
+            "speaker": item["key"],
+            "engine": item["engine"],
+            "voice_id": item["voice"].id,
+            "voice_name": item["voice"].shown_name,
+            "mode": item["mode"],
+            "design_prompt": "",
+            "reason": "随机分配",
+            "shared": False,
+        }
+        for item in picks
+    ]
+
+    roles = _role_entries(scope, prefs, {}, existing)
+    engines_used = {pref["engine"] for pref in prefs.values()}
+    single_engine = next(iter(engines_used)) if len(engines_used) == 1 else ""
+    prepared = Prepared(
+        project_id=project_id,
+        project_name=str(project.get("name") or "本书"),
+        roles=roles,
+        candidates=(),
+        candidate_map={},
+        voice_by_id={item["voice"].id: item["voice"] for item in picks},
+        role_map={str(item["speaker"]): item for item in roles},
+        unassigned=tuple(str(item["speaker"]) for item in unassigned),
+        existing=existing,
+        dominant_engine=single_engine or _dominant_engine(existing, info),
+        engine_labels={key: str(item.get("label") or key) for key, item in info.items()},
+        warnings=tuple(warnings),
+        scope=tuple(str(item["speaker"]) for item in scope),
+        prefs=prefs,
+    )
+    proposal = {
+        "assignments": assignments,
+        "unmatched": [{"speaker": key, "reason": reason} for key, reason in unmatched],
+        "rejected": [],
+        "warnings": list(warnings),
+    }
+    return {"preview": VoiceAssignTask().preview(prepared, proposal), "scope": tokens}

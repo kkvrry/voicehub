@@ -288,8 +288,25 @@ def build_router(service: AudiobookService) -> APIRouter:
         path = service.export_m4b(project_id)
         return FileResponse(path, media_type="audio/mp4", filename=path.name)
 
+    @router.post("/projects/{project_id}/voices/random", summary="随机分配音色")
+    def random_voices(
+        project_id: str, body: dict[str, Any], request: Request
+    ) -> dict[str, Any]:
+        """在所选范围里随机补音色；形状与 AI 提案一致，预览确认后仍走分配接口。"""
+        if service.running_job(project_id):
+            raise ProducerError("任务运行中，等它结束或取消后再换音色。")
+        try:
+            payload = voice_assign_task.random_assignment(
+                service, request.app.state.library, project_id, body
+            )
+        except assist_uc.AssistError as exc:
+            raise ProducerError(str(exc)) from None
+        return {"object": "voice_random", **payload}
+
     @router.put("/projects/{project_id}/voices", summary="分配角色音色")
-    def set_voice(project_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    def set_voice(
+        project_id: str, body: dict[str, Any], request: Request
+    ) -> dict[str, Any]:
         speaker = str(body.get("speaker") or "").strip()
         if not speaker:
             raise ProducerError("缺少角色名。")
@@ -301,14 +318,19 @@ def build_router(service: AudiobookService) -> APIRouter:
         sample_file = str(body.get("sample_file") or "").strip()
         if mode == "fixed" and not sample_file:
             raise ProducerError("固定样例模式下要指定一条样例。")
+        voice_id = str(body.get("voice_id") or "")
         service.store.set_voice(
             project_id,
             speaker,
             str(body.get("engine") or ""),
-            str(body.get("voice_id") or ""),
+            voice_id,
             str(body.get("voice_name") or ""),
             sample_mode=mode,
             sample_file=sample_file if mode == "fixed" else "",
+            # 设计音色的描述进指纹：写入时把当前版本一起记下。
+            design_rev=voice_assign_task.design_revision(
+                request.app.state.library, voice_id
+            ),
         )
         service.store.invalidate_speaker(project_id, speaker)
         return service.detail(project_id)
@@ -409,6 +431,10 @@ def build_router(service: AudiobookService) -> APIRouter:
                     "voice_name": voice.shown_name,
                     "sample_mode": "fixed" if pinned else "emotion",
                     "sample_file": sample_file if pinned else "",
+                    # 设计音色的描述版本：描述变了这颗音色就变了，指纹跟着变。
+                    "design_rev": voice_assign_task.design_revision(
+                        request.app.state.library, voice.id
+                    ),
                     # AI 的判断依据随分配一起存：下次打开分配表还看得到。
                     "reason": str(item.get("reason") or "").strip()[:300],
                 }
@@ -430,17 +456,19 @@ def build_router(service: AudiobookService) -> APIRouter:
             "skipped": skipped,
         }
 
-    @router.put("/projects/{project_id}/chapter-voices", summary="按章分配旁白音色")
+    @router.put("/projects/{project_id}/chapter-voices", summary="按章分配音色")
     async def set_chapter_voices(
         project_id: str, body: dict[str, Any], request: Request
     ) -> dict[str, Any]:
-        """没识别出角色时，分配表按章列行：一颗音色只落在指定章。
+        """拆分没识别出对白时，分配表按章列行：一颗音色只落在指定章。
 
         第一次只为某一章指定时，其余章由存储层沿用这颗音色；之后改一章只改这一章。
         应用前与角色分配走同一条复核：音色还在库里、确实能落到这台引擎上。
         """
         if service.running_job(project_id):
             raise ProducerError("任务运行中，等它结束或取消后再换音色。")
+        if service.store.has_dialogue(project_id):
+            raise ProducerError("这本书有对白，按角色分配音色。")
         items = body.get("assignments")
         if not isinstance(items, list) or not items:
             raise ProducerError("没有要应用的章节。")
@@ -513,6 +541,9 @@ def build_router(service: AudiobookService) -> APIRouter:
                     "voice_name": voice.shown_name,
                     "sample_mode": "fixed" if pinned else "emotion",
                     "sample_file": sample_file if pinned else "",
+                    "design_rev": voice_assign_task.design_revision(
+                        request.app.state.library, voice.id
+                    ),
                 }
             )
         if not rows:

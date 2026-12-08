@@ -19,13 +19,24 @@
             v-if="!chapterScope"
             type="button"
             class="sh-btn is-sm is-ghost"
-            title="只补还没选音色的角色；要重挑某一行就点那一行的星星"
-            :disabled="busy || !options.engines.length || !aiRows.length"
-            @click="matchAll"
+            title="先选范围：只补缺音色的角色；都有了就整表重挑"
+            :disabled="busy || !options.engines.length"
+            @click="openScope('ai')"
           >
             <Loader2 v-if="matching === 'all'" class="spin" :size="13" :stroke-width="1.8" />
             <Sparkles v-else :size="13" :stroke-width="1.8" />
             AI 匹配
+          </button>
+          <button
+            type="button"
+            class="sh-btn is-sm is-ghost"
+            title="先选范围：随机补缺音色的行；都有了就整表重挑"
+            :disabled="busy || !options.engines.length"
+            @click="openScope('random')"
+          >
+            <Loader2 v-if="matching === 'random'" class="spin" :size="13" :stroke-width="1.8" />
+            <Shuffle v-else :size="13" :stroke-width="1.8" />
+            随机分配
           </button>
         </div>
       </div>
@@ -225,23 +236,44 @@
         {{ applying ? '应用中……' : `应用 ${changedRows.length} 项` }}
       </button>
     </footer>
+
+    <VoiceScopeDialog
+      :open="scopeOpen"
+      :task="scopeTask"
+      :buckets="options.scope.buckets"
+      :total="options.scope.total"
+      :selection="scopeState"
+      :busy="busy"
+      :hint="scopeHint"
+      @close="scopeOpen = false"
+      @confirm="runWithScope"
+    />
   </div>
 </template>
 
 <script setup>
 // @ts-check
 import { computed, reactive, ref, watch } from 'vue'
-import { Loader2, Play, Sparkles, TriangleAlert } from 'lucide-vue-next'
+import { Loader2, Play, Shuffle, Sparkles, TriangleAlert } from 'lucide-vue-next'
 import { actions, say, store } from '../../store'
 import { api } from '../../api'
-import { assignChapterVoices, assignVoices, runAssist } from './store'
+import {
+  assignChapterVoices,
+  assignVoices,
+  randomAssign,
+  runAssist,
+  scopeState,
+  scopeTokens,
+} from './store'
+import { PLACEHOLDER_SPEAKERS } from './assign'
 import EngineSelect from '../../components/EngineSelect.vue'
 import VoiceCombo from './VoiceCombo.vue'
+import VoiceScopeDialog from './VoiceScopeDialog.vue'
 import { voiceOptions } from './api'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
-  /** 分配表的行；有角色时一行一个角色（含旁白），没识别出角色时一行一章。 */
+  /** 分配表的行；有对白时一行一个角色（含旁白），没识别出对白时一行一章。 */
   roles: { type: Array, default: () => [] },
   /** 按章分配：表头写「章节」，一行一章，不参与 AI 匹配。 */
   chapterScope: { type: Boolean, default: false },
@@ -277,7 +309,13 @@ const options = reactive(/** @type {any} */ ({
   default_engine: '',
   default_mode: '',
   default_label: '',
+  /** 可选范围：按目录切出来的块与全库条数，来自 ``voice-options.scope``。 */
+  scope: /** @type {any} */ ({ buckets: [], total: 0 }),
 }))
+/** 范围弹窗：点「AI 匹配」或「随机分配」都先问一次范围。 */
+const scopeOpen = ref(false)
+/** 这一轮要跑的动作，决定按钮文案。 */
+const scopeTask = ref('ai')
 /** 每行的编辑状态；``source`` 说明音色从哪来，``touched`` 记录用户是否动过这一行。 */
 const plan = ref(/** @type {Record<string, any>} */ ({}))
 
@@ -292,22 +330,49 @@ const countText = computed(() =>
 )
 const defaultText = computed(() => {
   if (!options.default_label) return ''
+  // 默认可用的引擎都挑不到时后端退回就绪的那台：标一句「未启动」，
+  // 免得用户以为生成失败的毛病在别处。
+  const idle = (options.engines || []).some(
+    (/** @type {any} */ item) => item.key === options.default_engine && !item.available
+  )
+  const label = idle ? `${options.default_label}（未启动）` : options.default_label
   const mode = MODE_LABELS[options.default_mode]
-  return mode ? `默认 ${options.default_label} · ${mode}` : `默认 ${options.default_label}`
+  return mode ? `默认 ${label} · ${mode}` : `默认 ${label}`
 })
 const engineOptions = computed(() =>
   (options.engines || []).map(/** @param {any} item */ (item) => ({
     key: item.key,
     label: item.kind === 'local' ? `${item.label} · 本地` : item.label,
+    // 此刻能不能合成：绿点由这一项画，前端不另推。
+    available: Boolean(item.available),
   }))
 )
-/** 顶部「AI 匹配」只补还没音色的行：已有音色的、手动挑过的都不动。
- *  要重挑某一行就点那一行的星星；旁白不是书里的角色，两边都不参与。 */
+/** 顶部两个批量入口只补还没音色的行：已有音色的、手动挑过的都不动。
+ *  要重挑某一行就点那一行的星星；旁白与占位说话人不是书里的角色，都不参与。 */
 const aiRows = computed(() =>
   roleList.value.filter(
-    (role) => !isNarrator(roleKey(role)) && !isResolved(roleKey(role))
+    (role) =>
+      !isNarrator(roleKey(role)) &&
+      !PLACEHOLDER_SPEAKERS.has(roleKey(role)) &&
+      !isResolved(roleKey(role))
   )
 )
+/** 批量的目标行：先补缺音色的；一行都不缺就是整张表，重挑全部。 */
+const bulkRows = computed(() => {
+  if (aiRows.value.length) return aiRows.value
+  return roleList.value.filter(
+    (role) => !isNarrator(roleKey(role)) && !PLACEHOLDER_SPEAKERS.has(roleKey(role))
+  )
+})
+/** 整表重挑时说清楚会覆盖：确认就是执行，不再另弹一次。 */
+const scopeHint = computed(() => {
+  if (aiRows.value.length) return ''
+  const size = bulkRows.value.length
+  if (!size) return ''
+  return props.chapterScope
+    ? `都已指定音色：确认后按所选范围重挑这 ${size} 章。`
+    : `都已指定音色：确认后按所选范围重挑这 ${size} 个角色。`
+})
 const changedRows = computed(() =>
   roleList.value.filter(
     (role) => isResolved(roleKey(role)) && isChanged(roleKey(role))
@@ -315,6 +380,7 @@ const changedRows = computed(() =>
 )
 const footState = computed(() => {
   if (matching.value === 'all') return 'AI 正在匹配……'
+  if (matching.value === 'random') return '正在随机分配……'
   if (matching.value) return `AI 正在匹配「${matching.value}」……`
   if (!options.engines.length) return '没有可用引擎：先在设置里配置一台。'
   if (!changedRows.value.length) return ''
@@ -380,7 +446,11 @@ function currentOf(name) {
 
 function untouched() {
   return Object.values(plan.value).every(
-    (choice) => choice.source !== 'manual' && choice.source !== 'ai' && !choice.touched
+    (choice) =>
+      choice.source !== 'manual' &&
+      choice.source !== 'ai' &&
+      choice.source !== 'random' &&
+      !choice.touched
   )
 }
 
@@ -420,7 +490,8 @@ function resetPlan() {
   plan.value = Object.fromEntries(
     roleList.value.map((role) => {
       const current = role.current || null
-      // 保留原引擎：它要是已经不可用，换默认引擎会让「没动过」的一行看起来像改过。
+      // 指定过就照库里读回：这一行可能已经出过音频，引擎与音色不能跟着在线状态变。
+      // 只有从没指定过的行才用默认引擎；默认本身也只挑此刻可用的那台。
       const engine = current?.engine || options.default_engine
       const voice = options.voices.find(/** @param {any} item */ (item) => item.id === current?.voice_id)
       const mode = modeOfVoice(voice, engine) || defaultModeOf(engine)
@@ -462,6 +533,7 @@ async function loadOptions() {
     options.default_mode = payload.default_mode || ''
     options.default_label =
       options.engines.find(/** @param {any} item */ (item) => item.key === options.default_engine)?.label || ''
+    options.scope = payload.scope || { buckets: [], total: 0 }
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
   }
@@ -609,6 +681,7 @@ function reasonOf(name) {
   if (choice.reason) return choice.reason
   if (!isResolved(name)) return '—'
   if (choice.source === 'ai') return 'AI 匹配'
+  if (choice.source === 'random') return '随机分配'
   if (choice.mode === 'design') {
     // 原样填回的设计音色不算改过，只有动过描述才说「用户设置」。
     return choice.design_prompt.trim() === designPromptOf(name) && !choice.touched
@@ -675,7 +748,7 @@ function isChanged(name) {
  */
 function touched(choice) {
   choice.touched = true
-  if (choice.source === 'ai' || choice.source === 'saved') {
+  if (choice.source === 'ai' || choice.source === 'random' || choice.source === 'saved') {
     choice.source = 'current'
   }
 }
@@ -779,6 +852,8 @@ async function matchOne(name) {
     const payload = await runAssist('voice_assign', {
       speakers: [name],
       choices: { [name]: choiceOf(name) },
+      // 单行重挑不弹范围：沿用上次确认的那一份。
+      scope: scopeTokens(),
     })
     mergeProposal(payload.preview, [name])
   } catch (err) {
@@ -788,19 +863,43 @@ async function matchOne(name) {
   }
 }
 
-async function matchAll() {
+/** 打开范围弹窗：两个批量入口都要先定「从哪些音色里挑」。
+ *  都已指定时照样打开，由弹窗里的说明让用户确认整表重挑。 */
+/** @param {string} task */
+function openScope(task) {
   if (busy.value) return
-  const names = aiRows.value.map((role) => roleKey(role))
-  if (!names.length) {
-    say('每个角色都已有音色；要重挑某一行，点那一行的星星。', { kind: 'warn' })
+  if (!bulkRows.value.length) {
+    say(props.chapterScope ? '这本书还没有章节。' : '这本书没有可分配的角色。', {
+      kind: 'warn',
+    })
     return
   }
+  scopeTask.value = task
+  scopeOpen.value = true
+}
+
+/** @param {any} selection */
+async function runWithScope(selection) {
+  scopeState.all = Boolean(selection.all)
+  scopeState.items = selection.items || []
+  scopeOpen.value = false
+  const scope = scopeTokens()
+  if (scopeTask.value === 'random') await randomAll(scope)
+  else await matchAll(scope)
+}
+
+/** @param {any} scope */
+async function matchAll(scope) {
+  if (busy.value) return
+  const names = bulkRows.value.map((role) => roleKey(role))
+  if (!names.length) return
   matching.value = 'all'
   error.value = ''
   try {
     const payload = await runAssist('voice_assign', {
       speakers: names,
       choices: Object.fromEntries(names.map(/** @param {any} name */ (name) => [name, choiceOf(name)])),
+      scope,
     })
     mergeProposal(payload.preview, names)
   } catch (err) {
@@ -810,38 +909,65 @@ async function matchAll() {
   }
 }
 
+/** @param {any} scope */
+async function randomAll(scope) {
+  if (busy.value) return
+  const names = bulkRows.value.map((role) => roleKey(role))
+  if (!names.length) return
+  matching.value = 'random'
+  error.value = ''
+  try {
+    const payload = await randomAssign({
+      // 按章分配表一行一章，内容按章给；按角色时仍按角色名。
+      ...(props.chapterScope ? { chapters: names } : { speakers: names }),
+      choices: Object.fromEntries(names.map(/** @param {any} name */ (name) => [name, choiceOf(name)])),
+      scope,
+    })
+    mergeProposal(payload.preview, names, 'random')
+  } catch (err) {
+    error.value = errorText(err)
+  } finally {
+    matching.value = ''
+  }
+}
+
 /**
  * 把一次提案落回表格：没给建议的行保留用户已填的内容，只写一句原因。
+ * 行按角色来的带 ``speaker``，按章来的带 ``chapter_id``——两种表都按同一个键归位。
  *
  * @param {any} preview
  * @param {any} names
+ * @param {string} source
  */
-function mergeProposal(preview, names) {
+function mergeProposal(preview, names, source = 'ai') {
   const rows = preview?.assignments || []
   const missed = preview?.unmatched || []
-  const bySpeaker = Object.fromEntries(rows.map(/** @param {any} item */ (item) => [item.speaker, item]))
+  const keyOf = /** @param {any} item */ (item) => String(item.chapter_id || item.speaker || '')
+  const bySpeaker = Object.fromEntries(rows.map(/** @param {any} item */ (item) => [keyOf(item), item]))
   for (const name of names) {
     const choice = plan.value[name]
     if (!choice) continue
     const row = bySpeaker[name]
     if (!row) {
-      const miss = missed.find(/** @param {any} item */ (item) => item.speaker === name)
+      const miss = missed.find(/** @param {any} item */ (item) => keyOf(item) === name)
       // 没给建议不擦掉已经写着的描述：只在还没有描述时落一句说明。
-      choice.reason =
-        choice.reason || (miss?.reason ? `未匹配：${miss.reason}` : 'AI 没有给出建议')
-      if (choice.source !== 'manual') choice.source = 'ai'
+      const blank = source === 'random' ? '没有可用的音色' : 'AI 没有给出建议'
+      choice.reason = choice.reason || (miss?.reason ? `未匹配：${miss.reason}` : blank)
+      if (choice.source !== 'manual') choice.source = source
       continue
     }
     choice.engine = row.engine || choice.engine
-    choice.reason = row.reason || choice.reason
-    // AI 这次读到的角色画像：显示在角色栏里对照。
-    choice.profile = String(row.profile || '')
-    choice.note = String(row.note || '')
-    // 与库里那句不同才算有新描述要存；音色没变时靠它让「应用」可点。
-    // 落库的是画像 note（角色说明），重开弹框只带得回这一句。
-    const description = choice.note || row.reason || ''
-    choice.reason_dirty =
-      Boolean(description) && description !== (currentOf(name)?.reason || '')
+    if (source === 'ai') {
+      // 描述与画像只有模型给得出：随机分配不写这些，也不把「随机分配」当描述落库。
+      choice.reason = row.reason || choice.reason
+      choice.profile = String(row.profile || '')
+      choice.note = String(row.note || '')
+      // 与库里那句不同才算有新描述要存；音色没变时靠它让「应用」可点。
+      // 落库的是画像 note（角色说明），重开弹框只带得回这一句。
+      const description = choice.note || row.reason || ''
+      choice.reason_dirty =
+        Boolean(description) && description !== (currentOf(name)?.reason || '')
+    }
     if (row.mode === 'design') {
       choice.mode = 'design'
       choice.design_prompt = row.design_prompt || choice.design_prompt
@@ -849,12 +975,12 @@ function mergeProposal(preview, names) {
       // 描述是这次 AI 写的（或沿用了用户原先填的），算这一次的建议；
       // 用户之后手改描述时 touch() 会把它打回「用户设置」。
       choice.touched = false
-      choice.source = 'ai'
+      choice.source = source
     } else {
       choice.voice_id = row.voice_id || ''
       choice.mode = row.mode || choice.mode
       choice.touched = false
-      choice.source = 'ai'
+      choice.source = source
     }
   }
   warnings.value = preview?.warnings || []

@@ -757,6 +757,35 @@ def test_voice_options_prefers_a_ready_local_engine(monkeypatch) -> None:
     assert "voices" not in options  # 没给库就不下发清单，老调用不变
 
 
+def test_default_engine_follows_live_state(monkeypatch) -> None:
+    """默认只落在绿点上：本地在跑优先；本地没起时用可用的云端。"""
+    info = _local_cloud_caps()
+    info["local"]["available"] = False
+    info["cloud"]["available"] = True
+    monkeypatch.setattr(voice_assign, "engine_caps", lambda: info)
+
+    options = voice_assign.voice_options()
+    assert options["default_engine"] == "cloud"
+    # 下拉拿得到同一个判据，界面不用自己推「这台起没起」。
+    assert {item["key"]: item["available"] for item in options["engines"]} == {
+        "local": False,
+        "cloud": True,
+    }
+
+    info["local"]["available"] = True
+    assert voice_assign.voice_options()["default_engine"] == "local"
+
+
+def test_default_engine_keeps_a_ready_local_when_nothing_runs(monkeypatch) -> None:
+    """一台都没在跑：仍给就绪的本地引擎，留给用户自己启动，不换成云端。"""
+    info = _local_cloud_caps()
+    info["local"]["available"] = False
+    info["cloud"]["available"] = False
+    monkeypatch.setattr(voice_assign, "engine_caps", lambda: info)
+
+    assert voice_assign.voice_options()["default_engine"] == "local"
+
+
 def test_voice_options_ships_a_filtered_library(monkeypatch) -> None:
     """手动挑音色要的那份清单：能落到哪台引擎由后端算，没有样例的不出现。"""
     monkeypatch.setattr(voice_assign, "engine_caps", _local_cloud_caps)

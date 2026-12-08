@@ -226,7 +226,7 @@ const props = defineProps({
   open: { type: Boolean, default: false },
   /** 左侧卡片上的那条音色（宿主 voice 列表里的对象）。 */
   voice: { type: Object, default: null },
-  /** 可选目标：有角色时是 `[{ key, name, rows }]`，没识别出角色时一行一章。 */
+  /** 可选目标：有对白时是 `[{ key, name, rows }]`，没有对白行时一行一章。 */
   roles: { type: Array, default: () => [] },
   /** 目标类别：`role` 写「角色」，`chapter` 写「章节」。 */
   scope: { type: String, default: 'role' },

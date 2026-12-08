@@ -131,7 +131,7 @@ def rebind_stale_voices(store: Any, library: Any) -> dict[str, Any]:
                 version = int(row.get("audio_key_v") or 1)
                 if str(row.get("audio_key") or "") != row_key(
                     row, old, words=words, identity=identity, version=version,
-                    revision=revision,
+                    revision=revision, design=str(old.get("design_rev") or ""),
                 ):
                     # 旧指纹本来就不对：音频已经过期，交给正常生成流程处理。
                     continue
@@ -140,6 +140,7 @@ def rebind_stale_voices(store: Any, library: Any) -> dict[str, Any]:
                         row_key(
                             row, new_map, words=words, identity=identity,
                             version=2, revision=revision,
+                            design=str(new_map.get("design_rev") or ""),
                         ),
                         str(row["id"]),
                     )

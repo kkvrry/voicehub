@@ -100,10 +100,12 @@ CREATE TABLE IF NOT EXISTS voices (
     sample_file TEXT NOT NULL DEFAULT '',
     -- AI 分配时给出的依据：只说这颗音色为什么合适，换音色即作废。
     reason TEXT NOT NULL DEFAULT '',
+    -- 设计音色的描述版本（描述正文的短哈希）：它进合成指纹，改描述即重做。
+    design_rev TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (project_id, speaker)
 );
--- 按章指定的旁白音色：还没识别出角色时，分配表按章列行。
--- 只存旁白这一层；具名角色仍走 voices。
+-- 按章指定的音色：拆分没识别出对白时，分配表按章列行。
+-- 只在这一状态下生效；出现对白行后仍走 voices。
 CREATE TABLE IF NOT EXISTS chapter_voices (
     project_id TEXT NOT NULL,
     chapter_id TEXT NOT NULL,
@@ -112,6 +114,8 @@ CREATE TABLE IF NOT EXISTS chapter_voices (
     voice_name TEXT NOT NULL DEFAULT '',
     sample_mode TEXT NOT NULL DEFAULT 'emotion',
     sample_file TEXT NOT NULL DEFAULT '',
+    -- 同 voices.design_rev：章级音色也有设计这一路。
+    design_rev TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (project_id, chapter_id)
 );
 CREATE TABLE IF NOT EXISTS jobs (
@@ -287,6 +291,17 @@ class AudiobookStore(_RowsStoreMixin, _VoicesStoreMixin):
             conn.execute("ALTER TABLE voices ADD COLUMN sample_file TEXT NOT NULL DEFAULT ''")
         if "reason" not in voice_columns:
             conn.execute("ALTER TABLE voices ADD COLUMN reason TEXT NOT NULL DEFAULT ''")
+        if "design_rev" not in voice_columns:
+            # 设计音色的描述进合成指纹：没有这一列的旧行按「空版本」处理，
+            # 第一次取用时会按当前描述重算，正好让改了描述的行重做。
+            conn.execute("ALTER TABLE voices ADD COLUMN design_rev TEXT NOT NULL DEFAULT ''")
+        chapter_voice_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(chapter_voices)")
+        }
+        if "design_rev" not in chapter_voice_columns:
+            conn.execute(
+                "ALTER TABLE chapter_voices ADD COLUMN design_rev TEXT NOT NULL DEFAULT ''"
+            )
         # 「local」是音色来源，不是引擎：旧版把它存进 voices.engine，合成必然失败。
         conn.execute("UPDATE voices SET engine = '' WHERE engine = 'local'")
         # 旧分析路径只写 speaker、不写 kind：这些行正文里明明有人说话，却仍标着
