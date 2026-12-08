@@ -305,7 +305,17 @@ export const setVoices = (key, id, body) =>
   request(`${base(key)}/projects/${id}/voices/batch`, { method: 'PUT', body })
 
 /**
- * 按章分配旁白音色：还没识别出角色时，分配表一行为一章。
+ * 随机分配音色：在所选范围里补未指定的角色，返回与 AI 提案同一形状的预览。
+ *
+ * @param {string} key
+ * @param {string} id
+ * @param {any} body
+ */
+export const randomVoices = (key, id, body) =>
+  request(`${base(key)}/projects/${id}/voices/random`, { method: 'POST', body })
+
+/**
+ * 按章分配音色：拆分没识别出对白时，分配表一行为一章。
  *
  * @param {string} key
  * @param {string} id

@@ -16,6 +16,22 @@ SAMPLE = (
 )
 
 
+def _ready_minimax() -> dict:
+    """一台就绪的 MiniMax：分配类用例只用到它的能力与默认方式，不碰网络。"""
+    return {
+        "minimax": {
+            "label": "MiniMax",
+            "ready": True,
+            "kind": "cloud",
+            "listing": True,
+            "reference": True,
+            "design": True,
+            "modes": ["preset", "clone", "design"],
+            "default_mode": "preset",
+        }
+    }
+
+
 def _tone(path: Path, seconds: float = 0.2) -> None:
     """写一段 440Hz 的 wav：ffmpeg 能识别即可，内容不重要。"""
     rate = 22050
@@ -609,7 +625,7 @@ def test_batch_assigns_the_narrator(client, seed_platform_voice, monkeypatch) ->
 def test_chapter_voices_apply_to_the_whole_book(
     client, seed_platform_voice, monkeypatch
 ) -> None:
-    """没识别出角色时按章分配：只为第一章指定，其余章沿用这颗音色。"""
+    """拆分没识别出对白时按章分配：只为第一章指定，其余章沿用这颗音色。"""
     from app.producers.builtin.audiobook.assist import voice_assign as voice_assign_task
 
     monkeypatch.setattr(
@@ -648,8 +664,8 @@ def test_chapter_voices_apply_to_the_whole_book(
     assert table[second["id"]]["voice_id"] == voice.id
 
 
-def test_chapter_voice_keeps_other_chapters_until_roles_exist(tmp_path) -> None:
-    """改一章只改这一章；书里出现具名角色后，分配表回到按角色。"""
+def test_chapter_voice_keeps_other_chapters_until_dialogue_exists(tmp_path) -> None:
+    """改一章只改这一章；书里出现对白行后，分配表回到按角色。"""
     from app.producers.builtin.audiobook.pipeline import AudiobookService
 
     service = AudiobookService(tmp_path)
@@ -687,10 +703,241 @@ def test_chapter_voice_keeps_other_chapters_until_roles_exist(tmp_path) -> None:
     )
     assert mapping["voice_id"] == "v2"
 
-    # 出现具名角色：按章音色不再生效，分配表改回按角色。
+    # 出现对白行（人工把这一行认成少年）：按章音色不再生效，分配表改回按角色。
     service.store.set_row_annotation(first_rows[0]["id"], "少年", "")
     assert service.chapter_voice_rows(project_id) == {}
     assert "少年" in {item["speaker"] for item in service.store.speakers(project_id)}
+
+
+def test_chapter_voices_rejected_when_book_has_dialogue(client, seed_platform_voice) -> None:
+    """拆句识别出对白就是按角色分配：按章接口直接拒绝，不悄悄存一张不生效的表。"""
+    voice = seed_platform_voice()
+    created = client.post(
+        "/api/v1/producers/audiobook/projects", json={"name": "样书", "text": SAMPLE}
+    ).json()
+    base = f"/api/v1/producers/audiobook/projects/{created['id']}"
+    client.post(f"{base}/split", json={"pattern_key": "general"})
+    detail = client.post(f"{base}/steps/sentences", json={}).json()
+    assert detail["stats"]["dialogue"] > 0
+    chapter = detail["chapters"][0]
+
+    response = client.put(
+        f"{base}/chapter-voices",
+        json={
+            "assignments": [
+                {
+                    "chapter_id": chapter["id"],
+                    "engine": "minimax",
+                    "voice_id": voice.id,
+                    "mode": "preset",
+                }
+            ]
+        },
+    )
+    assert response.status_code == 400
+    assert "按角色分配" in response.text
+    assert client.get(base).json()["chapter_voices"] == {}
+
+
+def test_voice_scope_matches_folder_and_engine() -> None:
+    """范围键：目录按前缀相认（含子目录），引擎按归属，设计音色不进候选。"""
+    from types import SimpleNamespace as NS
+
+    from app.producers.builtin.audiobook.assist import voice_scope
+
+    local = NS(id="v1", is_local=True, source="local", folder=r"D:\lib\武侠\甲", payload={})
+    other = NS(id="v2", is_local=True, source="local", folder=r"D:\lib\历史\乙", payload={})
+    platform = NS(id="v3", is_local=False, source="minimax", folder="", payload={})
+    design = NS(
+        id="v4", is_local=True, source="local", folder=r"D:\lib\武侠", payload={"design_prompt": "低沉的男声"}
+    )
+
+    tokens = voice_scope.normalize([r"local:D:\lib\武侠", "engine:minimax", "bogus"])
+    assert tokens == [r"local:D:\lib\武侠", "engine:minimax"]
+    assert voice_scope.matches(local, tokens)
+    assert voice_scope.matches(platform, tokens)
+    assert not voice_scope.matches(other, tokens)
+    # 设计音色的凭据是描述，落到具体范围里也不当候选；「全部」不筛，与不传范围一致。
+    assert not voice_scope.matches(design, tokens)
+    assert voice_scope.matches(design, [voice_scope.ALL])
+    # 父目录已盖住子目录：已选表里只留父，几块的条数才能直接相加。
+    assert voice_scope.normalize([r"local:D:\lib\武侠", r"local:D:\lib\武侠\甲"]) == [
+        r"local:D:\lib\武侠"
+    ]
+
+
+def test_voice_scope_tree_labels_roots_by_folder_name() -> None:
+    """范围树只写文件夹名：绝对路径挤掉子目录，也读不出层级。"""
+    from types import SimpleNamespace as NS
+
+    from app.producers.builtin.audiobook.assist import voice_scope
+
+    base = r"D:\lib\voices"
+
+    class Lib:
+        def tree(self):
+            return {"roots": [{"path": base, "children": []}]}
+
+    voices = [
+        NS(id="v1", is_local=True, source="local", folder=base + r"\三国杀\甲", payload={})
+    ]
+    data = voice_scope.tree(Lib(), {"local": {"label": "本地"}}, voices)
+    root = data["buckets"][0]
+    assert root["name"] == "voices"
+    assert root["path"] == base
+    assert root["key"] == voice_scope.LOCAL + base
+    # 根下直接放的音色算进根；子目录节点由 library.tree 给，这里只验标签。
+    assert root["count"] == 1
+
+
+def test_random_voices_respects_scope(client, seed_platform_voice, monkeypatch) -> None:
+    """随机只在所选范围里挑；范围里没有音色就报错，不悄悄退回全库。"""
+    from app.producers.builtin.audiobook.assist import voice_assign as voice_assign_task
+
+    monkeypatch.setattr(voice_assign_task, "engine_caps", _ready_minimax)
+    seed_platform_voice()
+    created = client.post(
+        "/api/v1/producers/audiobook/projects", json={"name": "样书", "text": SAMPLE}
+    ).json()
+    base = f"/api/v1/producers/audiobook/projects/{created['id']}"
+    client.post(f"{base}/split", json={"pattern_key": "general"})
+    client.post(f"{base}/steps/sentences", json={})
+
+    options = client.get("/api/v1/producers/audiobook/assist/voice-options").json()
+    keys = [bucket["key"] for bucket in options["scope"]["buckets"]]
+    assert "engine:minimax" in keys
+    assert options["scope"]["total"] == 1
+
+    data = client.post(f"{base}/voices/random", json={"scope": ["engine:minimax"]}).json()
+    rows = data["preview"]["assignments"]
+    assert [item["speaker"] for item in rows] == ["对话"]
+    assert rows[0]["reason"] == "随机分配"
+
+    outside = client.post(f"{base}/voices/random", json={"scope": ["engine:nothere"]})
+    assert outside.status_code == 400
+    assert "所选范围里没有可用音色" in outside.text
+
+
+def test_random_voices_by_chapter(client, seed_platform_voice, monkeypatch) -> None:
+    """按章表里的随机：一行一章，逐章挑一颗；书里有对白就拒绝，与按章接口同一条。"""
+    from app.producers.builtin.audiobook.assist import voice_assign as voice_assign_task
+
+    monkeypatch.setattr(voice_assign_task, "engine_caps", _ready_minimax)
+    seed_platform_voice()
+    created = client.post(
+        "/api/v1/producers/audiobook/projects",
+        json={"name": "样书", "text": "第一章 甲\n他推门。\n\n第二章 乙\n天黑以后。\n"},
+    ).json()
+    base = f"/api/v1/producers/audiobook/projects/{created['id']}"
+    client.post(f"{base}/split", json={"pattern_key": "general"})
+    detail = client.post(f"{base}/steps/sentences", json={}).json()
+    first, second = detail["chapters"]
+
+    data = client.post(
+        f"{base}/voices/random",
+        json={"chapters": [first["id"], second["id"]], "scope": ["engine:minimax"]},
+    ).json()
+    rows = data["preview"]["assignments"]
+    assert [item["chapter_id"] for item in rows] == [first["id"], second["id"]]
+    assert all(item["voice_id"] for item in rows)
+
+    # 出现对白行：按章随机同样拒绝，不留一份不生效的表。
+    chapter_rows = client.get(f"{base}/chapters/{first['id']}").json()["rows"]
+    client.put(f"{base}/rows/batch", json={"ids": [chapter_rows[0]["id"]], "speaker": "少年"})
+    refused = client.post(f"{base}/voices/random", json={"chapters": [first["id"]]})
+    assert refused.status_code == 400
+    assert "按角色分配" in refused.text
+
+
+def test_design_prompt_change_expires_rows(tmp_path, library) -> None:
+    """设计音色改了描述：用它的行标成过期，版本跟着更新；没改则一切照旧。"""
+    from app.engines.base import VoiceMeta
+    from app.producers.builtin.audiobook.assist.voice_assign import design_revision
+    from app.producers.builtin.audiobook.pipeline import AudiobookService
+
+    voice = library.add_platform_voice(
+        "minimax",
+        VoiceMeta(id="MX_D", name="我"),
+        payload={"design_prompt": "年轻僧徒，口吃，声音内收"},
+    )
+    service = AudiobookService(tmp_path)
+    service.attach_library(library)
+    project = service.create("样书", "第一章 甲\n他推门。\n")
+    project_id = project["id"]
+    service.split_project(project_id, "general")
+    service.split_sentences(project_id)
+    chapter = service.store.chapters(project_id)[0]
+    row = service.store.rows(chapter["id"])[0]
+    service.store.set_voice(
+        project_id,
+        "旁白",
+        "minimax",
+        voice.id,
+        voice.shown_name,
+        design_rev=design_revision(library, voice.id),
+    )
+    service.store.set_row_audio(row["id"], "rows/a.wav", "k1")
+
+    detail = service.detail(project_id)
+    assert service.store.row(row["id"])["status"] == "audio"
+    assert detail["voices"]["旁白"]["design_rev"] == design_revision(library, voice.id)
+
+    # 改描述：这颗音色的声音变了，行过期（合成时会重做）。
+    library.update_voice(voice.id, {"description": "年轻僧徒，口吃，声音更沉"})
+    service.detail(project_id)
+    assert service.store.row(row["id"])["status"] == "stale"
+    assert service.store.voice_map(project_id)["旁白"]["design_rev"] == design_revision(
+        library, voice.id
+    )
+
+    # 版本已对齐：再打开详情不会反复作废。
+    service.detail(project_id)
+    assert service.store.row(row["id"])["status"] == "stale"
+
+
+def test_audio_key_tracks_design_revision() -> None:
+    """设计描述进指纹：同一颗音色改了描述就是另一份产物。"""
+    from app.producers.builtin.audiobook.fingerprint import audio_key_v2
+
+    base = {"text": "他说。", "engine": "mimo", "voice_id": "mimo:我_设计", "emotion": ""}
+    assert audio_key_v2(**base, design="aaa") != audio_key_v2(**base, design="bbb")
+    # 不是设计音色（没有版本）时键不变，其余音色不受这次改动影响。
+    assert audio_key_v2(**base) == audio_key_v2(**base, design="")
+
+
+def test_ai_scope_narrows_candidate_pool(
+    tmp_path, library, seed_platform_voice, monkeypatch
+) -> None:
+    """AI 匹配的范围只收窄候选池：范围空到没有音色就当场报错。"""
+    import pytest
+
+    from app.producers.builtin.audiobook.assist import voice_assign as voice_assign_task
+    from app.producers.builtin.audiobook.assist.voice_assign import VoiceAssignTask
+    from app.producers.builtin.audiobook.pipeline import AudiobookService
+    from app.usecase.assist import AssistContext, AssistError
+
+    monkeypatch.setattr(voice_assign_task, "engine_caps", _ready_minimax)
+    seed_platform_voice()
+    service = AudiobookService(tmp_path)
+    project = service.create("样书", SAMPLE)
+    service.split_project(project["id"], "general")
+    service.split_sentences(project["id"])
+
+    def context(scope: list[str]) -> AssistContext:
+        return AssistContext(
+            service=service,
+            library=library,
+            settings=service.settings,
+            project_id=project["id"],
+            body={"scope": scope},
+        )
+
+    with pytest.raises(AssistError, match="所选范围"):
+        VoiceAssignTask().build(context(["engine:nothere"]))
+    prepared = VoiceAssignTask().build(context(["engine:minimax"]))
+    assert [candidate.voice.source for candidate in prepared.candidate_map.values()] == [
+        "minimax"
+    ]
 
 
 def test_row_params_are_per_row_and_validated(client) -> None:

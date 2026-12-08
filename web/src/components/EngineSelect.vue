@@ -17,6 +17,13 @@
     @keydown="onKeydown"
     @wheel="onWheel"
   >
+    <span
+      v-if="showsAvailability"
+      class="engine-dot"
+      :class="{ 'is-on': currentOption && currentOption.available }"
+      :title="currentOption && currentOption.available ? '此刻可用' : '未启动'"
+      aria-hidden="true"
+    />
     <span class="engine-select-label">{{ currentLabel }}</span>
     <span class="engine-select-arrow" aria-hidden="true" />
   </button>
@@ -44,6 +51,12 @@
           @click="pick(item.key)"
         >
           <Check v-if="item.key === value" :size="12" :stroke-width="2.2" aria-hidden="true" />
+          <span
+            v-if="item.available !== undefined"
+            class="engine-dot"
+            :class="{ 'is-on': item.available }"
+            aria-hidden="true"
+          />
           <span>{{ item.label }}</span>
         </button>
       </li>
@@ -77,10 +90,14 @@ const emit = defineEmits(['change', 'open'])
 // Array 型 prop 推出来是 unknown[]；按真实形状收窄一次。
 const optionList = computed(() => /** @type {any[]} */ (props.options))
 
-const currentLabel = computed(() => {
-  const found = optionList.value.find((item) => item.key === props.value)
-  return found?.label || props.value || '—'
-})
+const currentOption = computed(
+  () => optionList.value.find((item) => item.key === props.value) || null
+)
+
+const currentLabel = computed(() => currentOption.value?.label || props.value || '—')
+
+/** 选项带 ``available`` 才画状态点：其它下拉（方式、样例）没有这一维。 */
+const showsAvailability = computed(() => currentOption.value?.available !== undefined)
 
 const trigger = ref(/** @type {any} */ (null))
 const menu = ref(/** @type {any} */ (null))
@@ -264,6 +281,19 @@ onBeforeUnmount(close)
 .engine-select:disabled {
   opacity: 0.55;
   cursor: default;
+}
+/* 引擎此刻能不能用：实心 = 在跑，空心 = 未启动。与引擎清单同一个判据。 */
+.engine-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--sh-text-4);
+}
+.engine-dot.is-on {
+  background: var(--sh-ok);
+  box-shadow: none;
 }
 .engine-select-label {
   flex: 1;

@@ -84,6 +84,9 @@ class AudiobookService:
     ) -> None:
         self.root = root
         self.store = AudiobookStore(root)
+        #: 音色库（设计音色的描述版本在它那儿）。由宿主在启用插件后挂上；
+        #: 没挂时详情与计划不会做设计版本比对，其余一切照旧。
+        self.library: Any = None
         #: 每次现读：设置页改完立即生效，不必重启。测试直接构造时用默认配置。
         self._settings = settings or AudiobookSettings
         #: 运行中的后台任务：事件循环只弱引用 task，这里必须自己持有。
@@ -165,6 +168,7 @@ class AudiobookService:
                 words=words,
                 identity=identity,
                 version=int(row.get("audio_key_v") or 1),
+                design=str(mapping.get("design_rev") or ""),
                 revision=revision,
             )
             if key != row["audio_key"]:
@@ -191,12 +195,13 @@ class AudiobookService:
         return sorted(chapters)
 
     def chapter_voice_rows(self, project_id: str) -> dict[str, dict[str, str]]:
-        """按章指定的旁白音色；这本书已有具名角色时不用它（分配表那时按角色走）。
+        """按章指定的旁白音色；这本书有对白时不用它（分配表那时按角色走）。
 
-        这样一张分配表只有一种读法：有角色就按角色，没有就按章；不会出现
-        「改的是角色，发的是别的章」这种看不见的覆盖。
+        拆分没识别出对白时，整本书只有一个念法，分配表按章列行；一旦出现对白行，
+        就按角色配。这样一张分配表只有一种读法：有对白就按角色，没有就按章；不会
+        出现「改的是角色，发的是别的章」这种看不见的覆盖。
         """
-        if self.store.has_named_speakers(project_id):
+        if self.store.has_dialogue(project_id):
             return {}
         return self.store.chapter_voice_map(project_id)
 
@@ -208,8 +213,8 @@ class AudiobookService:
     ) -> dict[str, str] | None:
         """这一行实际使用的音色：章级音色生效时按章，否则按说话人。
 
-        章级音色只在书里没有具名角色时生效（``chapter_voice_rows`` 已把关），
-        所以此时整章的行都归这一颗，包括拆句留下的「对话」占位行。
+        章级音色只在全书没有对白时生效（``chapter_voice_rows`` 已把关），
+        所以此时整章的行都归这一颗。
         """
         if chapter_voices:
             override = chapter_voices.get(str(row.get("chapter_id") or ""))
@@ -217,8 +222,52 @@ class AudiobookService:
                 return override
         return voices.get(row["speaker"] or NARRATOR)
 
+    def attach_library(self, library: Any) -> None:
+        """挂上音色库：设计音色的描述版本要靠它读，其余路径不依赖它。"""
+        self.library = library
+
+
+    def _refresh_design_revisions(self, project_id: str) -> None:
+        """设计音色改了描述：把用到它的行标成过期，并记下新的版本。
+
+        描述是设计音色唯一的凭据，改一个字声音就变了。版本进了合成指纹，
+        所以这里只需要把版本对齐：对不上的那几处先作废，合成时自然会重做。
+        """
+        if self.library is None:
+            return
+        from app.producers.builtin.audiobook.assist import voice_assign
+
+        voices = self.store.voice_map(project_id)
+        revised: dict[str, str] = {}
+        for speaker, mapping in voices.items():
+            voice_id = str(mapping.get("voice_id") or "")
+            if not voice_id:
+                continue
+            rev = voice_assign.design_revision(self.library, voice_id)
+            if rev != str(mapping.get("design_rev") or ""):
+                revised[speaker] = rev
+        if revised:
+            self.store.set_voice_design_revisions(project_id, revised)
+            self.store.invalidate_speakers(project_id, list(revised))
+
+        chapter_voices = self.chapter_voice_rows(project_id)
+        revised_chapters: dict[str, str] = {}
+        for chapter_id, mapping in chapter_voices.items():
+            voice_id = str(mapping.get("voice_id") or "")
+            if not voice_id:
+                continue
+            rev = voice_assign.design_revision(self.library, voice_id)
+            if rev != str(mapping.get("design_rev") or ""):
+                revised_chapters[chapter_id] = rev
+        if revised_chapters:
+            self.store.set_chapter_design_revisions(project_id, revised_chapters)
+            self.store.invalidate_chapters(project_id, list(revised_chapters))
+
+
     def detail(self, project_id: str) -> dict[str, Any]:
-        # 先结算过期音频：改回去的行在这里就恢复成「已生成」，统计不会虚报待生成。
+        # 设计音色的描述改了：先把版本对齐并把这几处作废，再结算过期音频。
+        self._refresh_design_revisions(project_id)
+        # 结算过期音频：改回去的行在这里就恢复成「已生成」，统计不会虚报待生成。
         self._settle_stale(project_id)
         # 一次性读完：每条新连接第一次查询都要重读 schema，六条查询各开各的连接
         # 在 19 MB 的库上要多花三十多毫秒。
@@ -924,6 +973,8 @@ class AudiobookService:
         return await self.audio.retry_row(project_id=project_id, row_id=row_id, library=library)
 
     def prepare_audio(self, project_id: str) -> AudioPlan:
+        # 计划前对齐设计版本：刚改过描述的书，这一版就该重做。
+        self._refresh_design_revisions(project_id)
         return self.audio.prepare_audio(project_id=project_id)
 
     def start_audio(self, project_id: str, library: Any) -> dict[str, Any]:

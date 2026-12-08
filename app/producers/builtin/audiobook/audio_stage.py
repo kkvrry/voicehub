@@ -79,6 +79,7 @@ def row_key(
     identity: str,
     version: int,
     revision: str = "",
+    design: str = "",
 ) -> str:
     """一行的合成指纹；``version`` 由行上存的 ``audio_key_v`` 决定。
 
@@ -98,6 +99,7 @@ def row_key(
             params=params,
             sample=sample_key(mapping),
             pron=pronunciation.matches(text),
+            design=design,
         )
     return audio_key(
         text=text,
@@ -312,7 +314,14 @@ class AudioStage:
                 if identity is None:
                     identity = voice_identity(engine)
                     identities[engine_key] = identity
-                key = row_key(row, mapping, words=words, identity=identity, version=2)
+                key = row_key(
+                    row,
+                    mapping,
+                    words=words,
+                    identity=identity,
+                    version=2,
+                    design=str(mapping.get("design_rev") or ""),
+                )
                 # 被顶掉的行旧指纹照样对得上，但文件里已经是别人的声音；
                 # 失败行不自动恢复，重跑合成时必须再次尝试。
                 if (
@@ -644,7 +653,14 @@ class AudioStage:
 
         engine = engines_uc.detect_engine(str(mapping["engine"]))
         identity = voice_identity(engine) if engine is not None else ""
-        key = row_key(row, mapping, words=words, identity=identity, version=2)
+        key = row_key(
+            row,
+            mapping,
+            words=words,
+            identity=identity,
+            version=2,
+            design=str(mapping.get("design_rev") or ""),
+        )
         root = self.svc.project_folder(project_id)
         folder = root / "audio" / chapter["id"]
         folder.mkdir(parents=True, exist_ok=True)

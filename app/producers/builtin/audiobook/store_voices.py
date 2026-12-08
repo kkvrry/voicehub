@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Mapping
 from typing import Any
 
 from app.producers.builtin.audiobook.store_helpers import (
@@ -122,6 +123,7 @@ class _VoicesStoreMixin:
         *,
         sample_mode: str = "emotion",
         sample_file: str = "",
+        design_rev: str = "",
     ) -> None:
         """指定角色音色。``sample_mode``：``emotion`` 按行情绪匹配样例 / ``fixed`` 钉住一条。
 
@@ -131,12 +133,21 @@ class _VoicesStoreMixin:
         with self._conn() as conn:
             conn.execute(
                 "INSERT INTO voices(project_id, speaker, engine, voice_id, voice_name,"
-                " sample_mode, sample_file) VALUES(?,?,?,?,?,?,?)"
+                " sample_mode, sample_file, design_rev) VALUES(?,?,?,?,?,?,?,?)"
                 " ON CONFLICT(project_id, speaker) DO UPDATE SET"
                 " engine = excluded.engine, voice_id = excluded.voice_id,"
                 " voice_name = excluded.voice_name, sample_mode = excluded.sample_mode,"
-                " sample_file = excluded.sample_file",
-                (project_id, speaker, engine, voice_id, voice_name, sample_mode, sample_file),
+                " sample_file = excluded.sample_file, design_rev = excluded.design_rev",
+                (
+                    project_id,
+                    speaker,
+                    engine,
+                    voice_id,
+                    voice_name,
+                    sample_mode,
+                    sample_file,
+                    design_rev,
+                ),
             )
 
 
@@ -153,8 +164,8 @@ class _VoicesStoreMixin:
             existing = {
                 str(row["speaker"]): row
                 for row in conn.execute(
-                    "SELECT speaker, engine, voice_id, voice_name, sample_mode, sample_file"
-                    " FROM voices WHERE project_id = ?",
+                    "SELECT speaker, engine, voice_id, voice_name, sample_mode, sample_file,"
+                    " design_rev FROM voices WHERE project_id = ?",
                     (project_id,),
                 ).fetchall()
             }
@@ -169,13 +180,16 @@ class _VoicesStoreMixin:
                 sample_mode = str(item.get("sample_mode") or "emotion")
                 sample_file = str(item.get("sample_file") or "")
                 reason = str(item.get("reason") or "").strip()
+                design_rev = str(item.get("design_rev") or "")
                 conn.execute(
                     "INSERT INTO voices(project_id, speaker, engine, voice_id, voice_name,"
-                    " sample_mode, sample_file, reason) VALUES(?,?,?,?,?,?,?,?)"
+                    " sample_mode, sample_file, reason, design_rev)"
+                    " VALUES(?,?,?,?,?,?,?,?,?)"
                     " ON CONFLICT(project_id, speaker) DO UPDATE SET"
                     " engine = excluded.engine, voice_id = excluded.voice_id,"
                     " voice_name = excluded.voice_name, sample_mode = excluded.sample_mode,"
                     " sample_file = excluded.sample_file,"
+                    " design_rev = excluded.design_rev,"
                     # 带了新的依据就替换；没带就留着——描述属于角色，不随音色作废。
                     " reason = CASE"
                     "   WHEN excluded.reason <> '' THEN excluded.reason"
@@ -189,6 +203,7 @@ class _VoicesStoreMixin:
                         sample_mode,
                         sample_file,
                         reason,
+                        design_rev,
                     ),
                 )
                 old = existing.get(speaker)
@@ -198,7 +213,8 @@ class _VoicesStoreMixin:
                     str(old["voice_name"]),
                     str(old["sample_mode"]),
                     str(old["sample_file"]),
-                ) != (engine, voice_id, voice_name, sample_mode, sample_file):
+                    str(old["design_rev"] or ""),
+                ) != (engine, voice_id, voice_name, sample_mode, sample_file, design_rev):
                     changed.append(speaker)
             return changed
 
@@ -214,6 +230,8 @@ class _VoicesStoreMixin:
                 "voice_name": row["voice_name"],
                 "sample_mode": row["sample_mode"] or "emotion",
                 "sample_file": row["sample_file"] or "",
+                # 设计音色的描述版本：描述变了这颗音色就变了，指纹跟着变。
+                "design_rev": row["design_rev"] or "",
                 # AI 给这个角色写的音色描述；空 = 还没写过。换音色不清它。
                 "reason": row["reason"] or "",
             }
@@ -224,10 +242,10 @@ class _VoicesStoreMixin:
     def chapter_voice_map(
         self, project_id: str, conn: sqlite3.Connection | None = None
     ) -> dict[str, dict[str, str]]:
-        """按章指定的旁白音色：章 id → 映射（没有单独指定过的章不在里面）。"""
+        """按章指定的音色：章 id → 映射（没有单独指定过的章不在里面）。"""
         rows = self._query(
-            "SELECT chapter_id, engine, voice_id, voice_name, sample_mode, sample_file"
-            " FROM chapter_voices WHERE project_id = ?",
+            "SELECT chapter_id, engine, voice_id, voice_name, sample_mode, sample_file,"
+            " design_rev FROM chapter_voices WHERE project_id = ?",
             (project_id,),
             conn,
         )
@@ -238,18 +256,23 @@ class _VoicesStoreMixin:
                 "voice_name": row["voice_name"],
                 "sample_mode": row["sample_mode"] or "emotion",
                 "sample_file": row["sample_file"] or "",
+                "design_rev": row["design_rev"] or "",
             }
             for row in rows
         }
 
 
-    def has_named_speakers(self, project_id: str) -> bool:
-        """这本书有没有识别出具名角色；没有时分配表按章列行。"""
+    def has_dialogue(self, project_id: str) -> bool:
+        """这本书有没有对白行；拆分没识别出对白时，分配表按章列行。
+
+        判据与 ``chapters`` 的 ``dialogue`` 列同一句（说话人非空、非旁白），
+        前端读的就是那份统计，两边不会各说一套。
+        """
         return bool(
             self._query(
                 "SELECT 1 AS found FROM rows r JOIN chapters c ON c.id = r.chapter_id"
                 " WHERE c.project_id = ?"
-                " AND COALESCE(r.speaker, '') NOT IN ('', '旁白', '对话', '未知')"
+                " AND COALESCE(r.speaker, '') NOT IN ('', '旁白')"
                 " LIMIT 1",
                 (project_id,),
             )
@@ -259,7 +282,7 @@ class _VoicesStoreMixin:
     def set_chapter_voices(
         self, project_id: str, assignments: list[dict[str, Any]]
     ) -> list[str]:
-        """按章写旁白音色，返回真正变化的章 id。
+        """按章写音色，返回真正变化的章 id。
 
         第一次只为某一章指定时，其余各章沿用这颗音色——用户只挑一次就够；
         书里已有章级音色后再改一章，只改这一章，其余章保持当前的生效音色，
@@ -283,6 +306,7 @@ class _VoicesStoreMixin:
                     "voice_name": row["voice_name"],
                     "sample_mode": row["sample_mode"] or "emotion",
                     "sample_file": row["sample_file"] or "",
+                    "design_rev": row["design_rev"] or "",
                 }
                 for row in conn.execute(
                     "SELECT * FROM chapter_voices WHERE project_id = ?", (project_id,)
@@ -303,6 +327,7 @@ class _VoicesStoreMixin:
                     "voice_name": str(item.get("voice_name") or ""),
                     "sample_mode": str(item.get("sample_mode") or "emotion"),
                     "sample_file": str(item.get("sample_file") or ""),
+                    "design_rev": str(item.get("design_rev") or ""),
                 }
             default = next(
                 (existing[cid] for cid in chapters if existing.get(cid, {}).get("voice_id")),
@@ -330,11 +355,12 @@ class _VoicesStoreMixin:
                     continue
                 conn.execute(
                     "INSERT INTO chapter_voices(project_id, chapter_id, engine, voice_id,"
-                    " voice_name, sample_mode, sample_file) VALUES(?,?,?,?,?,?,?)"
+                    " voice_name, sample_mode, sample_file, design_rev)"
+                    " VALUES(?,?,?,?,?,?,?,?)"
                     " ON CONFLICT(project_id, chapter_id) DO UPDATE SET"
                     " engine = excluded.engine, voice_id = excluded.voice_id,"
                     " voice_name = excluded.voice_name, sample_mode = excluded.sample_mode,"
-                    " sample_file = excluded.sample_file",
+                    " sample_file = excluded.sample_file, design_rev = excluded.design_rev",
                     (
                         project_id,
                         chapter_id,
@@ -343,6 +369,7 @@ class _VoicesStoreMixin:
                         after["voice_name"],
                         after["sample_mode"],
                         after["sample_file"],
+                        after.get("design_rev") or "",
                     ),
                 )
             return changed
@@ -377,14 +404,13 @@ class _VoicesStoreMixin:
     def invalidate_chapters(self, project_id: str, chapter_ids: list[str]) -> None:
         """换章级音色：只作废这些章里的行与章成品，别的章不动。
 
-        没有具名角色时章级音色管整章；有具名角色时只影响占位说话人的行。
+        章级音色只在全书没有对白时生效；有对白时这张表不参与合成，
+        改了也不影响任何行，直接返回。
         音频留着不删：换回原音色时指纹又能对上，行自动恢复成「已生成」。
         """
         ids = [str(item) for item in chapter_ids if str(item).strip()]
-        if not ids:
+        if not ids or self.has_dialogue(project_id):
             return
-        # 没有具名角色时，章级音色对整章的行都生效；有具名角色时只动占位旁白行。
-        named = self.has_named_speakers(project_id)
         with self._conn() as conn:
             for start in range(0, len(ids), 500):
                 chunk = ids[start : start + 500]
@@ -395,12 +421,7 @@ class _VoicesStoreMixin:
                     "   WHEN audio <> '' THEN 'stale'"
                     "   WHEN status IN ('audio', 'failed') THEN 'analyzed'"
                     "   ELSE status END"
-                    f" WHERE chapter_id IN ({marks})"
-                    + (
-                        ""
-                        if not named
-                        else " AND COALESCE(speaker, '') IN ('', '旁白', '对话', '未知')"
-                    ),
+                    f" WHERE chapter_id IN ({marks})",
                     chunk,
                 )
                 conn.execute(
@@ -440,6 +461,33 @@ class _VoicesStoreMixin:
                 ],
             )
         return len(items)
+
+
+    def set_voice_design_revisions(
+        self, project_id: str, revisions: Mapping[str, str]
+    ) -> None:
+        """记下角色音色的设计版本（描述正文的短哈希）；空串 = 不是设计音色。"""
+        if not revisions:
+            return
+        with self._conn() as conn:
+            conn.executemany(
+                "UPDATE voices SET design_rev = ? WHERE project_id = ? AND speaker = ?",
+                [(rev, project_id, speaker) for speaker, rev in revisions.items()],
+            )
+
+
+    def set_chapter_design_revisions(
+        self, project_id: str, revisions: Mapping[str, str]
+    ) -> None:
+        """记下章级音色的设计版本；章的键是章 id。"""
+        if not revisions:
+            return
+        with self._conn() as conn:
+            conn.executemany(
+                "UPDATE chapter_voices SET design_rev = ?"
+                " WHERE project_id = ? AND chapter_id = ?",
+                [(rev, project_id, chapter_id) for chapter_id, rev in revisions.items()],
+            )
 
 
     def invalidate_speaker(self, project_id: str, speaker: str) -> None:

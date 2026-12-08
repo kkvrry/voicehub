@@ -631,7 +631,7 @@ import SpeakerField from './SpeakerField.vue'
 import VoiceToolsDialog from './VoiceToolsDialog.vue'
 import { confirmAction } from './confirm'
 import { useSettingsStore } from '../../store/settings'
-import { namedSpeakersOf, rolesOf } from './assign'
+import { chapterScopeOf, rolesOf } from './assign'
 import { chapterVisible, filterRows, isBroken, UNASSIGNED_SPEAKER } from './visible'
 import {
   autoMergeAllRows,
@@ -1811,11 +1811,8 @@ const chapterAudioUrl = computed(() => {
 const voiceOf = computed(() => detail.value?.voices || {})
 const chapterVoiceOf = computed(() => detail.value?.chapter_voices || {})
 
-/** 没有识别出角色时，分配表按章列行：旁白没有角色可挑，读者只关心每章是谁念。 */
-const chapterScope = computed(() => {
-  const value = detail.value
-  return Boolean(value && !namedSpeakersOf(value).length && (value.chapters || []).length)
-})
+/** 拆分没识别出对白时，分配表按章列行：整本只有一个念法，读者只关心每章是谁念。 */
+const chapterScope = computed(() => chapterScopeOf(detail.value))
 
 /** 未单独指定过的章沿用的那颗音色：按章序取第一个已有音色的章。 */
 const chapterDefaultVoice = computed(() => {

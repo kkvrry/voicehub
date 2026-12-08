@@ -7,7 +7,7 @@ import { reactive, watch } from 'vue'
 import { downloadBlob } from '../../api'
 import { actions, say, store } from '../../store'
 import * as api from './api'
-import { namedSpeakersOf } from './assign'
+import { hasDialogueOf } from './assign'
 
 export const state = reactive({
   loaded: false,
@@ -64,12 +64,12 @@ watch(
   { flush: 'sync' }
 )
 
-// 「指定音色」的入口文案跟着分配表的读法走：有角色就是角色，没有就是章节。
+// 「指定音色」的入口文案跟着分配表的读法走：有对白就是角色，没有就是章节。
 watch(
   () => state.detail,
   (detail) => {
     if (!detail) return
-    store.assignTarget = namedSpeakersOf(detail).length ? '角色' : '某一章'
+    store.assignTarget = hasDialogueOf(detail) ? '角色' : '某一章'
   },
   { immediate: true }
 )
@@ -518,6 +518,30 @@ export async function runAssist(task, body = {}) {
   return api.assist(key(), task, { project_id: detail.id, ...body })
 }
 
+/** 最近一次确认的分配范围：两个入口、单行重挑共用，换项目不清。 */
+export const scopeState = reactive({
+  /** 全部音色库；为假时只看 ``items`` 里的目录。 */
+  all: true,
+  /** 已选范围块：``{ key, name, count }``，键形如 ``local:<目录>`` / ``engine:<引擎>``。 */
+  items: /** @type {any[]} */ ([]),
+})
+
+/** 范围 → 请求体里的 ``scope``；``'all'`` 与不传范围等价。 */
+export function scopeTokens() {
+  return scopeState.all ? ['all'] : scopeState.items.map(/** @param {any} item */ (item) => item.key)
+}
+
+/**
+ * 一次随机分配：规则在服务端，返回与 AI 提案同一形状的预览。
+ *
+ * @param {any} body
+ */
+export async function randomAssign(body) {
+  const detail = state.detail
+  if (!detail) throw new Error('还没有打开项目。')
+  return api.randomVoices(key(), detail.id, body)
+}
+
 /**
  * 应用分配（AI 建议或手动改的）；``overwrite`` 为真时允许改写已有音色的角色。
  *
@@ -546,7 +570,7 @@ export async function assignVoices(assignments, overwrite = false) {
 }
 
 /**
- * 按章应用旁白音色（未识别出角色时的分配表）。
+ * 按章应用音色（全书没有对白时的分配表）。
  *
  * @param {any} assignments
  */

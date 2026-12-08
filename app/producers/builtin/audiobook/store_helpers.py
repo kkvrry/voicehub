@@ -33,6 +33,8 @@ def _voice_tuple(value: dict[str, Any] | None) -> tuple[str, ...] | None:
         str(value.get("voice_name") or ""),
         str(value.get("sample_mode") or "emotion"),
         str(value.get("sample_file") or ""),
+        # 同一颗音色换描述也是换声音：设计版本进比较键，否则「重新设计」不算变化。
+        str(value.get("design_rev") or ""),
     )
 
 

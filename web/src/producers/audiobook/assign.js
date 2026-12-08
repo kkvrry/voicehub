@@ -5,18 +5,27 @@
 // 各自只画自己的样子。判据分成两份，迟早一边允许的引擎另一边不认。
 import { store } from '../../store'
 
-/** 拆句与分析留下的占位说话人：它们不是书里的角色。 */
+/** 拆句与分析留下的占位说话人：它们不是书里的角色，不交给 AI 匹配。 */
 export const PLACEHOLDER_SPEAKERS = new Set(['对话', '未知'])
 
 /**
- * 这本书识别出的具名角色：只剩占位说话人时，分配表按章列行。
+ * 这本书有没有对白行：拆分没识别出对白时，分配表按章列行。
+ *
+ * 判据与后端 ``chapters`` 的 ``dialogue`` 列同一句，读详情里的那份统计。
  *
  * @param {any} detail
  */
-export function namedSpeakersOf(detail) {
-  return (detail?.speakers || []).filter(
-    /** @param {any} item */ (item) => !PLACEHOLDER_SPEAKERS.has(item.speaker)
-  )
+export function hasDialogueOf(detail) {
+  return Number(detail?.stats?.dialogue || 0) > 0
+}
+
+/**
+ * 分配表的读法：全书没有对白 → 一行一章；有对白 → 一行一个角色。
+ *
+ * @param {any} detail
+ */
+export function chapterScopeOf(detail) {
+  return Boolean(detail && !hasDialogueOf(detail) && (detail.chapters || []).length)
 }
 
 /**

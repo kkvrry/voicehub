@@ -281,7 +281,11 @@ def create_app(*, host: str | None = None) -> FastAPI:
         # 没拿到数据目录锁（已有实例在跑）时也不起：第二个进程只该退出，不该抢占
         # 同一份库、拉起第二套本机服务。
         if not _LOCKED_OUT and is_enabled(plugin.key):
-            runtime.get()
+            started = runtime.get()
+            # 有生产方要读音色库（有声书的详情要判断设计音色有没有改过描述）。
+            attach = getattr(started, "attach_library", None)
+            if callable(attach):
+                attach(service)
     # 扫描后置任务：有声书把目录移动后失效的本地音色引用按唯一同名重绑回项目。
     for plugin in plugins:
         after_scan = getattr(plugin, "after_library_scan", None)

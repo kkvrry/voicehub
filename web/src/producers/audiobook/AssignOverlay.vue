@@ -20,10 +20,10 @@ import { computed, ref, watch } from 'vue'
 import { say, store } from '../../store'
 import AssignVoiceDialog from '../../components/VoiceAssignDialog.vue'
 import {
+  chapterScopeOf,
   engineForAssign,
   engineLabelForVoice,
   enginesForVoice,
-  namedSpeakersOf,
   rolesOf,
 } from './assign'
 import { assignChapterVoice, assignVoice, ensureDetail, state } from './store'
@@ -31,13 +31,10 @@ import { assignChapterVoice, assignVoice, ensureDetail, state } from './store'
 const target = ref(/** @type {any} */ (null))
 const open = ref(false)
 
-/** 没识别出角色时，弹窗与分配表一样按章列行：一行一章，旁白不再单列。 */
-const chapterScope = computed(() => {
-  const detail = state.detail
-  return Boolean(detail && !namedSpeakersOf(detail).length && (detail.chapters || []).length)
-})
+/** 拆分没识别出对白时，弹窗与分配表一样按章列行：一行一章。 */
+const chapterScope = computed(() => chapterScopeOf(state.detail))
 
-/** 目标名单来自当前项目的详情：有角色按角色，没有就按章。 */
+/** 目标名单来自当前项目的详情：有对白按角色，没有就按章。 */
 const roles = computed(() => {
   const detail = state.detail
   if (!detail) return []

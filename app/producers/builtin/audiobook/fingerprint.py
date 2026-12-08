@@ -115,6 +115,7 @@ def audio_key_v2(
     params: dict[str, Any] | None = None,
     sample: str = "",
     pron: str = "",
+    design: str = "",
 ) -> str:
     """第二版合成指纹：只把"真的会改变这一行声音"的东西算进来。
 
@@ -125,11 +126,16 @@ def audio_key_v2(
     - ``identity`` 是引擎身份（插件版本 + 模型 / 后端，有就带上）：换模型、升级
       插件后旧音频不该继续冒充新产物。
 
+    ``design`` 是设计音色的描述版本：描述就是这颗音色唯一的凭据，改一个字
+    声音就变了，旧音频不能算数。别的音色没有这一维，键与从前一致。
+
     ``fmt`` 不再进键（容器由引擎决定，由落盘文件名体现）；旧行继续用 v1 比对，
     懒迁移见 ``audio_stage._audio_plan``。
     """
     extra = json.dumps(params or {}, ensure_ascii=False, sort_keys=True)
     raw = f"{text}\x1f{engine}\x1f{identity}\x1f{voice_id}\x1f{emotion}\x1f{sample}\x1f{extra}"
+    if design:
+        raw = f"{raw}\x1fdesign:{design}"
     if pron:
         raw = f"{raw}\x1fpron:{pron}"
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
