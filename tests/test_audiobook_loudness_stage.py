@@ -317,7 +317,8 @@ def test_cancel_mid_merge_keeps_previous_product(tmp_path: Path, monkeypatch) ->
 
     def run() -> None:
         try:
-            svc.merge(project_id, chapter["id"])
+            # 输入与上一版一致：不强制重做就会走跳过分支，到不了 _concat。
+            svc.merge(project_id, chapter["id"], force=True)
         except BaseException as exc:  # noqa: BLE001
             errors.append(exc)
 

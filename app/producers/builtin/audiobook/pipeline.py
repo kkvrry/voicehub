@@ -45,8 +45,12 @@ from app.producers.builtin.audiobook.rules import (
     NARRATOR,
 )
 from app.producers.builtin.audiobook.settings import AudiobookSettings
+from app.producers.builtin.audiobook.steps import STAGE_LABELS, merge_state_of, project_steps
 from app.producers.builtin.audiobook.store import AudiobookStore
 from app.producers.builtin.audiobook.text_stage import TextStage
+from app.usecase import asr as asr_uc
+from app.usecase import assist as assist_uc
+from app.usecase import engines as engines_uc
 from app.usecase import pronunciation
 
 __all__ = ["NARRATOR", "AudiobookService"]
@@ -284,11 +288,61 @@ class AudiobookService:
             voices = self.store.voice_map(project_id, conn)
             chapter_voices = self.store.chapter_voice_map(project_id, conn)
             job = self.store.latest_job(project_id, conn)
+            # 合并状态判据用的轻量行清单：与章节聚合同一次连接取齐，不逐章查库。
+            signature_rows = self.store.signature_rows(project_id, conn)
         for chapter in chapters:
             chapter["broken"] = broken.get(str(chapter["id"]), 0)
             chapter["speakers"] = chapter_roles.get(str(chapter["id"]), [])
-        done = sum(1 for chapter in chapters if chapter["stage"] == "merged")
+        kind = str(project.get("kind") or "book")
+        settings = self.settings
+        plan_rows = (
+            self.loudness.plan(self.project_folder(project_id)).get("rows", {})
+            if settings.row_balance_enabled
+            else {}
+        )
+        by_chapter: dict[str, list[dict[str, Any]]] = {}
+        for row in signature_rows:
+            by_chapter.setdefault(str(row["chapter_id"]), []).append(row)
+        for chapter in chapters:
+            chapter["merge_state"] = merge_state_of(
+                chapter,
+                by_chapter.get(str(chapter["id"]), []),
+                settings=settings,
+                kind=kind,
+                plan_rows=plan_rows,
+            )
+            label = STAGE_LABELS.get(
+                str(chapter["stage"] or ""), str(chapter["stage"] or "")
+            )
+            # 合过早先几行、或输入已变的章：目录里还写「已合并」会误导，按实际状态标。
+            if label == "已合并" and chapter["merge_state"] == "outdated":
+                label = "需重做"
+            chapter["stage_label"] = label
+        running_kind = ""
+        if job and job["state"] in ("running", "cancelling"):
+            running_kind = str(job["kind"] or "")
         source_text = str(project.get("source") or "")
+        source_chars = count_chars(source_text)
+        analysis_status = {"ready": True, "note": ""}
+        if any(int(item.get("dialogue") or 0) for item in chapters):
+            analysis_status = assist_uc.status(settings)
+        steps_payload = project_steps(
+            kind=kind,
+            source_chars=source_chars,
+            chapters=chapters,
+            rows=signature_rows,
+            settings=settings,
+            voices=voices,
+            chapter_voices=chapter_voices,
+            running=running_kind,
+            merge_running=self.output.in_progress(project_id),
+            analysis_ready=bool(analysis_status.get("ready")),
+            analysis_note=str(analysis_status.get("note") or ""),
+            asr_reason=asr_uc.unavailable_reason(),
+            engines_ready=bool(engines_uc.active_engines()),
+        )
+        # 与合并步同一口径：签名对不上的章不算「已合并」（老项目无签名按已合并看待）。
+        done = sum(1 for chapter in chapters if chapter["merge_state"] == "done")
         return {
             # `source` 是整本书原文、`text` 是整章正文：界面都用不上，
             # 放进响应会把首屏撑到十几 MB（45k 行的书实测如此）。
@@ -299,13 +353,15 @@ class AudiobookService:
             },
             # 原文只给统计；正文本身由「分章」面板单独取一次。
             "source": {
-                "chars": count_chars(source_text),
+                "chars": source_chars,
                 "paragraphs": sum(1 for line in source_text.splitlines() if line.strip()),
             },
             "chapters": [
                 {key: value for key, value in chapter.items() if key != "text"}
                 for chapter in chapters
             ],
+            # 步骤契约：静态字段由插件 describe 下发，动态状态由上面算的这一份给。
+            **steps_payload,
             "speakers": speakers,
             "voices": voices,
             "chapter_voices": chapter_voices,
@@ -329,6 +385,8 @@ class AudiobookService:
                 "stale": sum(int(chapter["stale"] or 0) for chapter in chapters),
                 # 预检结论：与 status 正交，同样不与上面几项相加。
                 "suspect": sum(int(chapter["suspect"] or 0) for chapter in chapters),
+                # 已检覆盖：结论对得上当前音频指纹的行数，预检步与契约读它。
+                "checked": sum(int(chapter["checked"] or 0) for chapter in chapters),
             },
         }
 
@@ -1007,8 +1065,11 @@ class AudiobookService:
 
     # ---- 成品（实现见 merge_stage）----------------------------------------
 
-    def merge(self, project_id: str, chapter_id: str) -> dict[str, Any]:
-        return self.output.merge(project_id=project_id, chapter_id=chapter_id)
+    def merge(self, project_id: str, chapter_id: str, force: bool = False) -> dict[str, Any]:
+        return self.output.merge(project_id=project_id, chapter_id=chapter_id, force=force)
+
+    def merge_all(self, project_id: str, force: bool = False) -> dict[str, Any]:
+        return self.output.merge_all(project_id=project_id, force=force)
 
     def chapter_audio(self, project_id: str, chapter_id: str) -> Path:
         return self.output.chapter_audio(project_id=project_id, chapter_id=chapter_id)

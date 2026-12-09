@@ -63,6 +63,8 @@ CREATE TABLE IF NOT EXISTS chapters (
     text TEXT NOT NULL,
     stage TEXT NOT NULL DEFAULT 'chapters',
     audio TEXT NOT NULL DEFAULT '',
+    -- 产出这一版成品时的输入签名（设置 / 行音频清单 / 标签）。空 = 老项目，首次重做。
+    merge_sig TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_chapters_project ON chapters(project_id, ordinal);
@@ -78,6 +80,8 @@ CREATE TABLE IF NOT EXISTS rows (
     emotion_edited INTEGER NOT NULL DEFAULT 0,
     audio TEXT NOT NULL DEFAULT '',
     audio_key TEXT NOT NULL DEFAULT '',
+    -- 落盘签名 ``大小:写入时刻``：详情页判"合并产物是否还代表当前输入"用它，零 IO。
+    audio_sig TEXT NOT NULL DEFAULT '',
     -- 指纹口径：1 = 历史（整张读音表版本），2 = 逐行读音命中 + 引擎身份。
     -- 老行保持 1，第一次生成计划时"不重做、只换键"地升到 2（见 audio_stage）。
     audio_key_v INTEGER NOT NULL DEFAULT 1,
@@ -217,6 +221,9 @@ class AudiobookStore(_RowsStoreMixin, _VoicesStoreMixin):
             conn.execute("ALTER TABLE rows ADD COLUMN emotion_edited INTEGER NOT NULL DEFAULT 0")
         if "audio_key" not in row_columns:
             conn.execute("ALTER TABLE rows ADD COLUMN audio_key TEXT NOT NULL DEFAULT ''")
+        if "audio_sig" not in row_columns:
+            # 老行没有落盘签名：详情页按"可能过期"保守处理，合并入口实测后回填。
+            conn.execute("ALTER TABLE rows ADD COLUMN audio_sig TEXT NOT NULL DEFAULT ''")
         if "audio_key_v" not in row_columns:
             conn.execute("ALTER TABLE rows ADD COLUMN audio_key_v INTEGER NOT NULL DEFAULT 1")
         if "error" not in row_columns:
@@ -229,6 +236,10 @@ class AudiobookStore(_RowsStoreMixin, _VoicesStoreMixin):
             conn.execute("ALTER TABLE rows ADD COLUMN start_ms INTEGER NOT NULL DEFAULT 0")
         if "end_ms" not in row_columns:
             conn.execute("ALTER TABLE rows ADD COLUMN end_ms INTEGER NOT NULL DEFAULT 0")
+        chapter_columns = {row["name"] for row in conn.execute("PRAGMA table_info(chapters)")}
+        if "merge_sig" not in chapter_columns:
+            # 老章没有合并签名：第一次合并按"输入已变"重做一次，之后才谈跳过。
+            conn.execute("ALTER TABLE chapters ADD COLUMN merge_sig TEXT NOT NULL DEFAULT ''")
         # 历史数据：批量改角色时曾把行状态写成非法的 'analysis'（正确是 'analyzed'），
         # 那些行永远不算"已标注"，每次开库顺手订正。
         conn.execute("UPDATE rows SET status = 'analyzed' WHERE status = 'analysis'")
@@ -552,7 +563,9 @@ class AudiobookStore(_RowsStoreMixin, _VoicesStoreMixin):
                    COALESCE(s.failed, 0) AS failed,
                    COALESCE(s.pending, 0) AS pending,
                    COALESCE(s.stale, 0) AS stale,
-                   COALESCE(q2.suspect, 0) AS suspect
+                   COALESCE(s.unlabeled, 0) AS unlabeled,
+                   COALESCE(q2.suspect, 0) AS suspect,
+                   COALESCE(q2.checked, 0) AS checked
             FROM chapters c
             LEFT JOIN (
                 SELECT chapter_id, COUNT(*) AS total,
@@ -564,6 +577,8 @@ class AudiobookStore(_RowsStoreMixin, _VoicesStoreMixin):
                        -- 「未分配」与行表的判据必须同一句：空、未知都算没定人。
                        SUM(CASE WHEN COALESCE(speaker, '') IN ('', '未知') THEN 1 ELSE 0 END)
                            AS unassigned,
+                       -- 还没认人的对白行：分析步据此判"部分完成"。
+                       SUM(CASE WHEN speaker = '对话' THEN 1 ELSE 0 END) AS unlabeled,
                        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,
                        -- 「待生成」：定了人、没失败、但当前没有算数的音频。含两种——
                        -- 从没生成过（text / analyzed）与改过参数后过期（stale）。
@@ -577,9 +592,11 @@ class AudiobookStore(_RowsStoreMixin, _VoicesStoreMixin):
             ) s ON s.chapter_id = c.id
             -- 预检结论跟着那一版音频走：指纹对不上的行按没检过算。
             LEFT JOIN (
-                SELECT r.chapter_id, COUNT(*) AS suspect
+                SELECT r.chapter_id,
+                       SUM(CASE WHEN q.verdict = 'suspect' THEN 1 ELSE 0 END) AS suspect,
+                       COUNT(*) AS checked
                 FROM row_qc q JOIN rows r ON r.id = q.row_id
-                WHERE q.verdict = 'suspect' AND q.audio_key = COALESCE(r.audio_key, '')
+                WHERE q.audio_key = COALESCE(r.audio_key, '')
                 GROUP BY r.chapter_id
             ) q2 ON q2.chapter_id = c.id
             WHERE c.project_id = ?
@@ -646,17 +663,61 @@ class AudiobookStore(_RowsStoreMixin, _VoicesStoreMixin):
             ).fetchone()
         return dict(row) if row else None
 
-    def set_chapter_stage(self, chapter_id: str, stage: str, audio: str = "") -> None:
+    def set_chapter_stage(
+        self,
+        chapter_id: str,
+        stage: str,
+        audio: str = "",
+        *,
+        merge_sig: str | None = None,
+    ) -> None:
+        """改章阶段；``audio`` 非空时一并换路径，``merge_sig`` 非空时一并写签名。
+
+        合并成功要在同一条 UPDATE 里写阶段、路径与签名：拆成两条时中途失败会留下
+        "已合并但没有签名"的章，下次合并白重做一遍。
+        """
+        fields = ["stage = ?", "updated_at = ?"]
+        params: list[Any] = [stage, _now()]
+        if audio:
+            fields.append("audio = ?")
+            params.append(audio)
+        if merge_sig is not None:
+            fields.append("merge_sig = ?")
+            params.append(merge_sig)
+        params.append(chapter_id)
         with self._conn() as conn:
-            if audio:
-                conn.execute(
-                    "UPDATE chapters SET stage = ?, audio = ?, updated_at = ? WHERE id = ?",
-                    (stage, audio, _now(), chapter_id),
-                )
-            else:
-                conn.execute(
-                    "UPDATE chapters SET stage = ?, updated_at = ? WHERE id = ?",
-                    (stage, _now(), chapter_id),
+            conn.execute(f"UPDATE chapters SET {', '.join(fields)} WHERE id = ?", params)
+
+    def set_chapter_merge_sig(self, chapter_id: str, merge_sig: str) -> None:
+        """只换签名：标签重写这类不重编码的路径用它，阶段与成品路径不动。"""
+        with self._conn() as conn:
+            conn.execute(
+                "UPDATE chapters SET merge_sig = ?, updated_at = ? WHERE id = ?",
+                (merge_sig, _now(), chapter_id),
+            )
+
+    def finish_merge(
+        self,
+        chapter_id: str,
+        audio: str,
+        merge_sig: str,
+        row_sigs: list[tuple[str, str]],
+    ) -> None:
+        """合并发布成功：阶段、路径、签名与实测行签名一次提交。
+
+        ``row_sigs`` 是 ``(行 id, 落盘签名)``：合并入口实测文件，与入库值不一致的
+        才传进来，回写后详情页不必再付磁盘 IO。
+        """
+        with self._conn() as conn:
+            conn.execute(
+                "UPDATE chapters SET stage = 'merged', audio = ?, merge_sig = ?,"
+                " updated_at = ? WHERE id = ?",
+                (audio, merge_sig, _now(), chapter_id),
+            )
+            if row_sigs:
+                conn.executemany(
+                    "UPDATE rows SET audio_sig = ? WHERE id = ?",
+                    [(sig, row_id) for row_id, sig in row_sigs],
                 )
 
     def rename_chapter(self, project_id: str, chapter_id: str, title: str) -> None:

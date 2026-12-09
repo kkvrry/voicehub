@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import random
 import re
 import subprocess
@@ -41,7 +42,17 @@ from app.producers.builtin.audiobook.cues import (
     srt_text,
 )
 from app.producers.builtin.audiobook.naming import safe_name
-from app.producers.builtin.audiobook.paths import abs_path
+from app.producers.builtin.audiobook.paths import DirListing, abs_path
+from app.producers.builtin.audiobook.signature import (
+    audio_digest,
+    audio_item,
+    bgm_tracks,
+    file_signatures,
+    merge_parts,
+    merge_settings,
+    merge_signature,
+    tags_snapshot,
+)
 
 if TYPE_CHECKING:
     from app.producers.builtin.audiobook.pipeline import AudiobookService
@@ -361,7 +372,10 @@ class MergeStage:
         self._controls_guard = threading.Lock()
 
     def progress(self, project_id: str) -> dict[str, Any]:
-        return self._progress.get(project_id, {"stage": "idle", "message": "", "done": 0, "total": 0})
+        return self._progress.get(
+            project_id,
+            {"stage": "idle", "message": "", "done": 0, "total": 0, "current": ""},
+        )
 
     def cancel(self, project_id: str) -> bool:
         with self._controls_guard:
@@ -372,9 +386,26 @@ class MergeStage:
         control.stop()
         return True
 
-    def _report(self, project_id: str, stage: str, done: int, total: int, message: str) -> None:
+    def in_progress(self, project_id: str) -> bool:
+        """这个项目是否有一路合并正在跑（同步请求，进度只在内存里）。"""
+        with self._controls_guard:
+            return project_id in self._controls
+
+    def _report(
+        self,
+        project_id: str,
+        stage: str,
+        done: int,
+        total: int,
+        message: str,
+        current: str = "",
+    ) -> None:
         self._progress[project_id] = {
-            "stage": stage, "message": message, "done": done, "total": total,
+            "stage": stage,
+            "message": message,
+            "done": done,
+            "total": total,
+            "current": current,
         }
 
     @property
@@ -870,15 +901,8 @@ class MergeStage:
 
     @staticmethod
     def _bgm_tracks(folder: str) -> list[Path]:
-        base = Path(folder) if folder else None
-        if not base or not base.is_dir():
-            return []
-        tracks = [
-            path
-            for path in base.iterdir()
-            if path.is_file() and path.suffix.lower() in (".mp3", ".wav", ".flac", ".m4a", ".ogg")
-        ]
-        return sorted(tracks, key=lambda path: path.name)
+        """曲目清单的唯一实现在 ``signature.bgm_tracks``：签名与抽曲用同一份。"""
+        return bgm_tracks(folder)
 
     def _write_bgm_version(
         self,
@@ -967,7 +991,7 @@ class MergeStage:
         )
         return target
 
-    def merge(self, project_id: str, chapter_id: str) -> dict[str, Any]:
+    def merge(self, project_id: str, chapter_id: str, force: bool = False) -> dict[str, Any]:
         """合并一章。同一项目同时只允许一路合并：重复提交直接报忙。"""
         lock = _merge_lock(project_id)
         if not lock.acquire(blocking=False):
@@ -975,10 +999,10 @@ class MergeStage:
         control = _MergeControl(project_id)
         with self._controls_guard:
             self._controls[project_id] = control
-        self._report(project_id, "prepare", 0, 0, "准备章节音频")
         try:
-            result = self._merge(project_id, chapter_id, control)
-            self._report(project_id, "done", 1, 1, "合并完成")
+            result = self._merge(project_id, chapter_id, control, force=force)
+            if not result.get("skipped"):
+                self._report(project_id, "done", 1, 1, "合并完成")
             return result
         except MergeCancelled:
             self._report(project_id, "cancelled", 0, 0, "合并已停止")
@@ -991,8 +1015,100 @@ class MergeStage:
                 self._controls.pop(project_id, None)
             lock.release()
 
+    def merge_all(self, project_id: str, force: bool = False) -> dict[str, Any]:
+        """整本合并：按章序串行，签名命中的章直接跳过。
+
+        进度走 ``merge-progress``（``done`` / ``total`` / ``current``），停止走
+        ``merge/cancel``。中途失败保留已完成章节——它们的签名已经写回，再点一次
+        只补剩下的。
+        """
+        lock = _merge_lock(project_id)
+        if not lock.acquire(blocking=False):
+            raise ProducerError("这个项目正在合并，等当前合并结束再试。")
+        control = _MergeControl(project_id)
+        with self._controls_guard:
+            self._controls[project_id] = control
+        finished = 0
+        total = 0
+        current = ""
+        try:
+            self.svc._ensure_idle(project_id)
+            # 改回去的行先结算：过期只是参数变过，文件没动，恢复后这一章可能就齐了。
+            self.svc._settle_stale(project_id)
+            chapters = self.store.chapters(project_id)
+            if not chapters:
+                raise ProducerError("还没有章节。")
+            targets = [
+                item
+                for item in chapters
+                if int(item["rows"] or 0) > 0
+                and int(item["done"] or 0) >= int(item["rows"] or 0)
+            ]
+            if not targets:
+                raise ProducerError("没有可合并的章节：先把各章音频生成完整。")
+            total = len(targets)
+            merged = skipped = retagged = 0
+            for index, chapter in enumerate(targets):
+                control.check()
+                current = str(chapter["title"] or "")
+                self._report(
+                    project_id, "merge", finished, total,
+                    f"正在合并：{current}", current=current,
+                )
+                result = self._merge(
+                    project_id,
+                    str(chapter["id"]),
+                    control,
+                    force=force,
+                    batch=(index + 1, total, current),
+                )
+                if result.get("retagged"):
+                    retagged += 1
+                elif result.get("skipped"):
+                    skipped += 1
+                else:
+                    merged += 1
+                finished += 1
+            self._report(project_id, "done", total, total, "合并完成")
+            CHANNEL.info(
+                f"整本合并完成：{total} 章 · 重做 {merged} · 跳过 {skipped}"
+                f"{f' · 仅重写标签 {retagged}' if retagged else ''}",
+                source="audiobook",
+                project=project_id,
+            )
+            return {
+                "total": total,
+                "done": total,
+                "merged": merged,
+                "skipped": skipped,
+                "retagged": retagged,
+            }
+        except MergeCancelled:
+            self._report(project_id, "cancelled", finished, total, "合并已停止", current=current)
+            raise
+        except Exception as exc:
+            self._report(project_id, "failed", finished, total, str(exc), current=current)
+            if not isinstance(exc, ProducerError):
+                raise
+            # 前置校验就失败（没有章节 / 没有可合并的行）：原话已经说清，不套章节前缀。
+            if not total or not current:
+                raise
+            raise ProducerError(
+                f"「{current}」合并失败（已完成 {finished}/{total} 章）：{exc}"
+            ) from exc
+        finally:
+            with self._controls_guard:
+                self._controls.pop(project_id, None)
+            lock.release()
+
     def _merge(
-        self, project_id: str, chapter_id: str, control: _MergeControl
+        self,
+        project_id: str,
+        chapter_id: str,
+        control: _MergeControl,
+        *,
+        force: bool = False,
+        batch: tuple[int, int, str] | None = None,
     ) -> dict[str, Any]:
         control.check()
         self.svc._ensure_idle(project_id)
@@ -1023,13 +1139,18 @@ class MergeStage:
                     f"本章有 {suspect} 行预检疑似问题，当前已开启「疑似行阻断合并」："
                     "请先处理疑似行或在预检设置中关闭阻断后再合并。"
                 )
-        rows = [
-            row
-            for row in all_rows
-            if row["audio"] and row["status"] != "failed"
+        if not all_rows:
+            raise ProducerError("本章还没有行：先拆句。")
+        # 少一行就少一句正文：整章生成完才合并，绝不拿有音频的那几行凑成品。
+        missing = [
+            row for row in all_rows if not row["audio"] or row["status"] in ("failed", "stale")
         ]
-        if not rows:
-            raise ProducerError("本章还没有已生成的音频。")
+        if missing:
+            raise ProducerError(
+                f"本章 {len(all_rows)} 行里有 {len(missing)} 行没有可用音频："
+                "先把整章生成完再合并，否则成品会缺文本。"
+            )
+        rows = all_rows
 
         started = time.perf_counter()
         settings = self.svc.settings
@@ -1038,9 +1159,20 @@ class MergeStage:
         folder = self._merged_dir(project_id)
         fmt = settings.merge_format
         output = folder / f"{int(chapter['ordinal']):03d}-{chapter_id}.{fmt}"
+        project = self.svc.store.project_meta(project_id) or {}
+        # 字幕项目：时间码是硬约束，按绝对时间点排（见 `_timeline_segments`）；
+        # 书稿项目一律走原来的「顺序拼接 + 固定间歇」，这条判断是唯一的岔口。
+        subtitle = str(project.get("kind") or "book") == "subtitle"
         timings: dict[str, float] = {}
+
         def progress(stage: str, done: int, total: int, message: str) -> None:
-            self._report(project_id, stage, done, total, message)
+            if batch is not None:
+                self._report(
+                    project_id, stage, batch[0], batch[1], message, current=batch[2]
+                )
+            else:
+                self._report(project_id, stage, done, total, message)
+
         row_report = self.svc.loudness.process(
             project_id, settings, progress, cancelled=control.event.is_set,
             announce=False,
@@ -1048,15 +1180,61 @@ class MergeStage:
         if row_report.get("cancelled"):
             raise MergeCancelled("合并已停止。")
         control.check()
+        timings["row_loudness"] = row_report["seconds"]
+
+        # 签名：行音频取实际落盘签名（scandir 批量），均衡增益与派生文件一并进清单。
+        original = [abs_path(root, str(row["audio"])) for row in rows]
+        measured = file_signatures(original)
+        plan = self.svc.loudness.plan(root) if settings.row_balance_enabled else {}
+        plan_rows = plan.get("rows") if isinstance(plan.get("rows"), dict) else {}
+        items = []
+        for row, path in zip(rows, original, strict=True):
+            entry = (plan_rows or {}).get(str(row["id"])) or {}
+            items.append(
+                audio_item(
+                    row,
+                    measured[path],
+                    gain_db=entry.get("gain_db", 0.0),
+                    file=str(entry.get("file") or ""),
+                    subtitle=subtitle,
+                )
+            )
+        row_sigs = [
+            (str(row["id"]), measured[path])
+            for row, path in zip(rows, original, strict=True)
+            if str(row.get("audio_sig") or "") != measured[path]
+        ]
+        audio_sig = audio_digest(items)
+        engines = self._engines(project_id, rows, {})
+        tags = tags_snapshot(project, chapter, engines)
+        snapshot = merge_settings(
+            settings,
+            kind="subtitle" if subtitle else "book",
+            ordinal=int(chapter["ordinal"]),
+        )
+        signature = merge_signature(settings=snapshot, audio=audio_sig, tags=tags)
+
+        # 行级均衡：把合成用的路径换成派生文件；增益与文件名已经进签名。
         if settings.row_balance_enabled:
-            plan = self.svc.loudness.plan(root)
             rows = [dict(row, audio=str(self.svc.loudness.row_audio(root, row, plan)[0]))
                     for row in rows]
-        timings["row_loudness"] = row_report["seconds"]
-        project = self.svc.store.project_meta(project_id) or {}
-        # 字幕项目：时间码是硬约束，按绝对时间点排（见 `_timeline_segments`）；
-        # 书稿项目一律走原来的「顺序拼接 + 固定间歇」，这条判断是唯一的岔口。
-        subtitle = str(project.get("kind") or "book") == "subtitle"
+
+        # 判定：阶段、签名、成品与字幕都在，才允许不重做。实测签名优先：
+        # 外部替换 / 覆盖文件只有实测能发现，入库的 audio_sig 可能停在上一版。
+        fresh = self.svc.store.chapter(project_id, chapter_id) or chapter
+        if not force and self._can_skip(fresh, snapshot, audio_sig, rows):
+            stored = merge_parts(str(fresh.get("merge_sig") or "")) or {}
+            if stored.get("tags") == tags:
+                progress("done", 1, 1, "无需合并")
+                return self._existing_product(project_id, fresh, skipped=True)
+            metadata = _chapter_tags(project, chapter, engines)
+            if self._retag(folder, abs_path(root, str(fresh["audio"])), metadata):
+                self.svc.store.set_chapter_merge_sig(chapter_id, signature)
+                progress("done", 1, 1, "标签已更新")
+                payload = self._existing_product(project_id, fresh, skipped=True)
+                payload["retagged"] = True
+                return payload
+            # 容器不支持流拷贝重写标签：退回整章重做，慢一次也要让标签正确。
 
         CHANNEL.info(
             f"开始合并：{chapter['title']} · {len(rows)} 行 · "
@@ -1097,7 +1275,7 @@ class MergeStage:
             inputs = spaced or row_paths
             expected = 0.0
 
-        metadata = _chapter_tags(project, chapter, self._engines(project_id, rows, {}))
+        metadata = _chapter_tags(project, chapter, engines)
         # 行级告警是全书统计；缓存命中时不在每章重复播报，只有真的做了测量/处理才带出。
         row_warnings = list(row_report.get("warnings", []))
         if not row_report.get("measured") and not row_report.get("rendered"):
@@ -1161,16 +1339,22 @@ class MergeStage:
             # 发布前先把章阶段降级：多文件替换在异常时能整体回滚，进程被杀却不行。
             # 阶段一旦离开 merged，导出就不会把半套成品打给用户。
             self.svc.store.set_chapter_stage(chapter_id, "audio")
-            plan: list[tuple[Path | None, Path]] = [(final_voice, output)]
+            publish: list[tuple[Path | None, Path]] = [(final_voice, output)]
             if final_bgm is not None and bgm is not None:
-                plan.append((final_bgm, bgm))
-            else:
-                # 关掉 BGM 后重合并：旧的混音版留着会被导出当成"最终版"打包。
-                plan.append((None, output.with_name(f"{output.stem}-bgm{output.suffix}")))
+                publish.append((final_bgm, bgm))
             for staged_path in staged_subtitles.values():
                 staged_file = Path(staged_path)
-                plan.append((staged_file, folder / staged_file.name))
-            _publish_files(plan, work)
+                publish.append((staged_file, folder / staged_file.name))
+            # 同 stem 且不在本次发布清单里的旧文件（换格式的前一版、关掉 BGM 的混音版、
+            # 关掉字幕的 srt / lrc）一并清掉；留着会被导出或播放当成另一套成品。
+            published = {dest.name for _, dest in publish}
+            for entry in os.scandir(folder):
+                if not entry.is_file() or entry.name in published:
+                    continue
+                stem = Path(entry.name).stem
+                if stem in (output.stem, f"{output.stem}-bgm"):
+                    publish.append((None, folder / entry.name))
+            _publish_files(publish, work)
             subtitles = {
                 kind: str(folder / Path(staged_path).name)
                 for kind, staged_path in staged_subtitles.items()
@@ -1190,7 +1374,12 @@ class MergeStage:
         if not settings.row_balance_enabled:
             # 原声重合并后，旧行计划不再代表这一章成品；再次处理仍复用测量与派生文件。
             self.svc.loudness.discard_row_plan(root, {row["id"] for row in all_rows})
-        self.svc.store.set_chapter_stage(chapter_id, "merged", output.relative_to(root).as_posix())
+        self.svc.store.finish_merge(
+            chapter_id,
+            output.relative_to(root).as_posix(),
+            signature,
+            row_sigs,
+        )
         CHANNEL.info(
             f"合并完成：{chapter['title']} · {len(rows)} 行 · "
             f"{time.perf_counter() - started:.1f} 秒"
@@ -1222,8 +1411,95 @@ class MergeStage:
             "timings": timings,
             "delayed": delayed,
             "fitted": fitted,
+            "skipped": False,
             "url": f"/api/v1/producers/audiobook/projects/{project_id}/chapters/{chapter_id}/audio",
         }
+
+    def _can_skip(
+        self,
+        chapter: dict[str, Any],
+        snapshot: dict[str, Any],
+        audio_sig: str,
+        rows: Sequence[Mapping[str, Any]],
+    ) -> bool:
+        """不重做的前提：阶段已合并、签名对得上、成品与已声明的字幕都还在。
+
+        只看目录列举，不逐个 stat：一千章逐章 ``is_file()`` 要好几秒，而这里
+        每章都要问一次。
+        """
+        if str(chapter.get("stage") or "") != "merged" or not str(chapter.get("audio") or ""):
+            return False
+        stored = merge_parts(str(chapter.get("merge_sig") or ""))
+        if not stored:
+            return False
+        if stored.get("settings") != snapshot or stored.get("audio") != audio_sig:
+            return False
+        root = self.svc.project_folder(str(chapter["project_id"]))
+        listing = DirListing(root)
+        audio = abs_path(root, str(chapter["audio"]))
+        if not listing.has(str(audio)):
+            return False
+        # 字幕：只有本章确实写得出 cue 时才要求文件存在，避免空文本章节反复重做。
+        has_text = any(
+            _SUBTITLE_MARK.sub("", str(row.get("text") or "")).strip() for row in rows
+        )
+        if has_text:
+            for flag, suffix in (("subtitle_srt", ".srt"), ("subtitle_lrc", ".lrc")):
+                if snapshot.get(flag) and not listing.has(str(audio.with_suffix(suffix))):
+                    return False
+        return True
+
+    def _existing_product(
+        self, project_id: str, chapter: Mapping[str, Any], *, skipped: bool
+    ) -> dict[str, Any]:
+        """跳过分支的返回体：字段与成功一致，前端不必分支。"""
+        root = self.svc.project_folder(project_id)
+        audio = abs_path(root, str(chapter["audio"]))
+        mixed = audio.with_name(f"{audio.stem}-bgm{audio.suffix}")
+        subtitles = {
+            suffix: str(audio.with_suffix(f".{suffix}"))
+            for suffix in ("srt", "lrc")
+            if audio.with_suffix(f".{suffix}").is_file()
+        }
+        return {
+            "audio": str(audio),
+            "bgm": str(mixed) if mixed.is_file() else "",
+            "subtitles": subtitles,
+            "check": {"checked": False, "note": "输入未变，未重做。"},
+            "loudness": {"rows": {}, "warnings": [], "master": {}},
+            "timings": {},
+            "delayed": [],
+            "fitted": [],
+            "skipped": skipped,
+            "url": f"/api/v1/producers/audiobook/projects/{project_id}/chapters/{chapter['id']}/audio",
+        }
+
+    def _retag(
+        self,
+        folder: Path,
+        audio: Path,
+        metadata: Mapping[str, str],
+    ) -> bool:
+        """只重写标签：流拷贝到暂存，成功后再整批换入。
+
+        原声与 BGM 版都是成品，标签必须一起改；任一份失败就整批放弃，让调用方
+        退回重编码——标签缺失比多花一次时间更接近用户意图。
+        """
+        targets = [audio]
+        mixed = audio.with_name(f"{audio.stem}-bgm{audio.suffix}")
+        if mixed.is_file():
+            targets.append(mixed)
+        with TemporaryDirectory(prefix="tag-", dir=folder) as temporary:
+            work = Path(temporary)
+            staged: list[tuple[Path, Path]] = []
+            for index, target in enumerate(targets):
+                copy = work / f"{index}-{target.name}"
+                if not self._tag_copy(target, copy, metadata):
+                    return False
+                staged.append((copy, target))
+            for copy, target in staged:
+                replace_file(copy, target)
+        return True
 
     @staticmethod
     def _check_product(output: Path, expected: float) -> dict[str, Any]:
@@ -1260,7 +1536,14 @@ class MergeStage:
         chapters = self.svc.store.chapters(project_id)
         if not chapters:
             raise ProducerError("还没有章节。")
-        missing = [item for item in chapters if item["stage"] != "merged" or not item["audio"]]
+        missing = [
+            item
+            for item in chapters
+            if item["stage"] != "merged"
+            or not item["audio"]
+            # 合过早先几行就成品的章：文件在，但缺文本，不能拿去导出。
+            or int(item["done"] or 0) < int(item["rows"] or 0)
+        ]
         if missing:
             names = "、".join(item["title"] for item in missing[:3])
             more = " 等" if len(missing) > 3 else ""

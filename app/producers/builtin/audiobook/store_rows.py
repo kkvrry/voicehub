@@ -106,9 +106,9 @@ class _RowsStoreMixin:
             conn.execute("DELETE FROM rows WHERE chapter_id = ?", (chapter_id,))
             conn.executemany(
                 "INSERT INTO rows(id, chapter_id, ordinal, kind, speaker, text, emotion,"
-                " speaker_edited, emotion_edited, audio, audio_key, error, params,"
+                " speaker_edited, emotion_edited, audio, audio_key, audio_sig, error, params,"
                 " start_ms, end_ms, status)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 [
                     (
                         _new_id(),
@@ -122,6 +122,7 @@ class _RowsStoreMixin:
                         int(row.get("emotion_edited", 0)),
                         row.get("audio", ""),
                         row.get("audio_key", ""),
+                        row.get("audio_sig", ""),
                         row.get("error", ""),
                         row.get("params", "{}"),
                         int(row.get("start_ms") or 0),
@@ -217,15 +218,43 @@ class _RowsStoreMixin:
 
 
     def set_row_audio(
-        self, row_id: str, audio: str, key: str = "", key_version: int = 1
+        self,
+        row_id: str,
+        audio: str,
+        key: str = "",
+        key_version: int = 1,
+        sig: str = "",
     ) -> None:
+        """写入这一行的音频。``sig`` 是刚落下那个文件的 ``大小:写入时刻``。
+
+        签名与路径同一条 UPDATE：分开写时中途失败会留下"文件换了、签名还是旧版"
+        的行，详情页会按旧签名判成品是否过期。
+        """
         with self._conn() as conn:
             conn.execute(
-                "UPDATE rows SET audio = ?, audio_key = ?, audio_key_v = ?,"
+                "UPDATE rows SET audio = ?, audio_key = ?, audio_key_v = ?, audio_sig = ?,"
                 " error = '', status = 'audio' WHERE id = ?",
-                (audio, key, int(key_version), row_id),
+                (audio, key, int(key_version), sig, row_id),
             )
             conn.execute("DELETE FROM row_claims WHERE row_id = ?", (row_id,))
+
+    def signature_rows(
+        self, project_id: str, conn: Any | None = None
+    ) -> list[dict[str, Any]]:
+        """详情页判合并状态用的轻量行清单：只取签名与时间码，不取正文与参数。
+
+        全书一万五千行的正文有几 MB，详情每改一次都读一遍纯属浪费；判状态只需要
+        「哪一行、用的是哪个文件、文件签名是什么」。
+        """
+        rows = self._query(
+            "SELECT r.id, r.chapter_id, r.ordinal, r.audio, r.audio_key, r.audio_sig,"
+            " r.status, r.speaker, r.start_ms, r.end_ms"
+            " FROM rows r JOIN chapters c ON c.id = r.chapter_id"
+            " WHERE c.project_id = ? ORDER BY c.ordinal, r.ordinal",
+            (project_id,),
+            conn,
+        )
+        return [dict(row) for row in rows]
 
 
     def set_row_audio_keys(self, items: list[tuple[str, str]]) -> None:

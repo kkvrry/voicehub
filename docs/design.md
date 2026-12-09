@@ -270,6 +270,10 @@ FastAPI（单进程）
 
 - 宿主按 `ProducerPlugin.rail_mode` 摆左栏：`pick` = 点卡即选中、卡右「添加」把卡加入处理序列；`assign` = 卡右「指定」交给工作区。两种都对音色卡生效，宿主不认识具体插件。
 
+生产方的产物按同一条规则判新旧：**产物记录产出它时的输入签名，状态 = 产物齐全度 × 签名是否仍等于当前输入签名**。逐行合成 / 分析走 `fingerprint.py`（`audio_key` / `analysis_key`）；合并这类「一份产物由多份输入拼成」的环节走 `app/producers/builtin/audiobook/signature.py`：设置快照逐字段比对、行清单取哈希、文件签名批量 scandir。合并入口实测文件签名，详情页用入库签名判状态，零磁盘 IO。阶段（`chapters.stage`）只表示"有没有过成品"，是否最新由签名回答。
+
+步骤契约分三层，生产方自描述、宿主不写分支：**静态**由插件 `describe()` 下发（`depends_on` / `auto` / `destructive` / `run`，声明这一步是什么、依赖谁、能不能自动跑、动哪个入口）；**动态**由项目 `detail()` 下发（`steps` 的 `state` / `counts` / `runnable` / `reason`，以及章节的 `merge_state` 与 `stage_label`）；**编排**是同一份动态数据里的 `auto`（`next` / `remaining` / `blocked` / `actions`）。状态词与判据只在生产方内生成一次，前端只渲染；宿主契约 `ProducerStep` 不因单家生产方扩字段。
+
 当前内置 `audiobook`（导航名「创作」）、`dubbing`（导航名「配音」，数据模型、执行与导出规则见 [media-pipeline.md](media-pipeline.md)）、`voiceclean`（导航名「音色处理」）、`realtime_chat`（导航名「角色对话」）与 `audiocpp`（导航名「audio.cpp」，属工具型工作区、不声明流水线步骤）：实例地址与模型 id 取自**引擎设置里的服务地址**（不另存端口表），且只列**模型已装在本机**的实例（引擎里配了地址不等于这里有服务；跑着的服务仍会列出，免得藏掉别人的进程）；用内置运行包或用户指定的 audio.cpp 程序拉起；运行包清单随插件分发，可显式同步上游最新 Release，同步结果落插件数据目录、可读时优先、坏了退回内置，最低要求始终取内置门槛，CUDA 包的 cudart 依赖与主包一并下载解压、界面按合计大小显示。装第一台模型时没有可点的实例，安装动作会先按引擎地址拉起一台空实例；模型清单取自上游 `model_specs`，安装/停止/删除转发实例自己的 `/v1/ui/models/*`。拉起的实例带 `ui` + `ui_management`（0.9.4 起 native model manager 编进运行时），所以实例行给「界面」入口，用户也能在它自带的 WebUI 里装模型；插件是一台实例一个模型、靠进程隔离，不用 audio.cpp 单进程多模型那套 LRU 卸载（`--max-loaded-models` / `--idle-unload-ms` / `--min-free-memory-mb`，默认全关）。实例行**没有**「接入」这个动作：那些端口本来就是引擎在用的地址，VoiceHub 合成时连的就是它们；服务在别处（换了机器或端口）时才用服务卡底部的「其他地址」做一次只读接入，断开即回到实例视图。数据模型、阶段、状态与失效规则见 [audiobook-flow.md](audiobook-flow.md)。
 
 ### 音色处理（voiceclean）

@@ -239,45 +239,59 @@
               保存
             </ActionButton>
             <span class="spacer"></span>
-            <button
-                            class="sh-btn is-ghost"
-              :disabled="!chapter || !chapter.rows || taskBusy || saving"
-              @click="run('chapter')"
-            >
-              <Combine :size="14" :stroke-width="1.8" />
-              合并本章
-            </button>
-            <button
-                            class="sh-btn is-ghost"
-              :disabled="!audioCount || taskBusy || saving"
-              :title="
-                pendingCount
-                  ? '按章节顺序合并还没合并的章节；已合并的跳过，只做剩下的'
-                  : '已全部合并：按当前设置整本重做'
-              "
-              @click="run('all')"
-            >
-              <Layers :size="14" :stroke-width="1.8" />
-              {{ pendingCount ? '合并全部章节' : '重新合并全部' }}
-            </button>
-            <button
-                            class="sh-btn is-ghost"
-              :disabled="!allMerged || taskBusy || saving"
-              title="每章一个文件，打包成书名.zip"
-              @click="run('export')"
-            >
-              <Download :size="14" :stroke-width="1.8" />
-              导出 ZIP
-            </button>
-            <button
-                            class="sh-btn is-ghost"
-              :disabled="!allMerged || taskBusy || saving"
-              title="整本一个文件，章节内嵌，手机播放器可直接跳章"
-              @click="run('m4b')"
-            >
-              <FileAudio :size="14" :stroke-width="1.8" />
-              导出 M4B
-            </button>
+            <div class="foot-group">
+              <button
+                class="sh-btn is-ghost"
+                :disabled="!chapterReady || taskBusy || saving"
+                :title="
+                  chapter && chapter.rows && !chapterReady
+                    ? '本章还没生成完整：先补全所有行的音频'
+                    : ''
+                "
+                @click="run('chapter')"
+              >
+                <Combine :size="14" :stroke-width="1.8" />
+                合并本章
+              </button>
+              <button
+                class="sh-btn is-ghost"
+                :disabled="!pendingCount || taskBusy || saving"
+                title="按章节顺序合并还没合并或输入已变的章节；签名一致的章跳过"
+                @click="run('all')"
+              >
+                <Layers :size="14" :stroke-width="1.8" />
+                合并待处理
+              </button>
+              <button
+                class="sh-btn is-ghost"
+                :disabled="!audioCount || taskBusy || saving"
+                title="按当前设置整本重做，已合并的章也重新编码"
+                @click="run('all-force')"
+              >
+                <RotateCcw :size="14" :stroke-width="1.8" />
+                重新合并全部
+              </button>
+            </div>
+            <div class="foot-group">
+              <button
+                class="sh-btn is-ghost"
+                :disabled="!allMerged || taskBusy || saving"
+                title="每章一个文件，打包成书名.zip"
+                @click="run('export')"
+              >
+                <Download :size="14" :stroke-width="1.8" />
+                导出 ZIP
+              </button>
+              <button
+                class="sh-btn is-ghost"
+                :disabled="!allMerged || taskBusy || saving"
+                title="整本一个文件，章节内嵌，手机播放器可直接跳章"
+                @click="run('m4b')"
+              >
+                <FileAudio :size="14" :stroke-width="1.8" />
+                导出 M4B
+              </button>
+            </div>
           </footer>
         </div>
       </div>
@@ -288,7 +302,7 @@
 <script setup>
 // @ts-check
 import { computed, reactive, ref, watch } from 'vue'
-import { Combine, Download, FileAudio, FolderOpen, Layers, Save, X } from 'lucide-vue-next'
+import { Combine, Download, FileAudio, FolderOpen, Layers, RotateCcw, Save, X } from 'lucide-vue-next'
 import ActionButton from '../../components/ui/ActionButton.vue'
 import ToggleSwitch from '../../components/ui/ToggleSwitch.vue'
 import { api } from '../../api'
@@ -322,27 +336,32 @@ const schema = computed(
 const chapter = computed(
   () => detail.value?.chapters.find(/** @param {any} item */ (item) => item.id === state.chapterId) || null
 )
+/** 合并步的计数与状态由后端给：待合并 = 未合并 + 输入已变，不在前端重算。 */
+const mergeStep = computed(
+  () => (detail.value?.steps || []).find(/** @param {any} step */ (step) => step.key === 'merge') || null
+)
+const mergeCounts = computed(() => mergeStep.value?.counts || {})
+/** 导出只认「已合并且输入没变」的章：缺行或签名对不上都不该打包。 */
 const allMerged = computed(
   () =>
     Boolean(detail.value?.chapters.length) &&
-    detail.value.chapters.every(/** @param {any} item */ (item) => item.stage === 'merged' && item.audio)
+    detail.value.chapters.every(/** @param {any} item */ (item) => item.merge_state === 'done')
 )
-/** 有逐行音频、且还没合并过的章节：批量合并只做这些。 */
-const audioCount = computed(
-  () => detail.value?.chapters.filter(/** @param {any} item */ (item) => Number(item.done) > 0).length || 0
-)
-const pendingCount = computed(
+const audioCount = computed(() => Number(mergeCounts.value.total) || 0)
+const pendingCount = computed(() => Number(mergeCounts.value.pending) || 0)
+/** 整章生成完才能合并：有未生成的行时成品会缺文本，后端也会拒绝。 */
+const chapterReady = computed(
   () =>
-    detail.value?.chapters.filter(
-      /** @param {any} item */
-      (item) => Number(item.done) > 0 && !(item.stage === 'merged' && item.audio)
-    ).length || 0
+    Boolean(chapter.value?.rows) &&
+    Number(chapter.value?.done || 0) >= Number(chapter.value?.rows || 0)
 )
 const note = computed(() => {
   if (!detail.value) return ''
   const stats = detail.value.stats
   const rest = pendingCount.value ? ` · 待合并 ${pendingCount.value} 章` : ''
-  return `${stats.merged}/${stats.chapters} 章已合并 · 本章 ${chapter.value?.rows || 0} 行${rest}`
+  const incomplete = Number(mergeCounts.value.incomplete) || 0
+  const waiting = incomplete ? ` · ${incomplete} 章待补全` : ''
+  return `${stats.merged}/${stats.chapters} 章已合并 · 本章 ${chapter.value?.rows || 0} 行${rest}${waiting}`
 })
 
 /** 合并参数只在弹窗里改：候选、默认值与范围均取插件 schema。 */
@@ -477,11 +496,11 @@ async function run(kind) {
   const producerKey = plugin.value?.key
   const current = () =>
     detail.value?.id === projectId && plugin.value?.key === producerKey && !taskBusy.value
-  const force = kind === 'all' && !pendingCount.value
+  const force = kind === 'all-force'
   if (force) {
     const answer = await confirmAction({
       title: '重新合并全部',
-      message: `${audioCount.value} 章已合并，会按当前设置整本重做。`,
+      message: `${audioCount.value} 章会按当前设置整本重做，已合并的章也重新编码。`,
       confirmText: '重新合并',
       danger: true,
     })
@@ -492,7 +511,7 @@ async function run(kind) {
   if (!current()) return
   emit('close')
   if (kind === 'chapter') await mergeChapter()
-  else if (kind === 'all') await mergeAllChapters({ force })
+  else if (kind === 'all' || force) await mergeAllChapters({ force })
   else if (kind === 'm4b') await downloadM4b()
   else await downloadChapters()
 }
@@ -650,5 +669,11 @@ const fadeHint = computed(() => {
 }
 .merge-foot .spacer {
   flex: 1;
+}
+/* 按钮成组换行：合并一组、导出一组，不把一个动作的按钮拆到两行。 */
+.foot-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 </style>

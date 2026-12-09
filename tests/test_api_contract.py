@@ -529,3 +529,143 @@ def test_every_error_code_is_registered() -> None:
 
     missing = sorted(found - set(CODES))
     assert not missing, "这些错误码没有登记在 app/api/v1/errors.py::CODES：" + "、".join(missing)
+
+
+# --------------------------------------------------------------------------- #
+# 生产方步骤契约：静态描述、动态状态与编排建议
+# --------------------------------------------------------------------------- #
+
+
+def test_audiobook_producer_steps_declare_their_run_entry() -> None:
+    """步骤的静态契约：依赖、可否自动执行、动作入口——前端不再写 URL 映射。"""
+    from app.producers.builtin.audiobook.plugin import AudiobookProducer
+
+    steps = {step["key"]: step for step in AudiobookProducer().describe()["steps"]}
+    assert list(steps) == ["chapters", "sentences", "analysis", "audio", "qc", "merge"]
+    for step in steps.values():
+        assert isinstance(step["depends_on"], list)
+        assert isinstance(step["auto"], bool)
+        assert isinstance(step["destructive"], bool)
+        assert step["run"]["method"] == "POST"
+        assert step["run"]["kind"] in ("sync", "job")
+        assert step["run"]["path"].startswith("/projects/{project_id}")
+    assert steps["audio"]["depends_on"] == ["analysis"]
+    assert steps["audio"]["run"]["exclusive"] is True
+    assert steps["qc"]["run"]["exclusive"] is False
+    assert steps["merge"]["run"]["path"] == "/projects/{project_id}/steps/merge"
+    assert steps["chapters"]["auto"] is False
+
+
+def test_audiobook_detail_exposes_step_states_and_auto_plan(tmp_path: Path) -> None:
+    """详情下发的动态契约：状态词、判据、卡点与下一步都在后端算好。"""
+    from app.producers.builtin.audiobook.pipeline import AudiobookService
+    from app.producers.builtin.audiobook.settings import AudiobookSettings
+
+    svc = AudiobookService(tmp_path / "producer", lambda: AudiobookSettings())
+    project_id = svc.create("契约验证", "第一章 正文")["id"]
+    svc.store.replace_chapters(project_id, [("章节一", "正文")])
+    chapter = svc.store.chapters(project_id)[0]
+    svc.store.replace_rows(
+        chapter["id"],
+        [
+            {"text": "他说。", "kind": "narration", "speaker": "旁白"},
+            {"text": "“你好。”", "kind": "dialogue", "speaker": "对话"},
+        ],
+    )
+
+    detail = svc.detail(project_id)
+    steps = {step["key"]: step for step in detail["steps"]}
+    assert list(steps) == ["chapters", "sentences", "analysis", "audio", "qc", "merge"]
+    for step in steps.values():
+        assert step["state"] in ("todo", "partial", "done", "outdated", "blocked")
+        assert isinstance(step["text"], str) and step["text"]
+        assert isinstance(step["detail"], str)
+        assert isinstance(step["counts"], dict)
+        assert isinstance(step["running"], bool)
+        assert isinstance(step["runnable"], bool)
+        assert isinstance(step["reason"], str)
+    assert steps["chapters"]["state"] == "done"
+    assert steps["sentences"]["state"] == "done"
+    assert steps["analysis"]["state"] == "todo"
+    assert steps["analysis"]["counts"]["done"] == 0
+    assert steps["analysis"]["counts"]["pending"] == 1
+    assert steps["qc"]["state"] == "blocked"
+    assert steps["merge"]["state"] == "blocked"
+
+    assert [issue["key"] for issue in detail["issues"]] == ["failed", "broken", "suspect"]
+    auto = detail["auto"]
+    assert auto["next"] == "analysis"
+    assert auto["remaining"][0] == "analysis"
+    assert auto["blocked"]["step"] == "analysis"
+    assert {item["key"] for item in auto["actions"]} == {
+        "analysis",
+        "audio",
+        "qc",
+        "merge",
+    }
+
+    row = detail["chapters"][0]
+    assert row["merge_state"] == "none"
+    assert row["stage_label"] == "分章"
+
+
+def test_merge_state_trusts_a_legacy_product_without_signature() -> None:
+    """本功能上线前合的章没有签名：无法证明过期，就不说「可重新合并」。"""
+    from app.producers.builtin.audiobook.settings import AudiobookSettings
+    from app.producers.builtin.audiobook.steps import merge_state_of
+
+    settings = AudiobookSettings()
+    chapter = {
+        "rows": 156,
+        "done": 156,
+        "stage": "merged",
+        "audio": "merged/001-x.m4a",
+        "merge_sig": "",
+        "ordinal": 1,
+    }
+    assert merge_state_of(chapter, [], settings=settings, kind="book") == "done"
+
+
+def test_merge_state_flags_a_product_built_from_part_of_the_rows() -> None:
+    """只生成了几行就合的章：文件在但缺文本，按需重做。"""
+    from app.producers.builtin.audiobook.settings import AudiobookSettings
+    from app.producers.builtin.audiobook.steps import merge_state_of
+
+    settings = AudiobookSettings()
+    chapter = {
+        "rows": 231,
+        "done": 3,
+        "stage": "merged",
+        "audio": "merged/001-x.m4a",
+        "merge_sig": "{}",
+        "ordinal": 1,
+    }
+    assert merge_state_of(chapter, [], settings=settings, kind="book") == "outdated"
+
+
+def test_analysis_is_skipped_when_the_book_has_no_dialogue(tmp_path: Path) -> None:
+    """没有拆出对白行时，分析这一步没有对象：标「无需分析」，不挡后续步骤。"""
+    from app.producers.builtin.audiobook.pipeline import AudiobookService
+    from app.producers.builtin.audiobook.settings import AudiobookSettings
+
+    svc = AudiobookService(tmp_path / "producer", lambda: AudiobookSettings())
+    project_id = svc.create("纯叙述", "正文")["id"]
+    svc.store.replace_chapters(project_id, [("章节一", "正文")])
+    chapter = svc.store.chapters(project_id)[0]
+    svc.store.replace_rows(
+        chapter["id"],
+        [
+            {"text": "第一段。", "kind": "narration", "speaker": "旁白"},
+            {"text": "第二段。", "kind": "narration", "speaker": "旁白"},
+        ],
+    )
+
+    detail = svc.detail(project_id)
+    steps = {step["key"]: step for step in detail["steps"]}
+    assert steps["analysis"]["state"] == "na"
+    assert steps["analysis"]["text"] == "无需分析"
+    assert steps["analysis"]["detail"] == "没有对白行"
+    assert steps["analysis"]["runnable"] is False
+    # 分析不参与编排：下一步直接是生成。
+    assert detail["auto"]["next"] == "audio"
+    assert "analysis" not in [item["key"] for item in detail["auto"]["actions"]]

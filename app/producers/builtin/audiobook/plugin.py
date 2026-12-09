@@ -14,6 +14,7 @@ from app.producers.builtin.audiobook import ai_prompts
 from app.producers.builtin.audiobook.api import build_router
 from app.producers.builtin.audiobook.pipeline import AudiobookService
 from app.producers.builtin.audiobook.settings import SETTINGS_PAGE_GROUPS, AudiobookSettings
+from app.producers.builtin.audiobook.steps import static_steps
 
 __all__ = ["AudiobookProducer"]
 
@@ -88,9 +89,11 @@ class AudiobookProducer(ProducerPlugin):
         rebind_stale_voices(service.store, library)
 
     def describe(self) -> dict[str, Any]:
-        """在通用自描述之外补这一家的生效提示词预设与设置页可见分组。"""
+        """在通用自描述之外补这一家的生效提示词预设、设置页可见分组与步骤契约。"""
+        base = super().describe()
+        base["steps"] = static_steps(base["steps"])
         return {
-            **super().describe(),
+            **base,
             "analysis_presets": ai_prompts.presets_payload(),
             "prompt_groups": ai_prompts.groups_meta(),
             "settings_page_groups": list(SETTINGS_PAGE_GROUPS),

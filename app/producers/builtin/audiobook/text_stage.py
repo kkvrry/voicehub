@@ -576,6 +576,8 @@ class TextStage:
                     "emotion_edited": old["emotion_edited"],
                     "audio": audio,
                     "audio_key": old["audio_key"],
+                    # 落盘签名跟着行搬：丢了它，合并会按"签名不明"重做一次。
+                    "audio_sig": old.get("audio_sig", ""),
                     "error": error,
                     # 行参数跟着这一行走：文本没变就不该丢掉用户设过的语速/音高。
                     "params": old.get("params", "{}"),

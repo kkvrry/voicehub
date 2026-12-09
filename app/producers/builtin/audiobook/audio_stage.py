@@ -28,6 +28,7 @@ from app.producers.builtin.audiobook.fingerprint import (
 from app.producers.builtin.audiobook.paths import DirListing
 from app.producers.builtin.audiobook.rows import emotion_words, missing_text, row_params
 from app.producers.builtin.audiobook.rules import NARRATOR
+from app.producers.builtin.audiobook.signature import file_signature
 from app.usecase import gateway, pronunciation
 
 if TYPE_CHECKING:
@@ -410,8 +411,13 @@ class AudioStage:
             path = folder / f"{int(row['ordinal']):04d}-{row['id']}.{suffix}"
             # 先写临时文件再改名：中途失败或被取消，目标位置不会留下半段音频。
             write_bytes(path, result.audio)
+            # 签名与路径同一条 UPDATE：合并判"成品是否还代表当前输入"靠它。
             store.set_row_audio(
-                row["id"], path.relative_to(root).as_posix(), key, key_version=2
+                row["id"],
+                path.relative_to(root).as_posix(),
+                key,
+                key_version=2,
+                sig=file_signature(path),
             )
             return True
         finally:

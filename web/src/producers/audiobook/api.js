@@ -259,6 +259,20 @@ export const mergeChapter = (key, id, chapterId) =>
   })
 
 /**
+ * 整本合并：后端按章序串行，签名命中即跳过；进度走 mergeProgress。
+ *
+ * @param {string} key
+ * @param {string} id
+ * @param {boolean} force
+ */
+export const mergeAllChapters = (key, id, force = false) =>
+  request(`${base(key)}/projects/${id}/steps/merge`, {
+    method: 'POST',
+    body: { force },
+    timeout: 0,
+  })
+
+/**
  * @param {string} key
  * @param {string} id
  * @param {AbortSignal} signal

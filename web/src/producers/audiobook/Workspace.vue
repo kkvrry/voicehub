@@ -47,27 +47,29 @@
           <span class="producer-flow-title">制作流程</span>
           <span class="producer-flow-note">按顺序完成；任何一步都可以从这里重新打开</span>
         </header>
-        <div class="producer-steps" :style="{ '--producer-step-count': steps.length }">
+        <div class="producer-steps" :style="{ '--producer-step-count': stepCards.length }">
           <button
-            v-for="(step, index) in steps"
-            :key="step.key"
+            v-for="card in stepCards"
+            :key="card.key"
             type="button"
             class="producer-step"
-            :class="{ 'is-blocked': stepBlocked(step.key) }"
-            :disabled="busy || stepBlocked(step.key)"
-            :title="stepTitle(step.key)"
-            :aria-label="`${stepLabel(step)}：${stepTitle(step.key)}`"
-            @click="openStep(step.key)"
+            :class="{ 'is-blocked': card.blocked, 'is-running': card.running }"
+            :disabled="busy || card.blocked"
+            :title="card.tooltip"
+            :aria-label="`${card.label}：${card.tooltip}`"
+            @click="openStep(card.key)"
           >
             <span class="step-icon">
-              <component :is="stepIcon(step.key)" :size="16" :stroke-width="1.8" />
+              <component :is="card.icon" :size="16" :stroke-width="1.8" />
             </span>
             <span class="step-main">
               <span class="step-title-row">
-                <span class="step-ord">{{ stepOrdinal(index) }}</span>
-                <span class="step-label">{{ stepLabel(step) }}</span>
+                <span class="step-ord">{{ card.ordinal }}</span>
+                <span class="step-label">{{ card.label }}</span>
               </span>
-              <span class="step-note" :title="step.note">{{ step.note }}</span>
+              <span class="step-note" :title="card.detail">
+                <span v-if="card.status" class="step-state">{{ card.status }}</span>{{ card.detail }}
+              </span>
             </span>
           </button>
         </div>
@@ -94,7 +96,7 @@
             >
               <Play :size="12" :stroke-width="1.8" fill="currentColor" />
             </button>
-            <div class="chapter-meta">{{ rows.length }} 行 · {{ stageLabel(chapter.stage) }}</div>
+            <div class="chapter-meta">{{ rows.length }} 行 · {{ chapter.stage_label || chapter.stage }}</div>
             <div class="view-switch" role="group" aria-label="显示方式">
               <button
                 type="button"
@@ -630,6 +632,7 @@ import SplitPanel from './SplitPanel.vue'
 import SpeakerField from './SpeakerField.vue'
 import VoiceToolsDialog from './VoiceToolsDialog.vue'
 import { confirmAction } from './confirm'
+import { stepCard } from './steps'
 import { useSettingsStore } from '../../store/settings'
 import { chapterScopeOf, rolesOf } from './assign'
 import { chapterVisible, filterRows, isBroken, UNASSIGNED_SPEAKER } from './visible'
@@ -738,13 +741,6 @@ const STEP_META = {
 }
 
 /**
- * @param {any} step
- */
-function stepLabel(step) {
-  return STEP_META[step.key]?.label || step.label
-}
-
-/**
  * @param {string} key
  */
 function stepIcon(key) {
@@ -759,6 +755,8 @@ function stepOrdinal(index) {
 }
 
 /**
+ * 打开某一步的弹窗：能不能打开由卡片的后端状态决定，这里只按 key 选面板。
+ *
  * @param {string} key
  */
 async function openStep(key) {
@@ -771,28 +769,14 @@ async function openStep(key) {
     return
   }
   if (key === 'analysis') {
-    const count = detail.value?.stats.dialogue || 0
-    if (!count) {
-      say('没有需要对白的行，先拆句。', { kind: 'warn' })
-      return
-    }
     analysisOpen.value = true
     return
   }
   if (key === 'audio') {
-    const count = detail.value?.stats.rows || 0
-    if (!count) {
-      say('还没有可生成的行，先拆句。', { kind: 'warn' })
-      return
-    }
     generateOpen.value = true
     return
   }
   if (key === 'qc') {
-    if (!detail.value?.stats?.audio) {
-      say('还没有逐行音频：先生成音频。', { kind: 'warn' })
-      return
-    }
     qcOpen.value = true
     return
   }
@@ -837,15 +821,28 @@ function startQc() {
 }
 
 const detail = computed(() => state.detail)
-/** 制作流程：字幕项目导入时就带着行与时间码，「分章 / 拆句」两步没有意义，直接不摆。 */
+/** 制作流程：状态、说明与可点性全由后端下发（`detail.steps`），前端只摆位置。
+ *  老后端没有这份时退回插件声明，只显示步骤名。 */
 const steps = computed(() => {
-  const all = plugin.value?.steps || []
-  if (detail.value?.kind !== 'subtitle') return all
-  return all.filter(
-    /** @param {any} step */
-    (step) => !['chapters', 'sentences'].includes(step.key)
-  )
+  const dynamic = detail.value?.steps
+  const all =
+    Array.isArray(dynamic) && dynamic.length ? dynamic : plugin.value?.steps || []
+  return all.filter(/** @param {any} step */ (step) => !step.hidden)
 })
+/** 步骤卡：后端状态 + 前端名 / 图标 / 序号。 */
+const stepCards = computed(() =>
+  steps.value.map(
+    /** @param {any} step @param {number} index */
+    (step, index) => ({
+      ...stepCard(step, STEP_META[step.key]),
+      key: step.key,
+      state: step.state || '',
+      running: Boolean(step.running),
+      ordinal: stepOrdinal(index),
+      icon: stepIcon(step.key),
+    })
+  )
+)
 const rows = computed(() => state.rows)
 /** 没拆句就没有行可编辑：这时按章节正文显示，表格视图留白没有意义。 */
 const view = computed(() => (rows.value.length ? viewMode.value : 'chapter'))
@@ -981,7 +978,8 @@ const syncBusy = computed(() => {
   const progress = state.mergeProgress?.message
   const stopping = state.mergeStopping ? ' · 正在停止…' : ''
   if (state.busy === 'merge-all' && state.mergeBatch) {
-    const at = Math.min(state.mergeBatch.done + 1, state.mergeBatch.total)
+    // 后端的 done 含正在处理的这一章；界面直接照抄，不再 +1。
+    const at = Math.min(Math.max(1, state.mergeBatch.done || 1), state.mergeBatch.total || 1)
     const chapterProgress = `正在逐章合并 ${at}/${state.mergeBatch.total}：${state.mergeBatch.title}`
     return {
       kind: '合并',
@@ -1006,49 +1004,6 @@ watch(
     }, 1000)
   }
 )
-
-// ---- 步骤卡：没有可做的对象时直接禁用，别让人点进去才发现是空跑 ----------
-
-/**
- * @param {string} key
- */
-function stepBlocked(key) {
-  const stats = detail.value?.stats
-  if (!stats) return true
-  if (key === 'sentences') return !stats.chapters
-  if (key === 'analysis') return !stats.rows || !stats.dialogue
-  if (key === 'audio') return !stats.rows
-  if (key === 'qc' || key === 'merge') return !stats.audio
-  return false
-}
-
-/**
- * 悬停说明：能点时说这一步做什么，不能点时说到底缺什么。
- *
- * @param {string} key
- */
-function stepTitle(key) {
-  const stats = detail.value?.stats || {}
-  if (key === 'chapters') return '导入原文并切成章节'
-  if (key === 'sentences') {
-    return stepBlocked(key) ? '还没有章节：先分章。' : '按句 / 按段落 / 不拆，把正文切成行'
-  }
-  if (key === 'analysis') {
-    if (!stats.rows) return '还没有拆句：分析的对象是每一行。'
-    if (!stats.dialogue) return '没有对白行，分析没有可改的对象。'
-    return '识别对白角色与情绪'
-  }
-  if (key === 'audio') {
-    return stepBlocked(key) ? '还没有可生成的行：先拆句。' : '按角色音色逐行生成音频'
-  }
-  if (key === 'qc') {
-    return stepBlocked(key) ? '还没有逐行音频：先生成音频。' : '声学前置检查与 ASR 回读比对'
-  }
-  if (key === 'merge') {
-    return stepBlocked(key) ? '还没有逐行音频：先生成音频。' : '把逐行音频合成章节成品'
-  }
-  return ''
-}
 
 // ---- 行表：筛选 / 多选 / 虚拟滚动 -------------------------------------
 
@@ -1771,22 +1726,6 @@ const roles = computed(() => rolesOf(detail.value))
 
 /** 可合并的角色：旁白不是角色，不参与；少于两个时按钮不出现。 */
 const mergeableRoles = computed(() => roles.value.filter(/** @param {any} item */ (item) => item.name !== '旁白'))
-
-/** @type {Record<string, string>} */
-const STAGE_LABELS = {
-  chapters: '分章',
-  sentences: '拆句',
-  analysis: '分析',
-  audio: '生成',
-  merged: '合并',
-}
-
-/**
- * @param {any} stage
- */
-function stageLabel(stage) {
-  return STAGE_LABELS[stage] || stage
-}
 
 /**
  * 字幕行的原时间码：`mm:ss.SSS`（过一小时才带小时）。

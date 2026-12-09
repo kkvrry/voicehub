@@ -172,26 +172,23 @@ function pickProject(id) {
   if (id !== detail.value?.id) void openProject(id)
 }
 
-/** 行表的两种"要人动手"筛选：灯跟着当前选中的那一档，而不是永远报告全部问题。
- *  「需校对」的章节数由后端随详情给出（行文本扫描，与行表同一句判据）。
- *  未定角色与待生成不进灯：行上自带标记，也不再有对应的筛选档。 */
-const FILTER_LABELS = {
-  failed: '失败',
-  broken: '需校对',
-  suspect: '疑似',
-}
+/** 章节灯的维度与文案来自后端（`detail.issues`）：失败 / 需校对 / 疑似。
+ *  灯跟着行表当前选中的那一档亮，不再在前端维护一份词表。 */
+const issues = computed(() => detail.value?.issues || [])
 const rowFilter = computed(() => state.rowFilter || 'all')
 
 /**
  * @param {any} chapter
  */
 function issueCount(chapter) {
-  const selected = /** @type {Record<string, string>} */ (FILTER_LABELS)[rowFilter.value]
-  if (selected) return Number(chapter[rowFilter.value]) || 0
-  // 全部：两类任一有行都该让灯亮。「需校对」与「失败」可能重叠，
-  // 这里只判有没有，不做"去重后总数"。
-  return Object.keys(FILTER_LABELS).reduce(
-    (count, key) => count + (Number(chapter[key]) || 0),
+  const selected = issues.value.find(
+    /** @param {any} item */ (item) => item.key === rowFilter.value
+  )
+  if (selected) return Number(chapter[selected.key]) || 0
+  // 全部：任一维度有行都该让灯亮；几类可能重叠，只判有没有，不做去重后总数。
+  return issues.value.reduce(
+    /** @param {number} count @param {any} item */
+    (count, item) => count + (Number(chapter[item.key]) || 0),
     0
   )
 }
@@ -200,15 +197,20 @@ function issueCount(chapter) {
  * @param {any} chapter
  */
 function issueTitle(chapter) {
-  const selected = /** @type {Record<string, string>} */ (FILTER_LABELS)[rowFilter.value]
+  const selected = issues.value.find(
+    /** @param {any} item */ (item) => item.key === rowFilter.value
+  )
   if (selected) {
-    const count = Number(chapter[rowFilter.value]) || 0
-    return count ? `本章有 ${count} 行「${selected}」` : `本章没有「${selected}」的行`
+    const count = Number(chapter[selected.key]) || 0
+    return count ? `本章有 ${count} 行「${selected.label}」` : `本章没有「${selected.label}」的行`
   }
-  const parts = Object.entries(FILTER_LABELS)
-    .map(([key, label]) => ({ count: Number(chapter[key]) || 0, label }))
-    .filter((item) => item.count > 0)
-    .map((item) => `${item.label} ${item.count}`)
+  const parts = issues.value
+    .map(/** @param {any} item */ (item) => ({
+      count: Number(chapter[item.key]) || 0,
+      label: item.label,
+    }))
+    .filter(/** @param {any} item */ (item) => item.count > 0)
+    .map(/** @param {any} item */ (item) => `${item.label} ${item.count}`)
   return parts.length ? `本章待处理：${parts.join(' · ')}` : '本章没有待处理的行'
 }
 

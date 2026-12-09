@@ -1009,7 +1009,8 @@ def test_merge_writes_tags_and_checks_duration(tmp_path) -> None:
 
     service, project_id = _merged_project(tmp_path)
     chapter = service.store.chapters(project_id)[0]
-    result = service.merge(project_id, chapter["id"])
+    # 这本书已经合并过：输入没变会走跳过分支，量不到时长；这一条测的是标签与自检。
+    result = service.merge(project_id, chapter["id"], force=True)
 
     check = result["check"]
     assert check["checked"] is True
@@ -3076,7 +3077,8 @@ def test_merge_removes_stale_bgm_when_not_produced(tmp_path) -> None:
     stale = base.with_name(f"{base.stem}-bgm{base.suffix}")
     stale.write_bytes(base.read_bytes())
 
-    _service.merge(project_id, chapter["id"])
+    # 输入没变（BGM 一直关着），跳过分支不会碰磁盘；强制重做才走到清理。
+    _service.merge(project_id, chapter["id"], force=True)
 
     assert not stale.exists()
 

@@ -918,12 +918,15 @@ function beginMerge(kind, projectId) {
 }
 
 /**
- * 仅在单章 POST 等待期间轮询，避免慢请求重叠；结束或切项目时中止在途 GET。
+ * 合并期间轮询后端进度；请求结束或切项目时中止在途 GET。
+ *
+ * 单章与整本共用同一条进度源：整本多带 `done / total / current` 三个字段，
+ * 界面据此显示「第几章 / 共几章」。
  *
  * @param {any} session
- * @param {any} chapterId
+ * @param {() => Promise<any>} call
  */
-async function mergeWithProgress(session, chapterId) {
+async function withMergeProgress(session, call) {
   if (!session.current()) return null
   state.mergeProgress = null
   const controller = new AbortController()
@@ -940,9 +943,17 @@ async function mergeWithProgress(session, chapterId) {
       const payload = await api.mergeProgress(session.producerKey, session.projectId, controller.signal)
       if (!polling || !session.current()) return
       const progress = payload?.merge_progress ?? payload
-      state.mergeProgress = progress?.message ? progress : null
+      if (!progress?.message) return
+      state.mergeProgress = progress
+      if (Number(progress.total) > 0) {
+        state.mergeBatch = {
+          done: Number(progress.done) || 0,
+          total: Number(progress.total) || 0,
+          title: String(progress.current || ''),
+        }
+      }
     } catch {
-      // 进度读取失败不改变合并结果，保留现有逐章进度与最后一条阶段说明。
+      // 进度读取失败不改变合并结果，保留最后一条阶段说明。
     } finally {
       inFlight = false
     }
@@ -955,7 +966,7 @@ async function mergeWithProgress(session, chapterId) {
   }
   session.stopPolling = stop
   try {
-    return await api.mergeChapter(session.producerKey, session.projectId, chapterId)
+    return await call()
   } finally {
     stop()
     if (session.stopPolling === stop) session.stopPolling = null
@@ -990,8 +1001,11 @@ export async function mergeChapter() {
   const detail = state.detail
   if (!detail || !state.chapterId || state.busy || runningJob()) return
   const session = beginMerge('merge', detail.id)
+  const chapterId = state.chapterId
   try {
-    const result = await mergeWithProgress(session, state.chapterId)
+    const result = await withMergeProgress(session, () =>
+      api.mergeChapter(session.producerKey, session.projectId, chapterId)
+    )
     if (!session.current()) return
     announceLoudness(result)
     const fresh = await api.project(session.producerKey, detail.id)
@@ -999,6 +1013,13 @@ export async function mergeChapter() {
     state.detail = fresh
     await selectChapter(state.chapterId)
     if (!session.current()) return
+    // 输入没变：跳过重编码，只报一句结论。
+    if (result?.skipped) {
+      say(result.retagged ? '标签已更新' : '无需合并：本章与当前输入一致', {
+        kind: 'success',
+      })
+      return
+    }
     // 贴齐与顺延是同一件事的两面：贴齐的行已经回到原位置，顺延的行没能贴回去。
     if (result?.fitted?.length) {
       say(`合并完成：${result.fitted.length} 行变速贴齐原字幕时隙`, { kind: 'success' })
@@ -1036,9 +1057,10 @@ export async function mergeChapter() {
 }
 
 /**
- * 逐章合并全部待合并的章节：串行调用单章接口，不拼成一个全书文件。
- * 已合并的章节跳过——刷新页面、中途失败后再点一次，都只接着做剩下的，不从头重来。
- * ``force`` 为真时才连同已合并的章节一起重做（改了合并设置后要整本重出）。
+ * 整本合并：一次调用后端编排入口，签名命中即跳过。
+ *
+ * 只补"还没做 / 过期"的章；``force`` 才整本重做（换了抽曲、改了设置想重出时用）。
+ * 中途失败保留已完成章节，再点一次只补剩下的——签名已写回，不必前端记账。
  *
  * @param {any} options
  */
@@ -1046,82 +1068,29 @@ export async function mergeAllChapters(options = {}) {
   const force = Boolean(options.force)
   const detail = state.detail
   if (!detail || state.busy || runningJob()) return
-  const withAudio = detail.chapters.filter(/** @param {any} item */ (item) => Number(item.done) > 0)
-  const merged = withAudio.filter(/** @param {any} item */ (item) => item.stage === 'merged' && item.audio)
-  const skippedMerged = new Set(merged.map(/** @param {any} item */ (item) => item.id))
-  const targets = force
-    ? withAudio
-    : withAudio.filter(/** @param {any} item */ (item) => !(item.stage === 'merged' && item.audio))
-  const skipped = detail.chapters.length - withAudio.length
-  if (!targets.length) {
-    const tail = merged.length ? `全部 ${merged.length} 章已合并` : ''
-    say(tail || '没有可合并的章节：先生成音频。', { kind: tail ? 'success' : 'warn' })
+  const step = (detail.steps || []).find(/** @param {any} item */ (item) => item.key === 'merge')
+  const total = Number(step?.counts?.total || 0)
+  const pending = Number(step?.counts?.pending || 0)
+  const incomplete = Number(step?.counts?.incomplete || 0)
+  if (!total) {
+    say('没有可合并的章节：先把整章音频生成完整。', { kind: 'warn' })
+    return
+  }
+  if (!force && !pending) {
+    if (incomplete) {
+      say(`${incomplete} 章还没生成完整：补全后再合并。`, { kind: 'warn' })
+      return
+    }
+    say('全部章节都已是最新，无需合并。', { kind: 'success' })
     return
   }
   const session = beginMerge('merge-all', detail.id)
-  state.mergeBatch = { done: 0, total: targets.length, title: '' }
-  let current = ''
-  let failure = null
-  let stopped = false
-  let done = 0
+  state.mergeBatch = { done: 0, total, title: '' }
   try {
-    try {
-      for (const chapter of targets) {
-        if (!session.current()) return
-        if (session.stopping) {
-          stopped = true
-          break
-        }
-        // 每章之前重取一次：另一窗口可能已经合完，保留既有的跳过与续做规则。
-        if (!force) {
-          const fresh = await api.project(session.producerKey, detail.id)
-          if (!session.current()) return
-          state.detail = fresh
-          const live = fresh.chapters.find(/** @param {any} item */ (item) => item.id === chapter.id)
-          if (!live || !(Number(live.done) > 0)) continue
-          if (live.stage === 'merged' && live.audio) {
-            done += 1
-            state.mergeBatch.done = done
-            continue
-          }
-        }
-        current = chapter.title
-        state.mergeBatch.title = current
-        const result = await mergeWithRetry(session, chapter.id)
-        if (!session.current()) return
-        if (session.stopping) {
-          if (result) {
-            announceLoudness(result, current)
-            skippedMerged.delete(chapter.id)
-            done += 1
-            state.mergeBatch.done = done
-          }
-          stopped = true
-          break
-        }
-        announceLoudness(result, current)
-        skippedMerged.delete(chapter.id)
-        if (!force && result?.loudness?.rows?.enabled) {
-          const fresh = await api.project(session.producerKey, detail.id)
-          if (!session.current()) return
-          state.detail = fresh
-          const queued = new Set(targets.map(/** @param {any} item */ (item) => item.id))
-          for (const item of fresh.chapters) {
-            if (Number(item.done) > 0 && !(item.stage === 'merged' && item.audio) && !queued.has(item.id)) {
-              targets.push(item)
-            }
-          }
-          state.mergeBatch.total = targets.length
-        }
-        done += 1
-        state.mergeBatch.done = done
-      }
-    } catch (error) {
-      if (session.stopping) stopped = true
-      else failure = error
-    }
+    const result = await withMergeProgress(session, () =>
+      api.mergeAllChapters(session.producerKey, session.projectId, force)
+    )
     if (!session.current()) return
-    state.mergeBatch.done = done
     // 无论中途是否失败，都刷新一次：目录显示已经合完的章节，失败章保持原样。
     try {
       const fresh = await api.project(session.producerKey, detail.id)
@@ -1133,46 +1102,36 @@ export async function mergeAllChapters(options = {}) {
       // 刷新失败就保留当前画面；合并结果仍由 POST 的响应决定。
     }
     if (!session.current()) return
+    const merged = Number(result?.merged || 0)
+    const skipped = Number(result?.skipped || 0)
+    const retagged = Number(result?.retagged || 0)
+    const tail = [
+      skipped ? `${skipped} 章无变化` : '',
+      retagged ? `${retagged} 章仅更新标签` : '',
+    ]
+      .filter(Boolean)
+      .join('，')
+    say(
+      `${force ? '重新合并完成' : '合并完成'}：${merged} 章${tail ? `，${tail}` : ''}。`,
+      { kind: 'success' }
+    )
+  } catch (error) {
+    const stopped =
+      session.stopping ||
+      (error instanceof Error ? error.message : String(error)).includes('合并已停止')
     if (stopped) {
-      say(`已停止合并：完成 ${done} 章，后续章节未合并。`, { kind: 'warn' })
-    } else if (failure) {
-      const reason = failure instanceof Error ? failure.message : String(failure)
-      fail(new Error(`合并「${current}」失败（已完成 ${done} 章）：${reason}`))
-    } else if (force) {
-      say(`重新合并完成：${done} 章。`, { kind: 'success' })
-    } else {
-      const tail = [
-        skippedMerged.size ? `跳过 ${skippedMerged.size} 章已合并` : '',
-        skipped ? `跳过 ${skipped} 章（没有音频）` : '',
-      ]
-        .filter(Boolean)
-        .join('，')
-      say(`合并完成：${done} 章${tail ? `，${tail}` : ''}。`, { kind: 'success' })
+      say('合并已停止', { kind: 'warn' })
+      try {
+        state.detail = await api.project(session.producerKey, detail.id)
+        await selectChapter(state.chapterId)
+      } catch {
+        // 停止后的刷新失败不覆盖已有的停止提示。
+      }
+    } else if (session.current()) {
+      fail(error)
     }
   } finally {
     session.stop()
-  }
-}
-
-/** 同一项目同时只允许一路合并：撞上时等一会儿再试，而不是把整批判死。 */
-const MERGE_BUSY = '正在合并'
-
-/**
- * @param {any} session
- * @param {any} chapterId
- * @param {any} attempts
- */
-async function mergeWithRetry(session, chapterId, attempts = 3) {
-  for (let round = 1; ; round += 1) {
-    if (!session.current()) return null
-    if (session.stopping) throw new Error('合并已停止')
-    try {
-      return await mergeWithProgress(session, chapterId)
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      if (round >= attempts || !message.includes(MERGE_BUSY)) throw error
-      await new Promise((resolve) => setTimeout(resolve, 3000))
-    }
   }
 }
 

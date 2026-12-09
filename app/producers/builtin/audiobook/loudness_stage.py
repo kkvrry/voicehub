@@ -23,6 +23,7 @@ from app.producers.builtin.audiobook.loudness import (
 )
 from app.producers.builtin.audiobook.paths import abs_path
 from app.producers.builtin.audiobook.rules import NARRATOR
+from app.producers.builtin.audiobook.signature import source_key, source_keys
 
 if TYPE_CHECKING:
     from app.producers.builtin.audiobook.pipeline import AudiobookService
@@ -35,30 +36,6 @@ _CODECS = {"wav": "pcm_s16le", "m4a": "aac", "mp3": "libmp3lame"}
 
 def _key(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-
-
-def _source_key(path: Path) -> str:
-    stat = path.stat()
-    return _key([2, str(path), stat.st_size, stat.st_mtime_ns])
-
-
-def _source_keys(paths: list[Path]) -> dict[Path, str]:
-    wanted = set(paths)
-    result = {}
-    for folder in {path.parent for path in wanted}:
-        try:
-            with os.scandir(folder) as entries:
-                for entry in entries:
-                    path = folder / entry.name
-                    if path in wanted and entry.is_file():
-                        stat = entry.stat()
-                        result[path] = _key([2, str(path), stat.st_size, stat.st_mtime_ns])
-        except OSError as exc:
-            raise ProducerError(f"无法读取行音频目录：{folder}") from exc
-    if wanted - result.keys():
-        missing = next(iter(wanted - result.keys()))
-        raise ProducerError(f"行音频不存在：{missing.name}")
-    return result
 
 
 def _row_key(row: dict[str, Any]) -> str:
@@ -112,7 +89,7 @@ class LoudnessStage:
         if (row.get("status") != "stale" and plan.get("settings_key") == _settings_key(settings)
                 and item.get("row_key") == _row_key(row)):
             try:
-                if item.get("source_key") == _source_key(original):
+                if item.get("source_key") == source_key(original):
                     name = item.get("file", "")
                     path = root / "loudness" / name if name else original
                     if name and (Path(name).name != name or not path.is_file()):
@@ -155,7 +132,7 @@ class LoudnessStage:
         cache_path = folder / "measurements.json"
         cache = _read_json(cache_path)
         paths = {row["id"]: abs_path(root, row["audio"]) for row in rows}
-        indexed = _source_keys(list(paths.values()))
+        indexed = source_keys(list(paths.values()))
         sources = {row_id: (path, indexed[path]) for row_id, path in paths.items()}
         cache = {key: cache[key] for key in set(indexed.values()) if key in cache}
         missing = list(dict.fromkeys(path for path, key in sources.values() if key not in cache))
@@ -173,7 +150,7 @@ class LoudnessStage:
                     return {"cancelled": True}
                 raise
             for path, metrics in values.items():
-                if _source_key(path) != keys[path]:
+                if source_key(path) != keys[path]:
                     raise ProducerError("分析期间行音频发生变化，请重新处理。")
                 cache[keys[path]] = metrics
             if (offset + len(batch)) % 240 == 0 or offset + len(batch) == len(missing):
@@ -208,14 +185,14 @@ class LoudnessStage:
         with os.scandir(folder) as entries:
             existing = {entry.name for entry in entries if entry.is_file()}
         for row in rows:
-            path, source_key = sources[row["id"]]
+            path, sig = sources[row["id"]]
             gain = round(gains[row["id"]], 4)
-            name = f"{_key([source_key, gain, 1])}.wav" if gain else ""
+            name = f"{_key([sig, gain, 1])}.wav" if gain else ""
             if name and name not in existing:
                 renders.append((path, folder / name, gain))
-            entry = {"source_key": source_key, "row_key": _row_key(row),
+            entry = {"source_key": sig, "row_key": _row_key(row),
                      "gain_db": gain, "file": name,
-                     "measurable": cache[source_key]["integrated"] is not None}
+                     "measurable": cache[sig]["integrated"] is not None}
             plan["rows"][row["id"]] = entry
             previous = old.get("rows", {}).get(row["id"], {})
             if previous != entry:
@@ -232,7 +209,7 @@ class LoudnessStage:
                 return {"cancelled": True}
         if cancelled():
             return {"cancelled": True}
-        if _source_keys(list(indexed)) != indexed:
+        if source_keys(list(indexed)) != indexed:
             raise ProducerError("处理期间行音频发生变化，请重新处理。")
         if changed:
             self.svc.store.set_chapters_stage(list(changed), "audio", clear_audio=True)

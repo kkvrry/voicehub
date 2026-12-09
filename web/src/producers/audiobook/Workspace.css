@@ -188,6 +188,17 @@
   font-weight: 650;
   color: var(--sh-text);
 }
+/* 步骤状况：词来自后端，这里只管摆位。与说明同一行，避免挤掉步骤名。 */
+.step-state {
+  color: var(--sh-text-3);
+}
+.step-state::after {
+  content: " · ";
+  color: var(--sh-text-4);
+}
+.producer-step.is-running .step-state {
+  color: var(--sh-accent);
+}
 .step-note {
   display: -webkit-box;
   -webkit-box-orient: vertical;

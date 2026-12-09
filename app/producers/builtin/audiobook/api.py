@@ -275,8 +275,17 @@ def build_router(service: AudiobookService) -> APIRouter:
         return found
 
     @router.post("/projects/{project_id}/chapters/{chapter_id}/merge", summary="合并章节")
-    def merge(project_id: str, chapter_id: str) -> dict[str, Any]:
-        return service.merge(project_id, chapter_id)
+    def merge(
+        project_id: str, chapter_id: str, body: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        return service.merge(
+            project_id, chapter_id, force=bool((body or {}).get("force"))
+        )
+
+    @router.post("/projects/{project_id}/steps/merge", summary="合并全部章节")
+    def merge_all(project_id: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        """整本合并：签名命中即跳过，进度走 merge-progress。"""
+        return service.merge_all(project_id, force=bool((body or {}).get("force")))
 
     @router.get("/projects/{project_id}/export", summary="分章导出")
     def export(project_id: str) -> FileResponse:
