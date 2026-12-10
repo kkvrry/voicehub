@@ -344,6 +344,81 @@ class TestVoices:
         # tone 是平台枚举码，译成中文；tags 是用户自由文本，原样留。
         assert items[0].tags == ("温暖", "旁白")
 
+    def test_next_page_is_reported(self, fake_http, monkeypatch):
+        monkeypatch.setattr(bc_client, "PAGE_LIMIT", 1)
+        fake_http.responses = [
+            _FakeResponse(
+                {"voices": [{"voice_id": "voc_1", "name": "甲"}], "has_more": True, "total": 300},
+                content_type="application/json",
+            )
+        ]
+        voices = asyncio.run(BreezeCloudEngine().list_voices(_cfg()))
+        assert voices.next_page == 2
+        assert "第 2 页" in voices.cost_note
+
+    def test_filters_and_start_page_reach_the_query(self, fake_http):
+        fake_http.responses = [
+            _FakeResponse({"voices": [], "has_more": False}, content_type="application/json")
+        ]
+        asyncio.run(
+            BreezeCloudEngine().list_voices(
+                _cfg(voice_page=3, voice_language="zh", voice_category="narration")
+            )
+        )
+        assert fake_http.calls[0]["params"] == {
+            "page_size": "100",
+            "page": "3",
+            "language_code": "zh",
+            "primary_category_code": "narration",
+        }
+
+    def test_category_becomes_a_tag(self, fake_http):
+        fake_http.responses = [
+            _FakeResponse(
+                {"voices": [{"voice_id": "voc_1", "name": "甲", "tone": ["warm"]}], "has_more": False},
+                content_type="application/json",
+            )
+        ]
+        voices = asyncio.run(
+            BreezeCloudEngine().list_voices(_cfg(voice_category="narration"))
+        )
+        assert voices.items[0].tags == ("温暖", "旁白叙事")
+
+    def test_no_category_means_no_tag(self, fake_http):
+        """筛选留空时不能把「全部」当成标签写进每条音色。"""
+        fake_http.responses = [
+            _FakeResponse(
+                {"voices": [{"voice_id": "voc_1", "name": "甲"}], "has_more": False},
+                content_type="application/json",
+            )
+        ]
+        voices = asyncio.run(BreezeCloudEngine().list_voices(_cfg()))
+        assert voices.items[0].tags == ()
+
+    def test_preview_url_is_parsed(self):
+        items = parse_voice_list(
+            {"voices": [{"voice_id": "v", "name": "x", "preview_url": "https://cdn.example/a.mp3"}]}
+        )
+        assert items[0].preview_url == "https://cdn.example/a.mp3"
+
+    def test_download_does_not_send_the_api_key(self, fake_http):
+        """试听在平台的对象存储上：绝不能把 xi-api-key 发给第三方域名。"""
+        fake_http.responses = [_FakeResponse(content=b"ID3" + b"\x00" * 64)]
+        data = asyncio.run(
+            BreezeCloudEngine().download_sample(_cfg(), "https://cdn.example/a.mp3")
+        )
+        assert data
+        call = fake_http.calls[0]
+        assert call["path"] == "https://cdn.example/a.mp3"
+        assert call["init"]["headers"] == {}
+
+    def test_download_rejects_oversized(self, fake_http, monkeypatch):
+        monkeypatch.setattr(bc_client, "MAX_PREVIEW_BYTES", 8)
+        fake_http.responses = [_FakeResponse(content=b"x" * 64)]
+        assert asyncio.run(
+            BreezeCloudEngine().download_sample(_cfg(), "https://cdn.example/a.mp3")
+        ) is None
+
     def test_pagination_follows_has_more(self, fake_http):
         """平台按页返回：翻到 ``has_more=false``，不是只取第一页。"""
         fake_http.responses = [
@@ -359,7 +434,7 @@ class TestVoices:
         voices = asyncio.run(BreezeCloudEngine().list_voices(_cfg()))
         assert [item.id for item in voices.items] == ["voc_1", "voc_2"]
         assert [call["params"]["page"] for call in fake_http.calls] == ["1", "2"]
-        assert voices.cost_note == ""
+        assert voices.next_page == 0 and voices.cost_note == ""
 
     def test_truncation_is_stated(self, fake_http, monkeypatch):
         """到了上限仍有余量：清单照给，并说明只取了前多少条。"""
@@ -373,7 +448,9 @@ class TestVoices:
         ]
         voices = asyncio.run(BreezeCloudEngine().list_voices(_cfg()))
         assert len(voices.items) == 1
-        assert "900" in voices.cost_note and "前 1 条" in voices.cost_note
+        # 到上限就不再推进游标，并说明怎么继续（否则用户会以为只有这一页）。
+        assert voices.next_page == 0
+        assert "上限 1 条" in voices.cost_note
 
     def test_unknown_tone_code_kept_as_is(self):
         items = parse_voice_list(

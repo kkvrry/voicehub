@@ -219,6 +219,8 @@ _CAPABILITY_FIELDS_HIDDEN = frozenset(
         "language_note",
         "language_hint",
         "design_platform_id",
+        "voice_paging",
+        "preview_sample",
     }
 )
 
@@ -266,6 +268,12 @@ class Capabilities:
     #: 设计之后平台**保存了**这条音色并给出可复用 id（云端引擎）：凭据是 id 而不是
     #: 描述。核心据此在入库时把 id 写进 ``payload.voice_id``，见 ``credential_of``。
     design_platform_id: bool = False
+    #: 清单可按页推进（平台分页 + 记住上次拉到的页）：核心据 ``VoiceList.next_page``
+    #: 把下一页写回配置，下次从那里继续。
+    voice_paging: bool = False
+    #: 清单每项带可下载的试听地址（``VoiceMeta.preview_url``）：核心据此把样例落盘，
+    #: 平台音色在库里就有得听，也不再只是"一串 id"。
+    preview_sample: bool = False
     reference_audio: bool = False  # 接不接受参考音频（本地音色 → 引擎）
     #: 吃音频、吐音频的**变声**（voice conversion）：正文可以为空，要换的那段声音
     #: 放在 ``extra.source_audio``。它不念文本，所以网关不能拿"正文不能为空"卡它。
@@ -333,6 +341,8 @@ class VoiceMeta:
     gender: str = ""
     age: str = ""
     language: str = ""
+    #: 平台托管的试听地址（可空）。只给"把样例落盘"用，界面不直接播它。
+    preview_url: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -346,6 +356,8 @@ class VoiceList:
     items: tuple[VoiceMeta, ...] = ()
     why: str = ""
     cost_note: str = ""
+    #: 下一次该从第几页继续（0 = 没有更多）。只有声明 ``voice_paging`` 的引擎会填。
+    next_page: int = 0
 
 
 # --------------------------------------------------------------------------- #
@@ -724,6 +736,13 @@ class EnginePlugin(ABC):
     async def clone_voice(self, cfg: BaseModel, req: CloneRequest) -> VoiceMeta:
         """克隆一个音色；不支持就如实说明（默认实现）。"""
         raise EngineError(f"{self.label} 不支持音色克隆。")
+
+    async def download_sample(self, cfg: BaseModel, url: str) -> bytes | None:
+        """下载清单里的试听音频（只有声明 ``preview_sample`` 的引擎实现）。
+
+        失败返回 ``None``：试听是附加值，不该让整次刷新失败。
+        """
+        return None
 
     # ---- 界面用的自描述 -------------------------------------------------- #
 

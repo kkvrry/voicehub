@@ -53,6 +53,7 @@ __all__ = [
     "VOICES_PATH",
     "create_design_voice",
     "create_voice",
+    "download_preview",
     "fetch_voices",
     "headers",
     "synthesize",
@@ -71,6 +72,9 @@ PAGE_SIZE = 100
 MAX_VOICES = 500
 #: 最多翻几页（与 ``MAX_VOICES`` 是同一件事的两道闸，防止平台页码异常时死循环）。
 PAGE_LIMIT = MAX_VOICES // PAGE_SIZE + 1
+
+#: 单条试听音频的上限。超过就不是"试听"了，宁可跳过也不把库撑大。
+MAX_PREVIEW_BYTES = 8 * 1024 * 1024
 
 #: 参考音频上限（官方 5 MB）。
 MAX_SAMPLE_BYTES = 5 * 1024 * 1024
@@ -157,28 +161,40 @@ def _retry_after(response: Any) -> str:
 
 
 async def fetch_voices(
-    cfg: BreezeCloudSettings, *, label: str, voice_type: str = "all"
+    cfg: BreezeCloudSettings,
+    *,
+    label: str,
+    voice_type: str = "all",
+    start_page: int = 1,
+    language: str = "",
+    category: str = "",
 ) -> VoiceList:
     """拉音色清单（``GET /v1/voices``）。**拉不到不抛异常**，理由写进 ``why``。
 
-    平台按页返回（``has_more`` / ``total``）：这里逐页取到 ``MAX_VOICES`` 为止。
-    一次取全会让"全部音色"这张表被上万条公开音色淹没，所以设了上限——真要看更多，
-    缩小范围（仅我的音色）比拉全更实用。
+    平台按页返回（``has_more`` / ``total``）：从 ``start_page`` 起最多取 5 页 / 500 条，
+    ``next_page`` 带回下一页页码，由核心写回配置——下次刷新从那里继续。
+    一次取全会让"全部音色"被上万条公开音色淹没；筛选（语言 / 分类）比翻到底更实用。
     """
     import httpx
 
     if not cfg.configured:
         return VoiceList(why="还没填 API Key。")
 
+    first = max(1, int(start_page))
+    last = first + PAGE_LIMIT - 1
     collected: list[VoiceMeta] = []
     seen: set[str] = set()
     total = 0
     has_more = False
-    page = 1
-    while page <= PAGE_LIMIT:
+    page = first
+    while page <= last:
         params: dict[str, str] = {"page_size": str(PAGE_SIZE), "page": str(page)}
         if voice_type in {"default", "personal"}:
             params["voice_type"] = voice_type
+        if language.strip():
+            params["language_code"] = language.strip()
+        if category.strip():
+            params["primary_category_code"] = category.strip()
 
         try:
             async with _client(cfg) as client:
@@ -209,16 +225,53 @@ async def fetch_voices(
             break
         page += 1
 
+    # 循环自然走完时 ``page`` 已经指向下一页（循环体里先拉后自增）；
+    # 提前 break（没有更多 / 到上限）则不推进。
+    next_page = page if has_more and len(collected) < MAX_VOICES else 0
     items = tuple(collected)
     if items:
-        note = ""
-        if has_more:
+        notes: list[str] = []
+        if next_page:
             span = f"平台共 {total} 条" if total else "平台还有更多"
-            note = f"{span}，本次取前 {len(items)} 条；改用「仅我的音色」可缩小范围。"
-        return VoiceList(items=items, cost_note=note)
+            notes.append(f"{span}；本次取 {len(items)} 条，下次刷新从第 {next_page} 页继续。")
+        elif has_more or has_more:
+            notes.append(
+                f"已达单次上限 {MAX_VOICES} 条；缩小筛选，或把起始页改成 {page + 1} 继续。"
+            )
+        return VoiceList(items=items, cost_note="".join(notes), next_page=next_page)
     if voice_type == "personal":
         return VoiceList(why="账号下还没有个人音色——先用「音色克隆」建一个。")
-    return VoiceList(why="音色清单返回 0 条，换一个拉取范围或稍后重试。")
+    return VoiceList(why="音色清单返回 0 条，换一个拉取范围或筛选条件再试。")
+
+
+async def download_preview(cfg: BreezeCloudSettings, url: str, *, label: str) -> bytes | None:
+    """下载一条试听音频。**失败返回 ``None``**：试听只是附加值，不阻断入库。
+
+    开头单独建一个**不带鉴权头**的连接：``preview_url`` 指向平台的对象存储，
+    把 ``xi-api-key`` 发给第三方域名等于泄露密钥。
+    """
+    import httpx
+
+    target = (url or "").strip()
+    if not target.startswith(("http://", "https://")):
+        return None
+    try:
+        async with borrow(
+            base_url=cfg.host,
+            headers={},
+            timeout=float(cfg.timeout),
+            trust_env=True,
+            follow_redirects=True,
+        ) as client:
+            response = await client.get(target)
+    except httpx.HTTPError:
+        return None
+    if response.status_code >= 400:
+        return None
+    data = response.content
+    if not data or len(data) > MAX_PREVIEW_BYTES:
+        return None
+    return data
 
 
 async def synthesize(

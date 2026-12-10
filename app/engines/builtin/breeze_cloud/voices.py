@@ -140,6 +140,7 @@ def parse_voice_list(payload: Any) -> tuple[VoiceMeta, ...]:
                 gender=str(item.get("gender") or "").strip() or traits.gender,
                 age=_AGE_OF.get(str(item.get("age") or "").strip(), "") or traits.age,
                 language=language if language in LANGUAGES else traits.language,
+                preview_url=str(item.get("preview_url") or "").strip(),
             )
         )
     return tuple(items)

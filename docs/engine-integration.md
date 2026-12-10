@@ -306,7 +306,7 @@ app/engines/builtin/<key>/
 | 设计 | `clone_voice` + `design_prompt` | 平台不保存音色，描述随音色入库，每次合成重新生成 |
 | 参考音频 | 核心供给 | `reference_audio=True`：每次合成把本地音色的样例交给引擎；界面合并显示为「音色克隆」 |
 
-`VoiceMeta.id` 是发给平台的值，`name` 只给界面。清单每次调用都重新拉取，不缓存；`VoiceList` 只有 `items` / `why` / `cost_note`。
+`VoiceMeta.id` 是发给平台的值，`name` 只给界面。清单每次调用都重新拉取，不缓存；`VoiceList` 是 `items` / `why` / `cost_note` / `next_page`，`VoiceMeta` 多一个 `preview_url`（可空的试听地址）。分页与试听都要先声明能力：`voice_paging` 时核心把 `next_page` 写回配置（下次从那里继续），`preview_sample` 时核心按 `preview_url` 调 `download_sample()` 把音频落成样例——下载不带鉴权头，`preview_url` 指向的是平台对象存储。
 
 clone 与 design 共用 `CloneRequest`：`design_prompt` 非空走设计；`use_case.clone_voice` 按 `voice_design` / `voice_cloning` / `sample_cloning` 分流并负责入库。
 

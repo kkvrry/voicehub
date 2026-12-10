@@ -23,6 +23,8 @@ __all__ = [
     "DEFAULT_GUIDANCE_SCALE",
     "LANGUAGE_CHOICES",
     "OUTPUT_CHOICES",
+    "VOICE_CATEGORY_CHOICES",
+    "VOICE_LANGUAGE_CHOICES",
     "VOICE_SCOPE_CHOICES",
     "BreezeCloudSettings",
 ]
@@ -53,6 +55,40 @@ OUTPUT_CHOICES: tuple[tuple[str, str], ...] = (
     ("wav", "WAV 24kHz"),
     ("mp3", "MP3 24kHz 128kbps"),
     ("flac", "FLAC 24kHz"),
+)
+
+#: 「刷新」时可用的语言筛选：``("", "全部")`` + 常用语言（与合成语言分开，
+#: 那是"念什么"，这里只是"拉哪一批目录条目"）。
+VOICE_LANGUAGE_CHOICES: tuple[tuple[str, str], ...] = (
+    ("", "全部"),
+    ("zh", "中文"),
+    ("en", "英语"),
+    ("ja", "日语"),
+    ("ko", "韩语"),
+    ("es", "西班牙语"),
+    ("fr", "法语"),
+    ("de", "德语"),
+    ("ru", "俄语"),
+    ("pt", "葡萄牙语"),
+    ("it", "意大利语"),
+)
+
+#: 平台的用途分类（``primary_category_code``）。**只作用于公开目录**，且不回填到
+#: 音色条目——所以按类拉取时由这里把类名写进标签，否则拉回来就不知道它属于哪一类。
+VOICE_CATEGORY_CHOICES: tuple[tuple[str, str], ...] = (
+    ("", "全部"),
+    ("narration", "旁白叙事"),
+    ("social-media", "社交媒体"),
+    ("ads-brand", "广告与品牌"),
+    ("podcast", "播客与主持"),
+    ("learning", "教学"),
+    ("support-agents", "客服与智能体"),
+    ("roleplay", "角色扮演"),
+    ("gaming", "游戏"),
+    ("animation", "动画"),
+    ("cinematic", "影视感"),
+    ("wellness", "健康疗愈"),
+    ("stylized", "风格化"),
 )
 
 #: 「刷新」音色时的拉取范围（平台的 ``voice_type``）。
@@ -106,10 +142,46 @@ class BreezeCloudSettings(BaseModel):
     )
     voice_scope: str = Field(
         default="all",
-        description="「刷新」时拉取范围。逐页取，最多 500 条；要更全就缩小到「仅我的音色」。",
+        description="「刷新」时的来源：平台目录、我保存的，或两者。",
         json_schema_extra=ui_hints(
-            "拉取范围", group="合成", widget="select", choices=VOICE_SCOPE_CHOICES
+            "拉取范围", group="音色清单", widget="select", choices=VOICE_SCOPE_CHOICES
         ),
+    )
+    voice_language: str = Field(
+        default="",
+        description=(
+            "只拉这种语言的音色。与「合成语言」无关：那是念什么，这一格只是筛目录。"
+            "留空 = 不限。"
+        ),
+        json_schema_extra=ui_hints(
+            "拉取语言", group="音色清单", widget="select", choices=VOICE_LANGUAGE_CHOICES
+        ),
+    )
+    voice_category: str = Field(
+        default="",
+        description=(
+            "只拉这个用途分类的音色（平台只对公开目录生效）。拉回来的条目会带上分类标签。"
+        ),
+        json_schema_extra=ui_hints(
+            "拉取分类", group="音色清单", widget="select", choices=VOICE_CATEGORY_CHOICES
+        ),
+    )
+    download_preview: bool = Field(
+        default=True,
+        description=(
+            "拉取时把平台试听音频存为该音色的样例（每条几十到几百 KB）：库里能直接试听，"
+            "也能作为跨引擎复刻的素材。关掉只留元数据。"
+        ),
+        json_schema_extra=ui_hints("下载试听", group="音色清单", widget="switch"),
+    )
+    voice_page: int = Field(
+        default=1,
+        ge=1,
+        description=(
+            "分页位置：每次刷新拉 5 页（最多 500 条），拉完自动写成下一页，"
+            "下次从这里继续；改回 1 从头重拉。"
+        ),
+        json_schema_extra=ui_hints("起始页", group="音色清单", widget="number"),
     )
     guidance_scale: float = Field(
         default=DEFAULT_GUIDANCE_SCALE,

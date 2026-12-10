@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -50,7 +51,10 @@ from app.engines.builtin.breeze_cloud.mapping import (
     strength_to_cfg,
     with_emotion,
 )
-from app.engines.builtin.breeze_cloud.settings import BreezeCloudSettings
+from app.engines.builtin.breeze_cloud.settings import (
+    VOICE_CATEGORY_CHOICES,
+    BreezeCloudSettings,
+)
 from app.engines.mapping import EngineMapping, apply_mapping
 
 __all__ = ["BreezeCloudEngine", "mark_map_for"]
@@ -133,6 +137,10 @@ class BreezeCloudEngine(EnginePlugin):
             voice_design=True,
             # 保存后平台给出 voice_id：那条音色的凭据是 id，不是描述。
             design_platform_id=True,
+            # 清单按页返回；核心把下一页写回配置，下次从那里继续。
+            voice_paging=True,
+            # 每条带 preview_url：核心把它下载成样例，库里才有得听。
+            preview_sample=True,
             instruction_control=True,
             # 情绪没有枚举字段，写成一句表演指令（落点与指令同一格），属于翻译。
             emotion_control=False,
@@ -252,10 +260,37 @@ class BreezeCloudEngine(EnginePlugin):
     # ------------------------------------------------------------------ #
 
     async def list_voices(self, cfg: BaseModel) -> VoiceList:
+        """拉清单，并把「按哪个分类拉的」写进标签。
+
+        平台不把分类回填到条目上（它只是查询过滤），所以分类标签只能在这里补——
+        否则按"角色扮演"拉回来的一批，进库后就分不出是哪一类。
+        """
         settings = _as_settings(cfg)
-        return await client.fetch_voices(
-            settings, label=self.label, voice_type=settings.voice_scope
+        result = await client.fetch_voices(
+            settings,
+            label=self.label,
+            voice_type=settings.voice_scope,
+            start_page=settings.voice_page,
+            language=settings.voice_language,
+            category=settings.voice_category,
         )
+        spec = (settings.voice_category or "").strip()
+        tag = dict(VOICE_CATEGORY_CHOICES).get(spec, "") if spec else ""
+        if not tag or not result.items:
+            return result
+        items = tuple(
+            replace(item, tags=item.tags if tag in item.tags else (*item.tags, tag))
+            for item in result.items
+        )
+        return VoiceList(
+            items=items,
+            why=result.why,
+            cost_note=result.cost_note,
+            next_page=result.next_page,
+        )
+
+    async def download_sample(self, cfg: BaseModel, url: str) -> bytes | None:
+        return await client.download_preview(_as_settings(cfg), url, label=self.label)
 
     async def synthesize(self, cfg: BaseModel, req: SynthesisRequest) -> SynthesisResult:
         settings = _as_settings(cfg)

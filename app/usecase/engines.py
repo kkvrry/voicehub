@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,7 @@ from app.infra import archive
 from app.infra import migrate as migrate_mod
 from app.infra import secrets as secret_store
 from app.infra.config import load_config, update_config
+from app.infra.ffmpeg import container_of_bytes
 from app.infra.loghub import CHANNEL
 from app.usecase.live_models import live_engine_keys
 
@@ -977,6 +979,14 @@ async def refresh_voices(service: Any, key: str) -> dict[str, Any]:
             "total": 0,
         }
     added, updated = service.import_platform_voices(key, result.items)
+
+    saved = 0
+    if engine.capabilities().preview_sample and bool(getattr(cfg, "download_preview", False)):
+        saved = await _save_previews(engine, key, cfg, result.items)
+    # 分页位置：拉完这一批就把下一页写回配置，下次刷新从那里继续（见 voice_page）。
+    if engine.capabilities().voice_paging and result.next_page:
+        _remember_page(key, result.next_page)
+
     CHANNEL.info(
         f"{engine.label} 清单已更新：新增 {added}、更新 {updated}、共 {len(result.items)} 条。",
         source="engines",
@@ -992,7 +1002,89 @@ async def refresh_voices(service: Any, key: str) -> dict[str, Any]:
         "updated": updated,
         "total": len(result.items),
         "cost_note": result.cost_note,
+        "previews": saved,
+        "next_page": result.next_page,
     }
+
+
+async def _save_previews(engine: Any, key: str, cfg: Any, items: tuple[Any, ...]) -> int:
+    """把清单里的试听音频落成样例，返回存了几条。
+
+    **只补缺**：该音色的保存目录里已经有音频就跳过——否则每刷一次都会多一份，
+    而试听本来就是"给这条音色听个响"，不是生成产物。
+
+    下载失败只记 warning（试听是附加值）：平台 CDN 偶发 403/超时不该让整次刷新失败。
+    """
+    pending: list[Any] = []
+    for meta in items:
+        if not str(getattr(meta, "preview_url", "") or "").strip():
+            continue
+        folder = archive.voice_dir(key, engine.label, meta.id, create=False)
+        if folder.is_dir() and any(folder.iterdir()):
+            continue
+        pending.append(meta)
+    if not pending:
+        return 0
+
+    gate = asyncio.Semaphore(4)
+
+    async def fetch(meta: Any) -> tuple[Any, bytes | None]:
+        async with gate:
+            return meta, await engine.download_sample(cfg, meta.preview_url)
+
+    saved = 0
+    for meta, data in await asyncio.gather(*(fetch(meta) for meta in pending)):
+        if not data:
+            CHANNEL.warning(
+                f"试听下载失败，仍只留元数据：{meta.name or meta.id}",
+                source="engines",
+                engine=key,
+                voice_id=meta.id,
+            )
+            continue
+        fmt = container_of_bytes(data[:16]) or "mp3"
+        try:
+            await asyncio.to_thread(
+                archive.write_audio,
+                key,
+                engine.label,
+                meta.id,
+                data,
+                fmt=fmt,
+                voice_id=platform_voice_id(key, meta.id),
+            )
+        except Exception as exc:  # noqa: BLE001 - 单条失败不影响其它条目
+            CHANNEL.warning(
+                f"试听入库失败：{meta.name or meta.id}（{exc}）",
+                source="engines",
+                engine=key,
+                voice_id=meta.id,
+            )
+            continue
+        saved += 1
+    CHANNEL.info(
+        f"{engine.label} 试听已入库 {saved} 条（共 {len(pending)} 条待存）。",
+        source="engines",
+        engine=key,
+        saved=saved,
+    )
+    return saved
+
+
+def _remember_page(key: str, page: int) -> None:
+    """把分页位置写回这台引擎的配置。
+
+    只改 ``voice_page`` 一个普通字段：整段重写会抹掉密钥（见 ``Config.engines`` 的说明），
+    所以这里走 ``update_config`` 的"读-改-写"事务，不碰其它键。
+    """
+    page = int(page)
+
+    def _apply(cfg: Any) -> None:
+        section = cfg.engines.get(key)
+        if isinstance(section, dict):
+            section["voice_page"] = page
+
+    update_config(_apply)
 
 
 def clear_engine_voices(service: Any, key: str) -> dict[str, Any]:

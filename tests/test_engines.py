@@ -265,6 +265,9 @@ class TestCallsWithoutCredentials:
             "updated": 0,
             "total": 2,
             "cost_note": "",
+            # 这台既不下载试听、也没有分页游标：两个计数都是 0（不是缺字段）。
+            "previews": 0,
+            "next_page": 0,
         }
         again = asyncio.run(refresh_voices(service, "minimax"))
         assert (again["added"], again["updated"]) == (0, 2)
@@ -901,3 +904,16 @@ class TestAutoEngine:
             engines_uc, "live_engine_keys", lambda keys: {key: {} for key in keys}
         )
         assert engines_uc.auto_engine_keys(self._voice()) == ["b_ref"]
+
+
+def test_page_cursor_is_written_without_touching_secrets(data_dir):
+    """分页位置只改那一个键：整段重写配置会把密钥抹掉（Config.engines 的既有规则）。"""
+    from app.infra.config import load_config
+    from app.usecase.engines import _remember_page
+
+    save_engine_settings("breeze_cloud", {"api_key": "brz-keep", "voice_page": 1})
+    _remember_page("breeze_cloud", 4)
+
+    raw = load_config().engines["breeze_cloud"]
+    assert raw["voice_page"] == 4
+    assert raw.get("api_key")
