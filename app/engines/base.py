@@ -268,8 +268,8 @@ class Capabilities:
     #: 设计之后平台**保存了**这条音色并给出可复用 id（云端引擎）：凭据是 id 而不是
     #: 描述。核心据此在入库时把 id 写进 ``payload.voice_id``，见 ``credential_of``。
     design_platform_id: bool = False
-    #: 清单可按页推进（平台分页 + 记住上次拉到的页）：核心据 ``VoiceList.next_page``
-    #: 把下一页写回配置，下次从那里继续。
+    #: 清单可分批推进（平台分页 + 记住游标）：核心据 ``VoiceList.next_token``
+    #: 按筛选组合记下进度，下次自动从那里接着拉。
     voice_paging: bool = False
     #: 清单每项带可下载的试听地址（``VoiceMeta.preview_url``）：核心据此把样例落盘，
     #: 平台音色在库里就有得听，也不再只是"一串 id"。
@@ -343,6 +343,10 @@ class VoiceMeta:
     language: str = ""
     #: 平台托管的试听地址（可空）。只给"把样例落盘"用，界面不直接播它。
     preview_url: str = ""
+    #: 归档时套在音色目录**上面**的分组目录（不含音色自己的那一层）。
+    #: 空 = 与老布局一样直接落在引擎保存目录下。插件知道它的音色该怎么归类
+    #: （平台分类、我的克隆、设计音色……），核心只照着拼路径，不认识任何一家。
+    archive_path: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -356,8 +360,11 @@ class VoiceList:
     items: tuple[VoiceMeta, ...] = ()
     why: str = ""
     cost_note: str = ""
-    #: 下一次该从第几页继续（0 = 没有更多）。只有声明 ``voice_paging`` 的引擎会填。
-    next_page: int = 0
+    #: 这次拉到的这一批在平台上**一共多少条**（0 = 平台没说）。界面拿它显示进度。
+    total: int = 0
+    #: 下一次从哪儿继续：平台给的分页游标（空串 = 没有更多）。只有声明
+    #: ``voice_paging`` 的引擎会填；核心把它按筛选组合记下来，下次自动接着拉。
+    next_token: str = ""
 
 
 # --------------------------------------------------------------------------- #
@@ -548,6 +555,24 @@ class EnginePlugin(ABC):
                 marked.add(name)
         return frozenset(marked | set(cls.secrets))
 
+    @classmethod
+    def voice_pull_fields(cls) -> tuple[str, ...]:
+        """配置模型里属于「拉取音色清单」的字段名。
+
+        这些字段画在**音色**页（拉取那一屏），不进引擎设置页——它们说的是
+        "这次拉哪一批、怎么拉"，不是这台引擎的常驻配置。核心照这张表把字段
+        从设置表单里剔出来单独下发，界面不需要认识任何一家。
+        """
+        return ()
+
+    def voice_pull_key(self, cfg: BaseModel) -> str:
+        """这次拉取对应的进度条目名：同一组筛选条件共用一条进度。
+
+        空串 = 这台引擎不区分条目（整台一条进度）。核心按这个名字记游标与
+        已拉条数，界面据此显示"这一批拉了多少、还剩多少"。
+        """
+        return ""
+
     def capabilities(self) -> Capabilities:
         return Capabilities()
 
@@ -737,7 +762,8 @@ class EnginePlugin(ABC):
 
     # ---- 能力 ------------------------------------------------------------ #
 
-    async def list_voices(self, cfg: BaseModel) -> VoiceList:
+    async def list_voices(self, cfg: BaseModel, *, token: str = "") -> VoiceList:
+        """拉音色清单。``token`` 是上次留下的分页游标（空 = 从头拉）。"""
         return VoiceList(why=f"{self.label} 没有提供音色清单。")
 
     async def synthesize(self, cfg: BaseModel, req: SynthesisRequest) -> SynthesisResult:

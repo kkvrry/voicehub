@@ -464,9 +464,11 @@ export const api = {
       timeout: 600_000,
     }),
   // 拉平台音色清单是一次外部网络请求，慢的时候十几秒。
-  refreshEngine: (key: string) =>
+  // restart = 丢掉记住的游标，这一组筛选条件从头拉；不给就接着上次的位置拉一批。
+  refreshEngine: (key: string, restart = false) =>
     request<RefreshEngineResponse>(`/api/v1/engines/${encodeURIComponent(key)}/refresh`, {
       method: 'POST',
+      body: { restart },
       timeout: 180_000,
     }),
   /** 清除这台引擎在库里的音色条目（只删库，磁盘上的文件不动）。 */

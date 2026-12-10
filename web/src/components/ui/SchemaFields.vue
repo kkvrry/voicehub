@@ -95,7 +95,8 @@
         class="schema-group"
         :class="{ 'is-flat': !group.title }"
       >
-        <h3 v-if="group.title" class="schema-group-title">{{ group.title }}</h3>
+        <!-- 只挑几格画（`only`）时不画分组标题：外层已经有标题，这里再来一行就是重名。 -->
+        <h3 v-if="group.title && !only.length" class="schema-group-title">{{ group.title }}</h3>
         <div class="schema-grid" :class="{ 'is-flat': !group.title }">
           <fieldset
             v-for="field in group.fields"
@@ -178,6 +179,10 @@ const props = defineProps({
   keywords: { type: String, default: '' },
   /** 只画这几组；空 = 全画。生产方的设置页只留目录一组，其余参数在创作页卡片上。 */
   includeGroups: { type: Array, default: () => [] },
+  /** 只画这几格；空 = 全画。音色页用它只画「拉取清单」那几格。 */
+  only: { type: Array, default: () => [] },
+  /** 不画这几格。引擎设置页用它把「拉取清单」那几格让给音色页。 */
+  exclude: { type: Array, default: () => [] },
   /** 外层已经是弹窗：分组不画卡片壳，只留标题与行表。 */
   bare: { type: Boolean, default: false },
 })
@@ -186,10 +191,23 @@ defineEmits(['toggle-clear', 'open-field'])
 
 const requiredSet = computed(() => new Set(props.schema?.required || []))
 
+/** 这一格画不画：插件标了 hidden 的永远不画（字段与逻辑都还在，只是不在这里填）。 */
+/**
+ * @param {string} key
+ * @param {any} spec
+ */
+function wanted(key, spec) {
+  if (spec?.hidden) return false
+  if (props.only.length && !props.only.includes(key)) return false
+  return !props.exclude.includes(key)
+}
+
 const baseFields = computed(() =>
-  Object.entries(props.schema?.properties || {}).map(([key, spec]) =>
-    describeField(key, spec, requiredSet.value.has(key), props.values[key])
-  )
+  Object.entries(props.schema?.properties || {})
+    .filter(([key, spec]) => wanted(key, spec))
+    .map(([key, spec]) =>
+      describeField(key, spec, requiredSet.value.has(key), props.values[key])
+    )
 )
 
 /** 第二遍补「这一格现在生不生效」：依赖项与它的说法都在同一份 schema 里。 */

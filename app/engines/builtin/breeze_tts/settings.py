@@ -82,7 +82,11 @@ class BreezeTtsSettings(BaseModel):
             "留空时若有情绪，会把情绪写成一句引导语；两者都没有才用引擎自己的默认"
             "（Speak clearly and naturally.）。"
         ),
-        json_schema_extra=ui_hints("引导指令", group="引导指令", widget="textarea"),
+        # 不在设置页画：它是**这一次请求**的表演要求，不是这台引擎的常驻配置
+        # （与云端同一口径）。字段与后端逻辑都照旧——生成页、试听与上游接口照常带它。
+        json_schema_extra=ui_hints(
+            "引导指令", group="引导指令", widget="textarea", hidden=True
+        ),
     )
     guidance_scale: float = Field(
         default=DEFAULT_GUIDANCE_SCALE,

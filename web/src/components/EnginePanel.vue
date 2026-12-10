@@ -58,6 +58,7 @@
           :values="values"
           :secrets-set="secretsSet"
           :cleared="cleared"
+          :exclude="pullFields"
           id-prefix="vh-engine"
           @toggle-clear="toggleClear"
         />
@@ -65,6 +66,45 @@
 
       <!-- ------------------------------ 音色 ------------------------------ -->
       <div v-else-if="activeSection === 'voices'" class="panel-stack">
+        <!-- 拉取那一屏：拉哪一批、怎么拉都在这里（不进设置页），进度由后端记。 -->
+        <PanelCard v-if="engine.capabilities.voice_listing" title="拉取音色清单">
+          <div class="hint">
+            一次拉一批，自动记住位置；换了筛选条件就是另一批，从那一批的开头拉。
+          </div>
+
+          <SchemaFields
+            v-if="pullFields.length"
+            class="pull-fields"
+            :schema="engine.settings_schema"
+            :values="values"
+            :secrets-set="secretsSet"
+            :cleared="cleared"
+            :only="pullFields"
+            id-prefix="vh-engine-pull"
+            @toggle-clear="toggleClear"
+          />
+
+          <div v-if="pullPaging && (pullFetched || pullDone)" class="hint">
+            <span v-if="pullDone">这一批已拉完，共 {{ pullTotal }} 条。</span>
+            <span v-else>已拉 {{ pullFetched }} / {{ pullTotal || '未知' }} 条。</span>
+          </div>
+
+          <!-- 只有一颗按钮，从哪儿开始由后端记的进度决定：拉完就没有了（不再摆一颗
+               "从头重拉"诱人去点，那是重复下载的唯一入口）。想看更多就换筛选条件。 -->
+          <div class="row-actions">
+            <ActionButton
+              v-if="!pullPaging || !pullDone"
+              size="sm"
+              variant="primary"
+              :loading="pulling"
+              @click="pull()"
+            >
+              {{ pullLabel }}
+            </ActionButton>
+            <span v-else class="hint">这一批已经拉完了。换一个分类或语言，就是新的一批。</span>
+          </div>
+        </PanelCard>
+
         <PanelCard title="音色">
           <div v-if="channel.mode === 'own'" class="hint">
             这台引擎的音色在<b>统一音色库</b>里：共 <b>{{ ownCount }}</b> 条，
@@ -77,13 +117,6 @@
           <div v-else class="hint">这台引擎不供给音色。</div>
 
           <div class="row-actions">
-            <ActionButton
-              v-if="engine.capabilities.voice_listing"
-              size="sm"
-              @click="refresh"
-            >
-              拉取音色清单
-            </ActionButton>
             <ActionButton size="sm" @click="openVoicesInLibrary">在全部音色中查看</ActionButton>
             <ActionButton
               v-if="ownCount"
@@ -648,13 +681,42 @@ const ownCount = computed(() => engineRow.value?.total || 0)
 /** 库桥那几家能用的音色 = 音色库里的全部本地音色（左栏各个根的合计）。 */
 const libraryCount = computed(() => store.tree.roots.reduce((sum, root) => sum + root.total, 0))
 
-async function refresh() {
+// ---- 拉取清单（拉哪一批、怎么拉、进度）----
+/** 属于「拉取」的字段名：后端声明，画在音色页、不进设置页。 */
+const pullFields = computed(() => engine.value?.pull?.fields || [])
+const pullPaging = computed(() => Boolean(engine.value?.pull?.paging))
+const pullProgress = computed(() => engine.value?.pull?.progress || {})
+const pullFetched = computed(() => Number(pullProgress.value.fetched || 0))
+const pullTotal = computed(() => Number(pullProgress.value.total || 0))
+const pullDone = computed(() => Boolean(pullProgress.value.done))
+/** 按钮上那句话只说"这一次会做什么"：没拉过是开始，拉过一半是继续，拉完了不出现。 */
+const pullLabel = computed(() => {
+  if (!pullPaging.value) return '拉取音色清单'
+  return pullFetched.value ? '继续拉取' : '开始拉取'
+})
+const pulling = ref(false)
+
+/**
+ * 拉一批。**先把拉取那几格存下去再拉**：改了筛选条件不点保存就拉，等于没改。
+ * 进度由后端按筛选组合记（游标、已拉、总数、是否拉完），这里只负责点——
+ * 从哪儿接着拉不在界面上做选择，换筛选条件才算新的一批。
+ */
+async function pull() {
   const current = engine.value
   if (!current) return
+  pulling.value = true
   try {
+    if (pullFields.value.length) {
+      /** @type {Record<string, any>} */
+      const patch = {}
+      for (const name of pullFields.value) patch[name] = values.value[name]
+      await api.saveEngineSettings(current.key, patch)
+    }
     await actions.refreshEngine(current.key)
   } catch (error) {
     say(error instanceof Error ? error.message : String(error))
+  } finally {
+    pulling.value = false
   }
 }
 
@@ -950,6 +1012,10 @@ watch(
 </script>
 
 <style scoped>
+/* 拉取那几格接在说明后面：留一段，别和上面的说明粘成一行。 */
+.pull-fields {
+  margin-top: 14px;
+}
 /* 空态：一张居中的虚线空槽。这一页没有引擎时要回答的是"现在能做什么"，
    而不是把一句说明摆在抬头、把按钮推到远端。 */
 .engine-empty {

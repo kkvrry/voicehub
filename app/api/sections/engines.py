@@ -145,12 +145,16 @@ def register(router: APIRouter, service: LibraryService, version: str) -> None:
         return {"object": "engine_channel", **save_engine_channel(key, body or {})}
 
     @router.post("/engines/{key}/refresh", summary="拉取引擎音色清单", tags=["engines"])
-    async def refresh_engine(key: str) -> dict[str, Any]:
+    async def refresh_engine(key: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
         """拉取并入库。**拉取失败返回 200 + ``ok: false`` + 原因**。
 
         "没有拉到"是业务结果，不是协议错误——界面应显示为说明而非报错。
+
+        请求体可给 ``{"restart": true}``：丢掉记住的游标，这一组筛选条件从头拉。
+        不给就接着上次的位置拉一批。
         """
-        return {"object": "voice_refresh", **await refresh_voices(service, key)}
+        restart = bool((body or {}).get("restart"))
+        return {"object": "voice_refresh", **await refresh_voices(service, key, restart=restart)}
 
     @router.delete("/engines/{key}/voices", summary="清除引擎音色", tags=["engines"])
     def clear_voices_of_engine(key: str) -> dict[str, Any]:

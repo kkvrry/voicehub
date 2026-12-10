@@ -225,7 +225,7 @@ class FishAudioEngine(EnginePlugin):
     # 能力
     # ------------------------------------------------------------------ #
 
-    async def list_voices(self, cfg: BaseModel) -> VoiceList:
+    async def list_voices(self, cfg: BaseModel, *, token: str = "") -> VoiceList:
         return await client.fetch_voices(_as_settings(cfg), label=self.label)
 
     async def synthesize(self, cfg: BaseModel, req: SynthesisRequest) -> SynthesisResult:

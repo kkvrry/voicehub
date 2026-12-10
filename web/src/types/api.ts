@@ -259,11 +259,19 @@ export interface TreeEngineNode {
   [key: string]: unknown
 }
 
+/** 左栏「设计音色」下面的平台分组：哪台生成的、有多少条。 */
+export interface TreeDesignPlatform {
+  source: string
+  label: string
+  count: number
+}
+
 export interface TreeResponse {
   roots: TreeRootNode[]
   engines: TreeEngineNode[]
   total?: number
   design?: number
+  design_platforms?: TreeDesignPlatform[]
   vocab: TreeVocab
 }
 
@@ -549,6 +557,22 @@ export interface EngineCapabilityNote {
   note: string
 }
 
+export interface EnginePullProgress {
+  token?: string
+  fetched?: number
+  total?: number
+  done?: boolean
+  updated_at?: number
+}
+
+/** 拉取清单那一屏：哪些字段属于「拉取」（画在音色页）+ 进度。 */
+export interface EnginePullInfo {
+  fields?: string[]
+  paging?: boolean
+  key?: string
+  progress?: EnginePullProgress
+}
+
 export interface EngineInfo {
   key: string
   label: string
@@ -584,6 +608,7 @@ export interface EngineInfo {
   marks_passthrough?: boolean
   languages?: EngineLanguagesInfo
   channel?: EngineChannelInfo
+  pull?: EnginePullInfo
   output?: EngineOutputInfo
   output_dir?: string
   [key: string]: unknown

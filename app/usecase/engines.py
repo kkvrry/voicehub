@@ -8,12 +8,14 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import asdict
+import time
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from app.domain import placement
 from app.domain.channel import (
     VoiceChannel,
     allowed_modes,
@@ -564,8 +566,23 @@ def settings_payload(key: str, *, common: set[str] | None = None) -> dict[str, A
         "channel": channel_payload(engine),
         # 页面分区表，页签由它出。
         "page": {"sections": page_sections(engine)},
+        # 拉取清单那一屏：哪些字段属于「拉取」（画在音色页、不进设置页）+ 进度。
+        "pull": _pull_payload(engine, cfg),
         # 音色保存目录：框架给的，不属于插件的 settings_schema，装了即有。
         "output": output_info(key, engine.label),
+    }
+
+
+def _pull_payload(engine: EnginePlugin, cfg: BaseModel) -> dict[str, Any]:
+    """拉取清单那一屏要的东西：字段名、这一组筛选条件的进度条目名、当前进度。"""
+    fields = tuple(engine.voice_pull_fields())
+    paging = engine.capabilities().voice_paging
+    pull_key = engine.voice_pull_key(cfg) if paging else ""
+    return {
+        "fields": list(fields),
+        "paging": paging,
+        "key": pull_key,
+        "progress": _pull_progress(engine.key, pull_key) if paging else {},
     }
 
 
@@ -951,11 +968,19 @@ async def engine_voices(key: str, service: Any = None) -> dict[str, Any]:
     }
 
 
-async def refresh_voices(service: Any, key: str) -> dict[str, Any]:
-    """拉这台引擎的音色清单并入库。拉不到不算失败——把理由带回去。三种结果各记一级日志。"""
+async def refresh_voices(service: Any, key: str, *, restart: bool = False) -> dict[str, Any]:
+    """拉这台引擎的音色清单并入库。拉不到不算失败——把理由带回去。三种结果各记一级日志。
+
+    :param restart: 丢掉记住的游标，从头拉这一组筛选条件（进度归零重算）。
+
+    分页的引擎（``voice_paging``）按**筛选组合**记进度：游标、累计条数、平台总数与
+    是否拉完（见 :func:`_remember_pull`）。点一次拉一批，再点一次自动接着拉——用户
+    不需要记页码，也不需要知道平台一共多少页。
+    """
     engine = require_active_engine(key)
     cfg = settings_for(engine)
-    if not engine.capabilities().voice_listing:
+    caps = engine.capabilities()
+    if not caps.voice_listing:
         # 能不能拉清单是能力，与通道无关。
         reason = f"{engine.label} 不提供音色清单（形态：{engine.describe()['kind_label']}）。"
         # debug：插件声明过的特性，不是故障；记 warning 会让每次误点都加黄点。
@@ -966,10 +991,13 @@ async def refresh_voices(service: Any, key: str) -> dict[str, Any]:
             "added": 0,
             "updated": 0,
             "total": 0,
+            "progress": {},
         }
 
+    pull_key = engine.voice_pull_key(cfg) if caps.voice_paging else ""
+    token = "" if restart else str(_pull_progress(key, pull_key).get("token") or "")
     async with ratelimit.permit(key, cfg, concurrency=ratelimit.limit_for(engine, cfg)):
-        result = await engine.list_voices(cfg)
+        result = await engine.list_voices(cfg, token=token)
     if not result.items:
         reason = result.why or "本次未获取到音色清单。"
         # warning：这次真没拿到（超时、密钥过期等），但库中条目未动，重试可能就好。
@@ -980,15 +1008,17 @@ async def refresh_voices(service: Any, key: str) -> dict[str, Any]:
             "added": 0,
             "updated": 0,
             "total": 0,
+            # 拉不到时进度原样带回去：界面照旧显示"上次拉到哪"，不让它看起来像归零。
+            "progress": _pull_progress(key, pull_key) if caps.voice_paging else {},
         }
     added, updated = service.import_platform_voices(key, result.items)
 
     saved = 0
-    if engine.capabilities().preview_sample and bool(getattr(cfg, "download_preview", False)):
-        saved = await _save_previews(engine, key, cfg, result.items)
-    # 分页位置：拉完这一批就把下一页写回配置，下次刷新从那里继续（见 voice_page）。
-    if engine.capabilities().voice_paging and result.next_page:
-        _remember_page(key, result.next_page)
+    if caps.preview_sample and bool(getattr(cfg, "download_preview", False)):
+        saved = await _save_previews(engine, key, cfg, result.items, service)
+    progress = (
+        _remember_pull(key, pull_key, result, restart=restart) if caps.voice_paging else {}
+    )
 
     CHANNEL.info(
         f"{engine.label} 清单已更新：新增 {added}、更新 {updated}、共 {len(result.items)} 条。",
@@ -1006,15 +1036,21 @@ async def refresh_voices(service: Any, key: str) -> dict[str, Any]:
         "total": len(result.items),
         "cost_note": result.cost_note,
         "previews": saved,
-        "next_page": result.next_page,
+        "progress": progress,
     }
 
 
-async def _save_previews(engine: Any, key: str, cfg: Any, items: tuple[Any, ...]) -> int:
+async def _save_previews(
+    engine: Any, key: str, cfg: Any, items: tuple[Any, ...], service: Any = None
+) -> int:
     """把清单里的试听音频落成样例，返回存了几条。
 
-    **只补缺**：该音色的保存目录里已经有音频就跳过——否则每刷一次都会多一份，
-    而试听本来就是"给这条音色听个响"，不是生成产物。
+    **只补缺，且按音色认**：这条音色已经有样例就跳过，不管它现在该落在哪个目录——
+    拿着"目标目录空不空"判断，会让同一条音色每换一次归档就重下一遍（此前每份样例
+    都躺着两三段就是这么做出来的）。试听本来就是"给这条音色听个响"，不是生成产物。
+
+    落盘目录照 ``VoiceMeta.archive_path`` 分组（平台音色按分类，设计音色单独一组，
+    见 :mod:`app.domain.placement`）。
 
     下载失败只记 warning（试听是附加值）：平台 CDN 偶发 403/超时不该让整次刷新失败。
     """
@@ -1022,7 +1058,12 @@ async def _save_previews(engine: Any, key: str, cfg: Any, items: tuple[Any, ...]
     for meta in items:
         if not str(getattr(meta, "preview_url", "") or "").strip():
             continue
-        folder = archive.voice_dir(key, engine.label, meta.id, create=False)
+        if service is not None and service.sample_files_of(key, platform_voice_id(key, meta.id)):
+            continue
+        folder = archive.voice_dir(
+            key, engine.label, meta.id, create=False, groups=meta.archive_path
+        )
+        # 索引可能过期（刚写完没重建）：目录里已经有音频也算有。
         if folder.is_dir() and any(folder.iterdir()):
             continue
         pending.append(meta)
@@ -1055,6 +1096,7 @@ async def _save_previews(engine: Any, key: str, cfg: Any, items: tuple[Any, ...]
                 data,
                 fmt=fmt,
                 voice_id=platform_voice_id(key, meta.id),
+                groups=meta.archive_path,
             )
         except Exception as exc:  # noqa: BLE001 - 单条失败不影响其它条目
             CHANNEL.warning(
@@ -1065,6 +1107,10 @@ async def _save_previews(engine: Any, key: str, cfg: Any, items: tuple[Any, ...]
             )
             continue
         saved += 1
+    if saved and service is not None:
+        # 刚写进去的样例要立刻算进索引：否则同一批里后面再看这条音色，
+        # 会以为它还没有样例（下次拉取又下一遍）。
+        service.invalidate_generated(key)
     CHANNEL.info(
         f"{engine.label} 试听已入库 {saved} 条（共 {len(pending)} 条待存）。",
         source="engines",
@@ -1074,20 +1120,42 @@ async def _save_previews(engine: Any, key: str, cfg: Any, items: tuple[Any, ...]
     return saved
 
 
-def _remember_page(key: str, page: int) -> None:
-    """把分页位置写回这台引擎的配置。
+def _pull_progress(key: str, pull_key: str) -> dict[str, Any]:
+    """这台引擎、这一组筛选条件下的拉取进度（没拉过 = 空字典）。"""
+    stored = load_config().voice_pulls.get(key) or {}
+    row = stored.get(pull_key) if isinstance(stored, dict) else None
+    return dict(row) if isinstance(row, dict) else {}
 
-    只改 ``voice_page`` 一个普通字段：整段重写会抹掉密钥（见 ``Config.engines`` 的说明），
-    所以这里走 ``update_config`` 的"读-改-写"事务，不碰其它键。
+
+def _remember_pull(key: str, pull_key: str, result: Any, *, restart: bool) -> dict[str, Any]:
+    """把这一批的进度写回配置，返回写下去的那一条。
+
+    进度存在 ``Config.voice_pulls``（与 ``engines`` 段分开：保存引擎设置会整段重写
+    ``engines[key]``，放一起会被抹掉）。同一条进度里记着游标、累计拉到的条数、平台
+    总数与是否拉完——界面据此显示"还剩多少"，用户不用自己记页码。
     """
-    page = int(page)
+    before = {} if restart else _pull_progress(key, pull_key)
+    total = int(getattr(result, "total", 0) or before.get("total") or 0)
+    fetched = int(before.get("fetched") or 0) + len(getattr(result, "items", ()) or ())
+    if total:
+        fetched = min(fetched, total)
+    row = {
+        "token": str(getattr(result, "next_token", "") or ""),
+        "fetched": fetched,
+        "total": total,
+        "done": not bool(getattr(result, "next_token", "")),
+        "updated_at": time.time(),
+    }
 
     def _apply(cfg: Any) -> None:
-        section = cfg.engines.get(key)
-        if isinstance(section, dict):
-            section["voice_page"] = page
+        pulls = dict(cfg.voice_pulls)
+        rows = dict(pulls.get(key) or {})
+        rows[pull_key] = row
+        pulls[key] = rows
+        cfg.voice_pulls = pulls
 
     update_config(_apply)
+    return row
 
 
 def clear_engine_voices(service: Any, key: str) -> dict[str, Any]:
@@ -1133,8 +1201,20 @@ async def clone_voice(service: Any, key: str, req: CloneRequest) -> VoiceMeta:
         payload = {"design_prompt": req.design_prompt.strip()}
         if caps.design_platform_id:
             # 平台保存了这条音色：凭据是 id，描述只留作来路（见 credential_of）。
+            # 这类**不算**设计音色——合成时发的是 id，与平台预置音色一个道理，
+            # 所以它按普通平台音色归档（见 placement 与 HubDB.DESIGN_MATCH）。
             payload["voice_id"] = meta.id.strip()
-        # 没有 id 的那几家：描述就是凭据，以后每次合成带着它走设计模型。
+            meta = replace(
+                meta,
+                archive_path=placement.platform_groups(meta.category),
+            )
+        else:
+            # 描述就是凭据：以后每次合成带着它走设计模型，归「设计音色」那一组。
+            # 分类留空——它不属于平台编好的那些用途类，别为了归档编一个填进这一格。
+            meta = replace(
+                meta,
+                archive_path=placement.design_groups(engine.label, meta.category),
+            )
         service.add_platform_voice(key, meta, payload=payload)
     elif caps.sample_cloning:
         # 平台没有音色 id：这条音色就是这段样本。复制进它自己的样例目录，
@@ -1168,6 +1248,13 @@ async def clone_voice(service: Any, key: str, req: CloneRequest) -> VoiceMeta:
         )
         service.add_platform_voice(key, meta, payload={"ref_audio": str(absolute)})
     else:
+        # 换回了平台 voice_id 的克隆：它仍是一条平台音色，按平台给的分类归档
+        # （与拉清单时同一处规则）；平台没给分类才退「我的克隆」。
+        meta = replace(
+            meta,
+            category=meta.category or placement.CLONE_DIR,
+            archive_path=placement.clone_groups(meta.category),
+        )
         service.add_platform_voice(key, meta)
     CHANNEL.info(
         f"已{'设计' if designing else '克隆'}并入库：{meta.name}（{engine.label}）",

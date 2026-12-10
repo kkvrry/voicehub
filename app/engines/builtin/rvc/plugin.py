@@ -110,7 +110,7 @@ class RvcEngine(EnginePlugin):
             "retrieval_blend": ("request.options.retrieval_blend", "检索混合率。"),
         }
 
-    async def list_voices(self, cfg: BaseModel) -> VoiceList:
+    async def list_voices(self, cfg: BaseModel, *, token: str = "") -> VoiceList:
         """内置音色 + ``voice_dir`` 目录里的 ``.pth``/``.pt``。
 
         自定义音色的 ``id`` 用**文件名（不含扩展名）**，不用完整路径：音色 id 会

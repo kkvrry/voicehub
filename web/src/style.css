@@ -1781,6 +1781,16 @@ html[data-avatar-shape='square'] :is(.synth-rail .rail-cover, .card .cover, .car
 /* **「全部音色」里属于某台引擎的那一层**（云端清单那种）：点它是**筛音色**（只看这台
    引擎自己的那些），不是开面板。类名不能叫 `engine`：那一类从前是"点开是面板"。 */
 .tree-item.engine-voices { gap: 6px; }
+/* 有了分类子树之后这一行前面多了一枚折角，列窄时名字、徽标、计数挤不下：
+   名字吃剩余宽度（省略号），形态徽标收成只剩「云」这类短字——完整的说法在 title
+   里，别让它把引擎名顶掉（从前 BreezeTTS Cloud 被切成「Bree…」就是它占的位置）。 */
+.tree-item.engine-voices .engine-label { min-width: 40px; }
+/* 折角占位按 md 折角 + 间隙算：少了这一口气，名字就只剩三四个字符的位置。
+   名字字号跟随分类层（13px），与下面那些分类节点的视觉重量才一致。 */
+.tree-item.engine-voices .tree-caret-space { width: 12px; margin-right: -4px; }
+.tree-item.engine-voices .engine-label { font-size: 13px; }
+.tree-item.engine-voices .badge.platform { flex: none; }
+.tree-item.engine-voices .count { flex: none; white-space: nowrap; }
 /* **引擎指定的音色保存目录**那一行（它的图标、名字、形态徽标都是那台引擎的）：
    它说清"这些音色是这台引擎的、存在这儿"，所以与上面那些扫描根一样是可点的来源行，
    但要挂引擎图标（18px，见 .engine-icon）而不是 📁。 */

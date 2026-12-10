@@ -418,9 +418,10 @@ export function previewEngineOutput(key, dir) {
  * 拉平台音色清单。**"没拉到"不是异常**：后端返回 ok:false + 理由，照原话说。
  *
  * @param {string} key
+ * @param {boolean} [restart] 丢掉记住的游标，这一组筛选条件从头拉
  */
-export async function refreshEngine(key) {
-  const result = await api.refreshEngine(key)
+export async function refreshEngine(key, restart = false) {
+  const result = await api.refreshEngine(key, restart)
   await refresh()
   if (!result.ok) {
     say(result.reason)

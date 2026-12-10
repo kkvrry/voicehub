@@ -157,6 +157,9 @@ class Config:
         启动时不构造它的服务、不跑自动启动，接口一律拒绝；界面上的入口只是结果。
     :param channels: 每台引擎的音色通道配置（见 :mod:`app.domain.channel`）。
         独立于 ``engines`` 段：保存引擎设置会整段重写 ``engines[key]``，放一起会被抹掉。
+    :param voice_pulls: 每台引擎**拉音色清单的进度**（引擎 key → 进度条目名 → 进度）。
+        独立于 ``engines`` 段同理：拉取进度是每次拉取自己写的东西，不该被"保存设置"
+        整段覆盖。条目名由插件按筛选条件给（同一组条件共用一条进度）。
     :param port: 服务端口。0 = 用 :data:`DEFAULT_PORT`，"没配"与"配成同一个数"同义。
     :param host: 监听地址。空 = 用 :data:`DEFAULT_HOST`（仅回环）；``0.0.0.0`` = 全网卡。
     :param https: https 启动方式：:data:`HTTPS_AUTO`（跟随监听地址）/ ``on`` / ``off``。
@@ -176,6 +179,7 @@ class Config:
     cache_keep_days: int = DEFAULT_CACHE_KEEP_DAYS  # 转换产物保留天数（0 = 不按时间回收）
     engine_outputs: dict[str, str] = field(default_factory=dict)  # 引擎 key → 它自己的保存目录
     channels: dict[str, dict[str, Any]] = field(default_factory=dict)  # 引擎 key → 音色通道配置
+    voice_pulls: dict[str, dict[str, Any]] = field(default_factory=dict)  # 引擎 key → 拉取进度
     asr_engine: str = ""  # 当前使用的识别引擎（空 = 第一台）
     asr_options: dict[str, Any] = field(default_factory=dict)  # 应用层识别选项
     port: int = 0  # 服务端口（0 = 用 DEFAULT_PORT；改完要重启才生效）
@@ -353,6 +357,7 @@ def load_config() -> Config:
             "cache_keep_days",
             "engine_outputs",
             "channels",
+            "voice_pulls",
             "asr_engine",
             "asr_options",
             "port",
@@ -407,6 +412,17 @@ def load_config() -> Config:
             if isinstance(raw_channels, dict)
             else {}
         )
+        # 拉取进度同理：只收 dict，坏值在读进度那一层当"没拉过"。
+        raw_pulls = raw.get("voice_pulls")
+        voice_pulls = (
+            {
+                str(key): dict(value)
+                for key, value in raw_pulls.items()
+                if isinstance(value, dict)
+            }
+            if isinstance(raw_pulls, dict)
+            else {}
+        )
         # 启用清单：**键不在**与"空列表"不是一回事——前者是升级前的配置（按用过的推导），
         # 后者是用户真的把每一台都停用了。故先看键在不在，再收值。
         enabled: list[str] | None = None
@@ -429,6 +445,7 @@ def load_config() -> Config:
             cache_keep_days=_as_count(raw.get("cache_keep_days"), DEFAULT_CACHE_KEEP_DAYS),
             engine_outputs=outputs,
             channels=channels,
+            voice_pulls=voice_pulls,
             asr_engine=str(raw.get("asr_engine", "") or "").strip(),
             asr_options=asr_options,
             port=_as_port(raw.get("port")),
@@ -475,6 +492,7 @@ def save_config(config: Config) -> None:
             "cache_keep_days": config.cache_keep_days,
             "engine_outputs": config.engine_outputs,
             "channels": config.channels,
+            "voice_pulls": config.voice_pulls,
             "asr_engine": config.asr_engine,
             "asr_options": config.asr_options,
             "port": config.port,

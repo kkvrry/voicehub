@@ -241,8 +241,6 @@ class MimoEngine(EnginePlugin):
                 name=(req.name or voice_id).strip(),
                 # 描述就是这段设计描述：它是这条音色唯一的凭据，改它等于改音色。
                 description=design,
-                category="设计音色",
-                tags=("设计",),
             )
         return VoiceMeta(
             id=voice_id,
@@ -251,8 +249,6 @@ class MimoEngine(EnginePlugin):
                 "样本复刻音色：MiMo 没有平台音色 id，每次合成都会带上这段样本，"
                 "走 mimo-v2.5-tts-voiceclone。"
             ),
-            category="克隆音色",
-            tags=("克隆",),
         )
 
     def synthesis_spec(self) -> SynthesisSpec:
@@ -457,7 +453,7 @@ class MimoEngine(EnginePlugin):
     # 能力
     # ------------------------------------------------------------------ #
 
-    async def list_voices(self, cfg: BaseModel) -> VoiceList:
+    async def list_voices(self, cfg: BaseModel, *, token: str = "") -> VoiceList:
         """预置音色——**原样返回，不发请求**（官方没有列表接口，见 :mod:`voices`）。
 
         所以这一路不需要密钥也能看：设置页刚装上、密钥还没填时，下拉里已经有
