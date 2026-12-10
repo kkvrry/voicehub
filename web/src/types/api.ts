@@ -555,6 +555,7 @@ export interface EngineInfo {
   vendor?: string
   version?: string
   homepage?: string
+  homepage_label?: string
   icon_url?: string
   enabled: boolean
   ready?: boolean

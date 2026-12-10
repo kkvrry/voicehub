@@ -22,7 +22,7 @@
         target="_blank"
         rel="noreferrer"
       >
-        官方文档 ↗
+        {{ engine.homepage_label || '官方文档' }} ↗
       </a>
       </header>
 

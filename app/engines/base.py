@@ -211,7 +211,15 @@ CAPABILITY_LABELS: dict[str, tuple[str, str]] = {
 #: ``describe()["capabilities"]`` 不逐项下发的字段：语言面在顶层 ``languages`` 里，
 #: 样本容器只给核心校验用。其余字段**自动**随能力包下发——加字段不用再改第二处。
 _CAPABILITY_FIELDS_HIDDEN = frozenset(
-    {"sample_formats", "languages", "dialects", "cross_lingual", "language_note", "language_hint"}
+    {
+        "sample_formats",
+        "languages",
+        "dialects",
+        "cross_lingual",
+        "language_note",
+        "language_hint",
+        "design_platform_id",
+    }
 )
 
 #: 引擎页面分区的说法与说明（页签照它画，中文只在这一处写）。
@@ -252,9 +260,12 @@ class Capabilities:
     #: ``sample_cloning`` 收哪些样本容器（小写、不带点）。空 = 用核心的保守默认
     #: ``("mp3", "wav")``；只有确实不收这两种的引擎才需要声明得更窄或更宽。
     sample_formats: tuple[str, ...] = ()
-    #: 用一句文字描述生成音色（不上传音频，也不换回平台音色 id）。描述随音色入库，
-    #: 以后每次合成都带着它重新生成——平台侧不保存音色，见各插件的说明。
+    #: 用一句文字描述生成音色（不上传音频）。描述随音色入库；平台若不保存音色，
+    #: 以后每次合成带着描述重新生成（见各插件的说明）。
     voice_design: bool = False
+    #: 设计之后平台**保存了**这条音色并给出可复用 id（云端引擎）：凭据是 id 而不是
+    #: 描述。核心据此在入库时把 id 写进 ``payload.voice_id``，见 ``credential_of``。
+    design_platform_id: bool = False
     reference_audio: bool = False  # 接不接受参考音频（本地音色 → 引擎）
     #: 吃音频、吐音频的**变声**（voice conversion）：正文可以为空，要换的那段声音
     #: 放在 ``extra.source_audio``。它不念文本，所以网关不能拿"正文不能为空"卡它。
@@ -489,6 +500,8 @@ class EnginePlugin(ABC):
     version: str = "0.1.0"
     #: 这台引擎是谁做的 / 去哪查（界面"关于"里显示，空则不显示）。
     homepage: str = ""
+    #: 顶端那个链接按钮的文案；空 = 「官方文档」。云端引擎用「获取 API Key」指到注册页。
+    homepage_label: str = ""
     #: 配置里**要当作机密**的字段名——读配置时掩码，日志里不打。
     secrets: tuple[str, ...] = ()
 
@@ -735,6 +748,7 @@ class EnginePlugin(ABC):
             "label": self.label,
             "version": self.version,
             "homepage": self.homepage,
+            "homepage_label": self.homepage_label,
             "kind": caps.kind,
             "kind_label": kind_label,
             "kind_note": kind_note,

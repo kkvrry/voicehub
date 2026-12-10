@@ -1035,10 +1035,12 @@ async def clone_voice(service: Any, key: str, req: CloneRequest) -> VoiceMeta:
     async with ratelimit.permit(key, cfg, concurrency=ratelimit.limit_for(engine, cfg)):
         meta = await engine.clone_voice(cfg, req)
     if designing:
-        # 平台不返回音色 id：描述就是这条音色的凭据，以后每次合成带着它走设计模型。
-        service.add_platform_voice(
-            key, meta, payload={"design_prompt": req.design_prompt.strip()}
-        )
+        payload = {"design_prompt": req.design_prompt.strip()}
+        if caps.design_platform_id:
+            # 平台保存了这条音色：凭据是 id，描述只留作来路（见 credential_of）。
+            payload["voice_id"] = meta.id.strip()
+        # 没有 id 的那几家：描述就是凭据，以后每次合成带着它走设计模型。
+        service.add_platform_voice(key, meta, payload=payload)
     elif caps.sample_cloning:
         # 平台没有音色 id：这条音色就是这段样本。复制进它自己的样例目录，
         # 以后每次合成都按 payload.ref_audio 把样本带给引擎（voiceclone 模型）。

@@ -94,6 +94,26 @@ def _designed() -> Voice:
     )
 
 
+def _saved_design() -> Voice:
+    """云端设计出来的音色：平台保存了它，凭据是 id，不是那句描述。"""
+    return Voice(
+        id="clone_capable:voc_9",
+        source="clone_capable",
+        name="voc_9",
+        payload={"design_prompt": "低沉的老者。", "voice_id": "voc_9"},
+    )
+
+
+def _saved_design() -> Voice:
+    """云端设计出来的音色：平台保存了它，凭据是 id，不是那句描述。"""
+    return Voice(
+        id="clone_capable:voc_9",
+        source="clone_capable",
+        name="voc_9",
+        payload={"design_prompt": "低沉的老者。", "voice_id": "voc_9"},
+    )
+
+
 #: 每一条音色在每台引擎上的凭据（与引擎能力无关，只看音色自己 + 是不是同平台）。
 CREDENTIALS = {
     "本地音色": (_local(), {"preset_only": REFERENCE, "clone_capable": REFERENCE}),
@@ -108,6 +128,10 @@ CREDENTIALS = {
     ),
     "复刻音色（样本即音色）": (_clone(), {"preset_only": REFERENCE, "clone_capable": REFERENCE}),
     "设计音色哪家都能用": (_designed(), {"preset_only": DESIGN, "clone_capable": DESIGN}),
+    "设计音色被平台保存成 id": (
+        _saved_design(),
+        {"preset_only": NONE, "clone_capable": PLATFORM},
+    ),
 }
 
 #: 上面那些凭据落到"引擎能力"上之后，还剩哪些引擎真能用。
@@ -118,6 +142,7 @@ USABLE = {
     "预置音色没有样例去别家": ["preset_only"],
     "复刻音色（样本即音色）": ["clone_capable"],
     "设计音色哪家都能用": ["clone_capable"],
+    "设计音色被平台保存成 id": ["clone_capable"],
 }
 
 

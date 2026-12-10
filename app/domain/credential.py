@@ -18,6 +18,8 @@
   没样例就是"落不到"。
 - **设计音色哪家都能用**：它的全部就是一句自然语言描述，凡声明了「音色设计」
   能力的引擎都能按它生成；具体用谁由用户在合成页选，能力不够的引擎会被筛掉。
+- **存成了 id 的设计音色不算设计**：云端引擎设计完会给出可复用的 ``voice_id``，
+  入库时写进 ``payload.voice_id``；那条音色的凭据是 id（同平台音色），描述只留作来路。
 """
 
 from __future__ import annotations
@@ -47,6 +49,13 @@ def credential_of(voice: Any, *, engine_key: str = "") -> str:
     own = not engine_key or source == engine_key
     payload = getattr(voice, "payload", None) or {}
 
+    saved_id = str(payload.get("voice_id") or "").strip()
+    if saved_id:
+        # 平台把设计/克隆的结果存成了可复用 id（云端引擎的设计音色）：描述只是来路，
+        # 凭据是那个 id。id 只在它自己的平台上有效——别家不认，也不能按描述重造。
+        if own:
+            return PLATFORM
+        return REFERENCE if getattr(voice, "has_sample", False) else NONE
     if str(payload.get("design_prompt") or "").strip():
         # 设计音色的全部就是那一句描述——自然语言，不是某家平台的私有 id。
         # 凡声明了「音色设计」能力的引擎都能按它现场生成，用谁由用户在合成页选；

@@ -163,6 +163,7 @@ app/engines/builtin/<key>/
 |---|---|---|
 | `key` / `label` | 机器键与显示名 | 必须显式给出 |
 | `version` / `homepage` | 版本与主页 | `0.1.0` / 空 |
+| `homepage_label` | 主页按钮的文案，空 = 「官方文档」 | 空；云端引擎可写「获取 API Key」 |
 | `secrets` | 额外机密字段名 | 空；模型字段也可标 `secret` |
 | `settings_schema()` | 配置模型 | 空模型 |
 | `secret_fields()` | 掩码名单 | 模型标记 + `secrets` |
