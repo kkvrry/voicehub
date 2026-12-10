@@ -1637,6 +1637,24 @@ class LibraryService:
         **归档分组不在那条规则里**：它是"这条音色落在哪个目录"的事实（见
         :mod:`app.domain.placement`），平台改了分类就得跟着改，否则样例会写进旧目录。
         """
+        voice = self._platform_voice(platform, meta, previous=previous, payload=payload)
+        self._db.upsert_voice(voice)
+        return voice
+
+    def _platform_voice(
+        self,
+        platform: str,
+        meta: VoiceMeta,
+        *,
+        previous: Voice | None = None,
+        payload: dict | None = None,
+    ) -> Voice:
+        """由清单条目拼出要写的那一行（不写库）。
+
+        与 :meth:`add_platform_voice` 同一条规则，拆开是为了让整页清单攒够了一起提交
+        （见 :meth:`import_platform_voices`）。前置的样例目录搬迁仍是逐条做的——
+        它只在平台改了分类时发生，与写库无关。
+        """
         platform = platform.strip()
         if not platform:
             raise LibraryError("平台名不能为空。")
@@ -1654,7 +1672,7 @@ class LibraryService:
                 placement.groups_of(previous.payload),
                 placement.groups_of(stored),
             )
-        voice = Voice(
+        return Voice(
             id=platform_voice_id(platform, meta.id),
             source=platform,
             name=meta.id.strip(),
@@ -1667,8 +1685,6 @@ class LibraryService:
             language=previous.language if previous and previous.language else meta.language,
             payload=stored,
         )
-        self._db.upsert_voice(voice)
-        return voice
 
     def _relocate_samples(
         self, platform: str, folder: str, old: tuple[str, ...], new: tuple[str, ...]
@@ -1714,17 +1730,23 @@ class LibraryService:
         """把拉到的平台音色清单写进库，返回 ``(新增, 更新)``。
 
         只增改、不删：清单里消失的条目可能是"这次没拉到"（网络/权限）而非
-        "平台真的删了"，删错代价高。旧值交给 :meth:`add_platform_voice` 挡住猜测的格子。
+        "平台真的删了"，删错代价高。旧值交给 :meth:`_platform_voice` 挡住猜测的格子。
+
+        **整批一次事务**：一页最多几百条，逐条提交是每条一次 WAL fsync，实测 500 条
+        十几秒；整批提交在毫秒级。中途抛错则这批一条都不进库，不留半批。
         """
         existing = {v.id: v for v in self._db.list_voices(source=platform)}
+        voices: list[Voice] = []
         added = updated = 0
         for meta in items:
             voice_id = platform_voice_id(platform, meta.id)
-            if voice_id in existing:
+            previous = existing.get(voice_id)
+            if previous is not None:
                 updated += 1
             else:
                 added += 1
-            self.add_platform_voice(platform, meta, previous=existing.get(voice_id))
+            voices.append(self._platform_voice(platform, meta, previous=previous))
+        self._db.upsert_voices(voices)
         return added, updated
 
     def _update_platform_voice(self, voice: Voice, patch: dict[str, Any]) -> Voice:

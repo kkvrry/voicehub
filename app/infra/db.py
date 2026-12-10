@@ -140,6 +140,65 @@ def _params_to_json(params: tuple[tuple[str, str], ...]) -> str:
     return json.dumps([[key, value] for key, value in params], ensure_ascii=False)
 
 
+#: 单条 / 整批共用的那两条 SQL（见 :meth:`HubDB.upsert_voices`）。
+_VOICE_UPSERT = (
+    "INSERT INTO voices (id, source, name, display, category, gender, age, language,"
+    " tags, description, folder, cover, main_sample, payload, origin_id, hidden,"
+    " favorite, updated_at)"
+    " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    " ON CONFLICT(id) DO UPDATE SET source=excluded.source, name=excluded.name,"
+    " display=excluded.display, category=excluded.category, gender=excluded.gender,"
+    " age=excluded.age, language=excluded.language, tags=excluded.tags,"
+    " description=excluded.description, folder=excluded.folder,"
+    " cover=excluded.cover, main_sample=excluded.main_sample,"
+    " payload=excluded.payload, origin_id=excluded.origin_id,"
+    " updated_at=excluded.updated_at"
+)
+
+_SAMPLE_INSERT = (
+    "INSERT INTO samples (voice_id, file, text, emotion, tags, params, duration)"
+    " VALUES (?,?,?,?,?,?,?)"
+)
+
+
+def _voice_args(voice: Voice) -> tuple[Any, ...]:
+    return (
+        voice.id,
+        voice.source,
+        voice.name,
+        voice.display,
+        voice.category,
+        voice.gender,
+        voice.age,
+        voice.language,
+        json.dumps(list(voice.tags), ensure_ascii=False),
+        voice.description,
+        voice.folder,
+        voice.cover,
+        voice.main_sample,
+        json.dumps(dict(voice.payload or {}), ensure_ascii=False),
+        voice.origin_id,
+        int(voice.hidden),
+        int(voice.favorite),
+        time.time(),
+    )
+
+
+def _sample_args(voice: Voice) -> list[tuple[Any, ...]]:
+    return [
+        (
+            voice.id,
+            s.file,
+            s.text,
+            s.emotion,
+            json.dumps(list(s.tags), ensure_ascii=False),
+            _params_to_json(s.params),
+            s.duration,
+        )
+        for s in voice.samples
+    ]
+
+
 def _payload_from_json(raw: Any) -> dict:
     """``voices.payload`` 列 → 引擎私有凭据；坏了当没有（不让一条脏记录拖垮整页）。"""
     try:
@@ -486,58 +545,25 @@ class HubDB:
 
     def upsert_voice(self, voice: Voice, *, with_samples: bool = True) -> None:
         """插/更一条（编辑元数据、平台音色登记都走它）。"""
+        self.upsert_voices([voice], with_samples=with_samples)
+
+    def upsert_voices(self, voices: Iterable[Voice], *, with_samples: bool = True) -> None:
+        """插/更一批，**一条事务**。
+
+        WAL 下每次提交都要 fsync，逐条提交时五千条平台清单要等十几秒；整批一次提交
+        是毫秒级。整批也是全有全无：中途失败不留半批。
+        """
+        rows = list(voices)
+        if not rows:
+            return
         with self._connect() as conn:
-            conn.execute(
-                "INSERT INTO voices (id, source, name, display, category, gender, age, language,"
-                " tags, description, folder, cover, main_sample, payload, origin_id, hidden,"
-                " favorite, updated_at)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-                " ON CONFLICT(id) DO UPDATE SET source=excluded.source, name=excluded.name,"
-                " display=excluded.display, category=excluded.category, gender=excluded.gender,"
-                " age=excluded.age, language=excluded.language, tags=excluded.tags,"
-                " description=excluded.description, folder=excluded.folder,"
-                " cover=excluded.cover, main_sample=excluded.main_sample,"
-                " payload=excluded.payload, origin_id=excluded.origin_id,"
-                " updated_at=excluded.updated_at",
-                (
-                    voice.id,
-                    voice.source,
-                    voice.name,
-                    voice.display,
-                    voice.category,
-                    voice.gender,
-                    voice.age,
-                    voice.language,
-                    json.dumps(list(voice.tags), ensure_ascii=False),
-                    voice.description,
-                    voice.folder,
-                    voice.cover,
-                    voice.main_sample,
-                    json.dumps(dict(voice.payload or {}), ensure_ascii=False),
-                    voice.origin_id,
-                    int(voice.hidden),
-                    int(voice.favorite),
-                    time.time(),
-                ),
-            )
-            if with_samples:
-                conn.execute("DELETE FROM samples WHERE voice_id = ?", (voice.id,))
-                conn.executemany(
-                    "INSERT INTO samples (voice_id, file, text, emotion, tags, params, duration)"
-                    " VALUES (?,?,?,?,?,?,?)",
-                    [
-                        (
-                            voice.id,
-                            s.file,
-                            s.text,
-                            s.emotion,
-                            json.dumps(list(s.tags), ensure_ascii=False),
-                            _params_to_json(s.params),
-                            s.duration,
-                        )
-                        for s in voice.samples
-                    ],
-                )
+            conn.executemany(_VOICE_UPSERT, [_voice_args(voice) for voice in rows])
+            if not with_samples:
+                return
+            conn.executemany("DELETE FROM samples WHERE voice_id = ?", [(v.id,) for v in rows])
+            samples = [row for voice in rows for row in _sample_args(voice)]
+            if samples:
+                conn.executemany(_SAMPLE_INSERT, samples)
 
     def set_prefs(self, voice_id: str, *, hidden: bool | None, favorite: bool | None) -> None:
         """改服务级偏好，只动传入的两个字段。"""

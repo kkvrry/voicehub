@@ -12,6 +12,9 @@ const FILTERS_KEY = 'vh-filters'
 
 const THEME_MODES = ['light', 'dark', 'system']
 
+/** 提示的档次：`busy` 是"正在进行"，其余是说完就散的结果。 */
+const NOTICE_KINDS = ['info', 'success', 'warn', 'error', 'busy']
+
 function prefersDark() {
   return Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
 }
@@ -151,6 +154,8 @@ function scheduleNotice(delay) {
 /** 鼠标移入 / 移出 toast：悬停时停表，移开按剩余时间续计。**只由那一颗气泡调用。** */
 /** @param {boolean} paused */
 export function setNoticePaused(paused) {
+  // 「进行中」那句本来就没有表：悬停移开不该把它按剩余 0 秒算掉。
+  if (store.noticeKind === 'busy') return
   if (paused === noticePaused) return
   noticePaused = paused
   if (!store.notice) return
@@ -164,20 +169,30 @@ export function setNoticePaused(paused) {
 
 /**
  * 一闪而过的那句话。**唯一的出处**——谁要报一句什么，都从这儿走。
- * `kind` 决定醒目程度（info / success / warn / error），默认 info；
- * 同时写进日志链路：界面看得见一次，日志里留得住一次。
+ * `kind` 决定醒目程度（info / success / warn / error / busy），默认 info；
+ * `busy` 是"正在进行"：不自动消失，等下一次 `say` 换掉它（带转圈图标）。
+ * 同时写进日志链路：界面看得见一次，日志里留得住一次；`log: false` 只给进行中
+ * 那句话用——它不是发生了一件事。
  * @param {string} text
- * @param {{ kind?: string, level?: string }} [options]
+ * @param {{ kind?: string, level?: string, log?: boolean }} [options]
  */
 export function say(text, options = {}) {
   const message = String(text || '').trim()
   if (!message) return
   const requested = options.kind || 'info'
-  const kind = ['info', 'success', 'warn', 'error'].includes(requested) ? requested : 'info'
+  const kind = NOTICE_KINDS.includes(requested) ? requested : 'info'
   store.notice = message
   store.noticeKind = kind
   store.noticeAt = Date.now()
-  scheduleNotice(kind === 'error' ? 5200 : 3200)
+  if (kind === 'busy') {
+    // 进行中不排表：什么时候结束由结束语（成功 / 失败 / 换一件事）说了算。
+    clearNoticeTimer()
+    noticeRemaining = 0
+    noticePaused = false
+  } else {
+    scheduleNotice(kind === 'error' ? 5200 : 3200)
+  }
+  if (options.log === false) return
   const level =
     options.level || (kind === 'error' ? 'error' : kind === 'warn' ? 'warning' : 'info')
   void api.clientLog(message, level)

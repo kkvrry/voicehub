@@ -417,14 +417,18 @@ export function previewEngineOutput(key, dir) {
 /**
  * 拉平台音色清单。**"没拉到"不是异常**：后端返回 ok:false + 理由，照原话说。
  *
+ * 一次点击最多几页清单 + 几百段试听，几十秒是常态：动手之前先挂一句「进行中」，
+ * 不自动消失，结束时由下面那句结果替换（调用方的 catch 也会替换它）。
+ *
  * @param {string} key
  * @param {boolean} [restart] 丢掉记住的游标，这一组筛选条件从头拉
  */
 export async function refreshEngine(key, restart = false) {
+  say('正在拉取音色清单，取到后下载试听……', { kind: 'busy', log: false })
   const result = await api.refreshEngine(key, restart)
   await refresh()
   if (!result.ok) {
-    say(result.reason)
+    say(result.reason, { kind: 'warn' })
     return result
   }
   const extra = result.cost_note ? `（${result.cost_note}）` : ''

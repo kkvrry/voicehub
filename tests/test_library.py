@@ -303,6 +303,21 @@ class TestPlatformVoices:
         service.update_voice("minimax:MX_001", {"gender": "female"})
         assert service.get_voice("minimax:MX_001").gender == "female"
 
+    def test_import_writes_the_whole_page_and_keeps_user_edits(self, service):
+        """整页清单一次入库：条数对得上，用户填过的推断字段不被平台的推断盖回去。"""
+        from app.engines.base import VoiceMeta
+
+        page = tuple(VoiceMeta(id=f"V{i}", name=f"音色{i}", category="旁白") for i in range(50))
+        assert service.import_platform_voices("minimax", page) == (50, 0)
+        assert len(service.list_voices(source="minimax")) == 50
+
+        service.update_voice("minimax:V3", {"gender": "female"})
+        assert service.import_platform_voices("minimax", page) == (0, 50)
+        assert service.get_voice("minimax:V3").gender == "female"
+        # 只增改、不删：这一批只有 1 条时，其余 49 条仍然在
+        assert service.import_platform_voices("minimax", page[:1]) == (0, 1)
+        assert len(service.list_voices(source="minimax")) == 50
+
     def test_local_voices_cannot_be_deleted_through_the_api(self, scanned):
         service, _ = scanned
         hutao = next(v for v in service.list_voices() if v.name == "胡桃")

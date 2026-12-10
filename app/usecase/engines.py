@@ -87,6 +87,9 @@ __all__ = [
 #: 复刻样本要整份读入内存再写归档，给一个明确的量级上限。
 _MAX_SAMPLE_BYTES = 20 * 1024 * 1024
 
+#: 试听下载的并发撮大小：一份音频几百 KB，四份同时在手，内存与落盘节奏都可控。
+_PREVIEW_BATCH = 4
+
 
 class EngineConfigError(Exception):
     """引擎配置/调用相关的用例错误——api 层翻成 400/404，``str(exc)`` 是可读说明。"""
@@ -1011,7 +1014,9 @@ async def refresh_voices(service: Any, key: str, *, restart: bool = False) -> di
             # 拉不到时进度原样带回去：界面照旧显示"上次拉到哪"，不让它看起来像归零。
             "progress": _pull_progress(key, pull_key) if caps.voice_paging else {},
         }
-    added, updated = service.import_platform_voices(key, result.items)
+    # 入库与样例核对都是同步 I/O（SQLite、目录遍历）：留在事件循环里，整页请求会挡住
+    # 其它所有请求——界面上的轮询、列表、音频流一起停手，看起来就是"卡住不动"。
+    added, updated = await asyncio.to_thread(service.import_platform_voices, key, result.items)
 
     saved = 0
     if caps.preview_sample and bool(getattr(cfg, "download_preview", False)):
@@ -1045,14 +1050,73 @@ async def _save_previews(
 ) -> int:
     """把清单里的试听音频落成样例，返回存了几条。
 
-    **只补缺，且按音色认**：这条音色已经有样例就跳过，不管它现在该落在哪个目录——
+    下载失败只记 warning（试听是附加值）：平台 CDN 偶发 403/超时不该让整次刷新失败。
+
+    按 :data:`_PREVIEW_BATCH` 一小撮一小撮地取：并发取全量会把几百份音频同时留在
+    内存里，而且要等全部下载完才开始落盘。分撮之后内存有上限，落盘与下载交替进行。
+    """
+    pending: list[Any] = await asyncio.to_thread(_pending_previews, key, engine, items, service)
+    if not pending:
+        return 0
+
+    saved = 0
+    for start in range(0, len(pending), _PREVIEW_BATCH):
+        chunk = pending[start : start + _PREVIEW_BATCH]
+        fetched = await asyncio.gather(
+            *(engine.download_sample(cfg, meta.preview_url) for meta in chunk)
+        )
+        for meta, data in zip(chunk, fetched):
+            if not data:
+                CHANNEL.warning(
+                    f"试听下载失败，仍只留元数据：{meta.name or meta.id}",
+                    source="engines",
+                    engine=key,
+                    voice_id=meta.id,
+                )
+                continue
+            fmt = container_of_bytes(data[:16]) or "mp3"
+            try:
+                await asyncio.to_thread(
+                    archive.write_audio,
+                    key,
+                    engine.label,
+                    meta.id,
+                    data,
+                    fmt=fmt,
+                    voice_id=platform_voice_id(key, meta.id),
+                    groups=meta.archive_path,
+                )
+            except Exception as exc:  # noqa: BLE001 - 单条失败不影响其它条目
+                CHANNEL.warning(
+                    f"试听入库失败：{meta.name or meta.id}（{exc}）",
+                    source="engines",
+                    engine=key,
+                    voice_id=meta.id,
+                )
+                continue
+            saved += 1
+    if saved and service is not None:
+        # 落完就让索引看见这批样例：否则列表与详情页会以为它们还没有样例。
+        service.invalidate_generated(key)
+    CHANNEL.info(
+        f"{engine.label} 试听已入库 {saved} 条（共 {len(pending)} 条待存）。",
+        source="engines",
+        engine=key,
+        saved=saved,
+    )
+    return saved
+
+
+def _pending_previews(
+    key: str, engine: Any, items: tuple[Any, ...], service: Any = None
+) -> list[Any]:
+    """这一批里**还缺样例**的条目。
+
+    **按音色认，不按目录认**：这条音色已经有样例就跳过，不管它现在该落在哪个目录——
     拿着"目标目录空不空"判断，会让同一条音色每换一次归档就重下一遍（此前每份样例
     都躺着两三段就是这么做出来的）。试听本来就是"给这条音色听个响"，不是生成产物。
 
-    落盘目录照 ``VoiceMeta.archive_path`` 分组（平台音色按分类，设计音色单独一组，
-    见 :mod:`app.domain.placement`）。
-
-    下载失败只记 warning（试听是附加值）：平台 CDN 偶发 403/超时不该让整次刷新失败。
+    目录遍历与产物索引扫描都是同步 I/O，由调用方放到线程里跑。
     """
     pending: list[Any] = []
     for meta in items:
@@ -1067,57 +1131,7 @@ async def _save_previews(
         if folder.is_dir() and any(folder.iterdir()):
             continue
         pending.append(meta)
-    if not pending:
-        return 0
-
-    gate = asyncio.Semaphore(4)
-
-    async def fetch(meta: Any) -> tuple[Any, bytes | None]:
-        async with gate:
-            return meta, await engine.download_sample(cfg, meta.preview_url)
-
-    saved = 0
-    for meta, data in await asyncio.gather(*(fetch(meta) for meta in pending)):
-        if not data:
-            CHANNEL.warning(
-                f"试听下载失败，仍只留元数据：{meta.name or meta.id}",
-                source="engines",
-                engine=key,
-                voice_id=meta.id,
-            )
-            continue
-        fmt = container_of_bytes(data[:16]) or "mp3"
-        try:
-            await asyncio.to_thread(
-                archive.write_audio,
-                key,
-                engine.label,
-                meta.id,
-                data,
-                fmt=fmt,
-                voice_id=platform_voice_id(key, meta.id),
-                groups=meta.archive_path,
-            )
-        except Exception as exc:  # noqa: BLE001 - 单条失败不影响其它条目
-            CHANNEL.warning(
-                f"试听入库失败：{meta.name or meta.id}（{exc}）",
-                source="engines",
-                engine=key,
-                voice_id=meta.id,
-            )
-            continue
-        saved += 1
-    if saved and service is not None:
-        # 刚写进去的样例要立刻算进索引：否则同一批里后面再看这条音色，
-        # 会以为它还没有样例（下次拉取又下一遍）。
-        service.invalidate_generated(key)
-    CHANNEL.info(
-        f"{engine.label} 试听已入库 {saved} 条（共 {len(pending)} 条待存）。",
-        source="engines",
-        engine=key,
-        saved=saved,
-    )
-    return saved
+    return pending
 
 
 def _pull_progress(key: str, pull_key: str) -> dict[str, Any]:

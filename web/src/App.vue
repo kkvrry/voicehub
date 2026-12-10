@@ -95,7 +95,13 @@
       @mouseenter="actions.setNoticePaused(true)"
       @mouseleave="actions.setNoticePaused(false)"
     >
-      <component :is="noticeIcon" :size="16" :stroke-width="1.8" aria-hidden="true" />
+      <component
+        :is="noticeIcon"
+        :size="16"
+        :stroke-width="1.8"
+        :class="{ 'sh-spin': store.noticeKind === 'busy' }"
+        aria-hidden="true"
+      />
       <span>{{ store.notice }}</span>
     </div>
   </Transition>
@@ -276,12 +282,13 @@ const showVoiceSearch = computed(
   () => store.view !== 'producer' || showProducerRail.value
 )
 
-/** 提示图标跟着档次走：错误/警告/成功/普通各一颗。 */
+/** 提示图标跟着档次走：错误/警告/成功/普通各一颗；`busy` 是转圈，表示还没说完。 */
 const NOTICE_ICONS = {
   info: Info,
   success: CheckCircle2,
   warn: AlertTriangle,
   error: XCircle,
+  busy: Loader2,
 }
 const noticeIcon = computed(
   () => NOTICE_ICONS[store.noticeKind as keyof typeof NOTICE_ICONS] || Info

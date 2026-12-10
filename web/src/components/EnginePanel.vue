@@ -714,7 +714,7 @@ async function pull() {
     }
     await actions.refreshEngine(current.key)
   } catch (error) {
-    say(error instanceof Error ? error.message : String(error))
+    say(error instanceof Error ? error.message : String(error), { kind: 'error' })
   } finally {
     pulling.value = false
   }
