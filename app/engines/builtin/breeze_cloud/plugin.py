@@ -23,7 +23,6 @@
 from __future__ import annotations
 
 import re
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -51,10 +50,7 @@ from app.engines.builtin.breeze_cloud.mapping import (
     strength_to_cfg,
     with_emotion,
 )
-from app.engines.builtin.breeze_cloud.settings import (
-    VOICE_CATEGORY_CHOICES,
-    BreezeCloudSettings,
-)
+from app.engines.builtin.breeze_cloud.settings import BreezeCloudSettings
 from app.engines.mapping import EngineMapping, apply_mapping
 
 __all__ = ["BreezeCloudEngine", "mark_map_for"]
@@ -125,6 +121,16 @@ class BreezeCloudEngine(EnginePlugin):
     @classmethod
     def settings_schema(cls) -> type[BaseModel]:
         return BreezeCloudSettings
+
+    @classmethod
+    def voice_pull_fields(cls) -> tuple[str, ...]:
+        """拉取清单那几格画在「音色」页：拉哪一批、怎么拉，不是常驻配置。"""
+        return ("voice_scope", "voice_language", "voice_category", "download_preview")
+
+    def voice_pull_key(self, cfg: BaseModel) -> str:
+        """同一组筛选条件共用一条拉取进度（换个分类就是另一条，从头拉）。"""
+        settings = _as_settings(cfg)
+        return f"{settings.voice_scope}|{settings.voice_language}|{settings.voice_category}"
 
     def capabilities(self) -> Capabilities:
         return Capabilities(
@@ -259,34 +265,20 @@ class BreezeCloudEngine(EnginePlugin):
     # 能力
     # ------------------------------------------------------------------ #
 
-    async def list_voices(self, cfg: BaseModel) -> VoiceList:
-        """拉清单，并把「按哪个分类拉的」写进标签。
+    async def list_voices(self, cfg: BaseModel, *, token: str = "") -> VoiceList:
+        """拉一批清单（``token`` 是上次留下的游标，空 = 从头拉）。
 
-        平台不把分类回填到条目上（它只是查询过滤），所以分类标签只能在这里补——
-        否则按"角色扮演"拉回来的一批，进库后就分不出是哪一类。
+        归类、分类名与归档分组都在 :mod:`app.engines.builtin.breeze_cloud.voices`
+        里按平台字段定；这里只把筛选条件与游标递给客户端。
         """
         settings = _as_settings(cfg)
-        result = await client.fetch_voices(
+        return await client.fetch_voices(
             settings,
             label=self.label,
             voice_type=settings.voice_scope,
-            start_page=settings.voice_page,
+            token=token,
             language=settings.voice_language,
             category=settings.voice_category,
-        )
-        spec = (settings.voice_category or "").strip()
-        tag = dict(VOICE_CATEGORY_CHOICES).get(spec, "") if spec else ""
-        if not tag or not result.items:
-            return result
-        items = tuple(
-            replace(item, tags=item.tags if tag in item.tags else (*item.tags, tag))
-            for item in result.items
-        )
-        return VoiceList(
-            items=items,
-            why=result.why,
-            cost_note=result.cost_note,
-            next_page=result.next_page,
         )
 
     async def download_sample(self, cfg: BaseModel, url: str) -> bytes | None:
@@ -337,7 +329,6 @@ class BreezeCloudEngine(EnginePlugin):
                 name=str(result.get("name") or name).strip(),
                 # 描述是这条音色唯一的凭据：改它等于改音色。
                 description=design,
-                category="设计",
                 tags=("设计",),
             )
 
@@ -361,6 +352,5 @@ class BreezeCloudEngine(EnginePlugin):
             id=str(result.get("voice_id") or "").strip(),
             name=str(result.get("name") or name).strip(),
             description=f"克隆自 {Path(path).name}",
-            category="克隆",
             tags=("克隆",),
         )

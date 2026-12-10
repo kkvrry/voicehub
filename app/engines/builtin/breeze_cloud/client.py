@@ -68,10 +68,11 @@ CLONE_SAVE_PATH = "/v1/voice-previews/{}/save"
 
 #: 音色清单每页多少条（平台上限 100）。
 PAGE_SIZE = 100
-#: 一次最多取多少条。公开音色库上万条，全取会把"全部音色"淹掉。
+#: 一批最多取多少条。公开音色库上万条（实测 14124 条），一次拉全既慢又没意义；
+#: 按分类 / 语言分批拉，每批拉完记住游标，下次自动接着拉。
 MAX_VOICES = 500
-#: 最多翻几页（与 ``MAX_VOICES`` 是同一件事的两道闸，防止平台页码异常时死循环）。
-PAGE_LIMIT = MAX_VOICES // PAGE_SIZE + 1
+#: 一批最多翻几页（与 ``MAX_VOICES`` 是同一件事的两道闸）。
+PAGE_LIMIT = MAX_VOICES // PAGE_SIZE
 
 #: 单条试听音频的上限。超过就不是"试听"了，宁可跳过也不把库撑大。
 MAX_PREVIEW_BYTES = 8 * 1024 * 1024
@@ -165,30 +166,35 @@ async def fetch_voices(
     *,
     label: str,
     voice_type: str = "all",
-    start_page: int = 1,
+    token: str = "",
     language: str = "",
     category: str = "",
 ) -> VoiceList:
     """拉音色清单（``GET /v1/voices``）。**拉不到不抛异常**，理由写进 ``why``。
 
-    平台按页返回（``has_more`` / ``total``）：从 ``start_page`` 起最多取 5 页 / 500 条，
-    ``next_page`` 带回下一页页码，由核心写回配置——下次刷新从那里继续。
-    一次取全会让"全部音色"被上万条公开音色淹没；筛选（语言 / 分类）比翻到底更实用。
+    平台按页返回（``has_more`` / ``next_page_token`` / ``total``）：一次最多取
+    :data:`MAX_VOICES` 条（约 5 页），``next_token`` 带回下一页的游标，由核心按筛选
+    组合记下来——下次刷新自动从那里继续，不用人记页码。官方明确"跟 token，别改
+    page"（token 钉住同一份快照，页码会随排序漂移）。
+
+    公开目录上万条，一次取全既慢又会把"全部音色"淹掉；按分类 / 语言分批拉更实用。
     """
     import httpx
 
     if not cfg.configured:
         return VoiceList(why="还没填 API Key。")
 
-    first = max(1, int(start_page))
-    last = first + PAGE_LIMIT - 1
     collected: list[VoiceMeta] = []
     seen: set[str] = set()
     total = 0
-    has_more = False
-    page = first
-    while page <= last:
-        params: dict[str, str] = {"page_size": str(PAGE_SIZE), "page": str(page)}
+    cursor = str(token or "").strip()
+    pages = 0
+    while pages < PAGE_LIMIT and len(collected) < MAX_VOICES:
+        params: dict[str, str] = {"page_size": str(PAGE_SIZE)}
+        if cursor:
+            params["next_page_token"] = cursor
+        else:
+            params["page"] = "1"
         if voice_type in {"default", "personal"}:
             params["voice_type"] = voice_type
         if language.strip():
@@ -216,29 +222,30 @@ async def fetch_voices(
             break
 
         total = int(payload.get("total") or total or 0)
-        for meta in parse_voice_list(payload):
+        for meta in parse_voice_list(payload, platform_label=label):
             if meta.id not in seen:
                 seen.add(meta.id)
                 collected.append(meta)
-        has_more = bool(payload.get("has_more"))
-        if not has_more or len(collected) >= MAX_VOICES:
+        pages += 1
+        if not bool(payload.get("has_more")):
+            cursor = ""
             break
-        page += 1
+        cursor = str(payload.get("next_page_token") or "").strip()
+        if not cursor:
+            # 平台说"还有"却没给游标：没法安全地接着翻（页码会随排序漂移），这一批到此为止。
+            break
 
-    # 循环自然走完时 ``page`` 已经指向下一页（循环体里先拉后自增）；
-    # 提前 break（没有更多 / 到上限）则不推进。
-    next_page = page if has_more and len(collected) < MAX_VOICES else 0
     items = tuple(collected)
     if items:
         notes: list[str] = []
-        if next_page:
+        if cursor:
             span = f"平台共 {total} 条" if total else "平台还有更多"
-            notes.append(f"{span}；本次取 {len(items)} 条，下次刷新从第 {next_page} 页继续。")
-        elif has_more or has_more:
-            notes.append(
-                f"已达单次上限 {MAX_VOICES} 条；缩小筛选，或把起始页改成 {page + 1} 继续。"
-            )
-        return VoiceList(items=items, cost_note="".join(notes), next_page=next_page)
+            notes.append(f"{span}；本次取 {len(items)} 条，下次自动从这里继续。")
+        elif total and len(items) < total:
+            notes.append(f"平台共 {total} 条；本次取 {len(items)} 条，已到这一批的末尾。")
+        return VoiceList(
+            items=items, cost_note="".join(notes), total=total, next_token=cursor
+        )
     if voice_type == "personal":
         return VoiceList(why="账号下还没有个人音色——先用「音色克隆」建一个。")
     return VoiceList(why="音色清单返回 0 条，换一个拉取范围或筛选条件再试。")

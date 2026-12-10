@@ -6,6 +6,9 @@
 2. **合成**（``model_id`` / ``language_code`` / ``guidance_scale``）：请求里没给时用它们。
 3. **并发与超时**：账号的并发额度摆在设置页，团队共用时按实际额度填。
 
+**「音色清单」那一组不在设置页画**：拉哪一批、怎么拉是拉取那一次的事，
+由 :meth:`BreezeCloudEngine.voice_pull_fields` 声明，界面把它画在**音色**页。
+
 **没有「引导指令」这一格**：它是生成页那一次请求的表演指令，不是这台引擎的常驻配置。
 放在设置页会让"每一条都带同一句话"变成默认行为，而云端按字计费、指令又随正文语言走。
 
@@ -16,6 +19,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from app.domain.models import LANGUAGE_CHOICES as VOCAB_LANGUAGE_CHOICES
 from app.engines.base import ui_hints
 
 __all__ = [
@@ -35,7 +39,9 @@ DEFAULT_BASE_URL = "https://api.breeze.blue"
 #: 统一刻度上的默认值：0.5 换算为官方推荐的 CFG 4.0。
 DEFAULT_GUIDANCE_SCALE = 0.5
 
-#: 常用语言。留空 = 不发送 ``language_code``，由平台按正文本体判断。
+#: **合成时**用的那一组常用语言（与项目语言词表不是一回事：那张表登记"这条音色
+#: 是什么语言"，这张只是下拉里给几个常用的）。留空 = 不发送 ``language_code``，
+#: 由平台按正文本体判断。
 LANGUAGE_CHOICES: tuple[tuple[str, str], ...] = (
     ("", "自动"),
     ("zh", "中文"),
@@ -57,24 +63,36 @@ OUTPUT_CHOICES: tuple[tuple[str, str], ...] = (
     ("flac", "FLAC 24kHz"),
 )
 
-#: 「刷新」时可用的语言筛选：``("", "全部")`` + 常用语言（与合成语言分开，
-#: 那是"念什么"，这里只是"拉哪一批目录条目"）。
-VOICE_LANGUAGE_CHOICES: tuple[tuple[str, str], ...] = (
-    ("", "全部"),
-    ("zh", "中文"),
-    ("en", "英语"),
-    ("ja", "日语"),
-    ("ko", "韩语"),
-    ("es", "西班牙语"),
-    ("fr", "法语"),
-    ("de", "德语"),
-    ("ru", "俄语"),
-    ("pt", "葡萄牙语"),
-    ("it", "意大利语"),
+#: 平台 ``GET /v1/voices`` 的 ``language_code`` **接受哪些码**（官方 51 个，见文档
+#: concepts/multilingual）。这张表只是"平台认哪些"，**中文说法取自项目语言词表**
+#: （:data:`app.domain.models.LANGUAGE_CHOICES`）——同一句话不写两遍。
+_PLATFORM_LANGUAGE_CODES: tuple[str, ...] = (
+    "zh", "en", "ja", "ko", "es", "fr", "de", "ru", "pt", "it",
+    "ar", "nl", "tr", "uk", "id", "vi", "th", "hi", "ms", "af",
+    "bg", "bn", "bs", "ca", "cs", "da", "el", "et", "eu", "fa",
+    "fi", "gl", "he", "hu", "is", "kn", "lt", "mr", "ne", "no",
+    "pl", "ro", "sk", "sl", "sq", "sv", "sw", "ta", "te", "tl",
+    "ur",
 )
 
-#: 平台的用途分类（``primary_category_code``）。**只作用于公开目录**，且不回填到
-#: 音色条目——所以按类拉取时由这里把类名写进标签，否则拉回来就不知道它属于哪一类。
+#: 语言码 → 中文说法（词表的唯一产地，见 :data:`app.domain.models.LANGUAGE_CHOICES`）。
+_LANGUAGE_NAMES: dict[str, str] = dict(VOCAB_LANGUAGE_CHOICES)
+
+#: 「刷新」时可用的语言筛选：``("", "全部")`` + 上面那 51 个码。
+#:
+#: 与项目语言词表不是一回事：词表还登记了中文方言点（``cmn-db`` 之类），平台不认
+#: 那些码、也不按方言筛；拉回来的条目自带 ``accent``，方言是从那儿认出来的。
+VOICE_LANGUAGE_CHOICES: tuple[tuple[str, str], ...] = (
+    ("", "全部"),
+    *(
+        (code, _LANGUAGE_NAMES.get(code, code))
+        for code in _PLATFORM_LANGUAGE_CODES
+    ),
+)
+
+#: 平台的用途分类（``primary_category_code``）。**平台一共 12 类**，只作用于公开目录。
+#: 平台会在每条音色上回填 ``primary_category_code``，所以按类拉回来的条目自己就带着
+#: 分类（见 ``voices.parse_voice_list``），不需要再靠筛选条件补标签。
 VOICE_CATEGORY_CHOICES: tuple[tuple[str, str], ...] = (
     ("", "全部"),
     ("narration", "旁白叙事"),
@@ -142,7 +160,7 @@ class BreezeCloudSettings(BaseModel):
     )
     voice_scope: str = Field(
         default="all",
-        description="「刷新」时的来源：平台目录、我保存的，或两者。",
+        description="拉哪一批：平台目录、我保存的，或两者。",
         json_schema_extra=ui_hints(
             "拉取范围", group="音色清单", widget="select", choices=VOICE_SCOPE_CHOICES
         ),
@@ -160,7 +178,8 @@ class BreezeCloudSettings(BaseModel):
     voice_category: str = Field(
         default="",
         description=(
-            "只拉这个用途分类的音色（平台只对公开目录生效）。拉回来的条目会带上分类标签。"
+            "只拉这个用途分类的音色（平台只对公开目录生效）。平台一共 12 类；"
+            "每条音色自己就带着分类，按类拉回来的那批进库后照样分得清。"
         ),
         json_schema_extra=ui_hints(
             "拉取分类", group="音色清单", widget="select", choices=VOICE_CATEGORY_CHOICES
@@ -173,15 +192,6 @@ class BreezeCloudSettings(BaseModel):
             "也能作为跨引擎复刻的素材。关掉只留元数据。"
         ),
         json_schema_extra=ui_hints("下载试听", group="音色清单", widget="switch"),
-    )
-    voice_page: int = Field(
-        default=1,
-        ge=1,
-        description=(
-            "分页位置：每次刷新拉 5 页（最多 500 条），拉完自动写成下一页，"
-            "下次从这里继续；改回 1 从头重拉。"
-        ),
-        json_schema_extra=ui_hints("起始页", group="音色清单", widget="number"),
     )
     guidance_scale: float = Field(
         default=DEFAULT_GUIDANCE_SCALE,
