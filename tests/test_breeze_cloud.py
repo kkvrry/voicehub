@@ -325,7 +325,9 @@ class TestVoices:
                     {
                         "voice_id": "voc_1",
                         "name": "晓岚",
+                        "voice_type": "default",
                         "origin": "cloned",
+                        "primary_category_code": "roleplay",
                         "language_code": "zh",
                         "gender": "female",
                         "age": "middle_aged",
@@ -337,42 +339,53 @@ class TestVoices:
             }
         )
         assert items[0].id == "voc_1"
-        assert items[0].category == "克隆"
+        # 分类取平台回填的 primary_category_code；origin 只是制作方式，不参与归类。
+        assert items[0].category == "角色扮演"
+        # 引擎保存目录就是平台本身：分类直接落在它下面，不再套一层。
+        assert items[0].archive_path == ("角色扮演",)
         assert items[0].age == "middle"
         assert items[0].gender == "female"
         assert items[0].language == "zh"
         # tone 是平台枚举码，译成中文；tags 是用户自由文本，原样留。
+        # 平台的 origin（克隆/设计）是它的制作方式，不是音色特征，不写成标签。
         assert items[0].tags == ("温暖", "旁白")
 
-    def test_next_page_is_reported(self, fake_http, monkeypatch):
+    def test_next_token_is_reported(self, fake_http, monkeypatch):
         monkeypatch.setattr(bc_client, "PAGE_LIMIT", 1)
         fake_http.responses = [
             _FakeResponse(
-                {"voices": [{"voice_id": "voc_1", "name": "甲"}], "has_more": True, "total": 300},
+                {
+                    "voices": [{"voice_id": "voc_1", "name": "甲"}],
+                    "has_more": True,
+                    "next_page_token": "t2",
+                    "total": 300,
+                },
                 content_type="application/json",
             )
         ]
         voices = asyncio.run(BreezeCloudEngine().list_voices(_cfg()))
-        assert voices.next_page == 2
-        assert "第 2 页" in voices.cost_note
+        assert voices.next_token == "t2"
+        assert voices.total == 300
+        assert "下次自动从这里继续" in voices.cost_note
 
-    def test_filters_and_start_page_reach_the_query(self, fake_http):
+    def test_filters_and_token_reach_the_query(self, fake_http):
         fake_http.responses = [
             _FakeResponse({"voices": [], "has_more": False}, content_type="application/json")
         ]
         asyncio.run(
             BreezeCloudEngine().list_voices(
-                _cfg(voice_page=3, voice_language="zh", voice_category="narration")
+                _cfg(voice_language="zh", voice_category="narration"), token="t1"
             )
         )
         assert fake_http.calls[0]["params"] == {
             "page_size": "100",
-            "page": "3",
+            "next_page_token": "t1",
             "language_code": "zh",
             "primary_category_code": "narration",
         }
 
-    def test_category_becomes_a_tag(self, fake_http):
+    def test_the_filter_does_not_fake_a_category_tag(self, fake_http):
+        """分类是每条音色自带的字段：筛选条件不该再往标签里补一个。"""
         fake_http.responses = [
             _FakeResponse(
                 {"voices": [{"voice_id": "voc_1", "name": "甲", "tone": ["warm"]}], "has_more": False},
@@ -382,7 +395,7 @@ class TestVoices:
         voices = asyncio.run(
             BreezeCloudEngine().list_voices(_cfg(voice_category="narration"))
         )
-        assert voices.items[0].tags == ("温暖", "旁白叙事")
+        assert voices.items[0].tags == ("温暖",)
 
     def test_no_category_means_no_tag(self, fake_http):
         """筛选留空时不能把「全部」当成标签写进每条音色。"""
@@ -394,6 +407,65 @@ class TestVoices:
         ]
         voices = asyncio.run(BreezeCloudEngine().list_voices(_cfg()))
         assert voices.items[0].tags == ()
+
+    def test_archiving_follows_the_platform_category_not_the_language(self):
+        """目录按平台官方分类分；语言只进音色自己那一格，方言不重复写进标签。"""
+        items = parse_voice_list(
+            {
+                "voices": [
+                    {
+                        "voice_id": "voc_zh",
+                        "name": "甲",
+                        "voice_type": "default",
+                        "language_code": "zh",
+                        "primary_category_code": "narration",
+                    },
+                    {
+                        "voice_id": "voc_es",
+                        "name": "乙",
+                        "voice_type": "default",
+                        "language_code": "es",
+                        "primary_category_code": "learning",
+                    },
+                    {
+                        "voice_id": "voc_dialect",
+                        "name": "丙",
+                        "voice_type": "default",
+                        "language_code": "zh",
+                        "accent": "mandarin_northeastern",
+                        "primary_category_code": "narration",
+                    },
+                    {
+                        "voice_id": "voc_clone",
+                        "name": "丁",
+                        "voice_type": "personal",
+                        "origin": "cloned",
+                        "language_code": "zh",
+                        "primary_category_code": "gaming",
+                    },
+                    {
+                        "voice_id": "voc_design",
+                        "name": "戊",
+                        "voice_type": "personal",
+                        "origin": "designed",
+                        "language_code": "en",
+                        "primary_category_code": "roleplay",
+                    },
+                ]
+            }
+        )
+        by_id = {item.id: item for item in items}
+        # 同分类的音色无论什么语言，都进同一个分类目录。
+        assert by_id["voc_zh"].archive_path == ("旁白叙事",)
+        assert by_id["voc_es"].archive_path == ("教学",)
+        # 克隆仍是平台音色：平台给分类就与拉回来的同组。
+        assert by_id["voc_clone"].archive_path == ("游戏",)
+        # 平台自己"设计"出来的公开音色也带 voice_id，合成照 id 走——它与平台预置音色
+        # 一个道理，按分类落，不单算一类（真正靠描述生成的那类见下面的用例）。
+        assert by_id["voc_design"].archive_path == ("角色扮演",)
+        # 方言写进语言格（方言名，不是「中文」），标签不再重复写它。
+        assert by_id["voc_dialect"].language == "cmn-db"
+        assert by_id["voc_dialect"].tags == ()
 
     def test_preview_url_is_parsed(self):
         items = parse_voice_list(
@@ -419,11 +491,16 @@ class TestVoices:
             BreezeCloudEngine().download_sample(_cfg(), "https://cdn.example/a.mp3")
         ) is None
 
-    def test_pagination_follows_has_more(self, fake_http):
-        """平台按页返回：翻到 ``has_more=false``，不是只取第一页。"""
+    def test_pagination_follows_the_token(self, fake_http):
+        """平台按游标翻页：跟上 ``next_page_token``，首页不带 ``page``。"""
         fake_http.responses = [
             _FakeResponse(
-                {"voices": [{"voice_id": "voc_1", "name": "甲"}], "has_more": True, "total": 2},
+                {
+                    "voices": [{"voice_id": "voc_1", "name": "甲"}],
+                    "has_more": True,
+                    "next_page_token": "t2",
+                    "total": 2,
+                },
                 content_type="application/json",
             ),
             _FakeResponse(
@@ -433,24 +510,28 @@ class TestVoices:
         ]
         voices = asyncio.run(BreezeCloudEngine().list_voices(_cfg()))
         assert [item.id for item in voices.items] == ["voc_1", "voc_2"]
-        assert [call["params"]["page"] for call in fake_http.calls] == ["1", "2"]
-        assert voices.next_page == 0 and voices.cost_note == ""
+        assert fake_http.calls[1]["params"] == {"page_size": "100", "next_page_token": "t2"}
+        assert voices.next_token == "" and voices.cost_note == ""
 
-    def test_truncation_is_stated(self, fake_http, monkeypatch):
-        """到了上限仍有余量：清单照给，并说明只取了前多少条。"""
+    def test_truncation_keeps_the_cursor(self, fake_http, monkeypatch):
+        """到了上限仍有余量：清单照给，游标留着，下次接着拉。"""
         monkeypatch.setattr(bc_client, "MAX_VOICES", 1)
         monkeypatch.setattr(bc_client, "PAGE_LIMIT", 1)
         fake_http.responses = [
             _FakeResponse(
-                {"voices": [{"voice_id": "voc_1", "name": "甲"}], "has_more": True, "total": 900},
+                {
+                    "voices": [{"voice_id": "voc_1", "name": "甲"}],
+                    "has_more": True,
+                    "next_page_token": "t2",
+                    "total": 900,
+                },
                 content_type="application/json",
             )
         ]
         voices = asyncio.run(BreezeCloudEngine().list_voices(_cfg()))
         assert len(voices.items) == 1
-        # 到上限就不再推进游标，并说明怎么继续（否则用户会以为只有这一页）。
-        assert voices.next_page == 0
-        assert "上限 1 条" in voices.cost_note
+        assert voices.next_token == "t2"
+        assert "下次自动从这里继续" in voices.cost_note
 
     def test_unknown_tone_code_kept_as_is(self):
         items = parse_voice_list(
@@ -516,7 +597,7 @@ class TestClone:
                 ),
             )
         )
-        assert meta.id == "voc_design" and meta.category == "设计"
+        assert meta.id == "voc_design" and meta.tags == ("设计",)
         design = fake_http.calls[0]
         assert design["path"] == "/v1/voice-previews/design"
         assert design["params"] == {"output_format": "mp3"}

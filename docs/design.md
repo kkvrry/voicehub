@@ -178,7 +178,7 @@ FastAPI（单进程）
 
 ### 5.3 生成物归属
 
-- 生成物按音色归档：`<保存目录>/<音色名>/<时间戳>-<序号>.<格式>`，同目录 sidecar 记录 `origin.voice_id`。
+- 生成物按音色归档：`<保存目录>/<音色名>/<时间戳>-<序号>.<格式>`，同目录 sidecar 记录 `origin.voice_id`。平台音色的音色目录可能套着归档分组（`<平台官方分类>/`、`设计音色/`，规则见 `app/domain/placement.py` 与 engine-integration §4.8）：分组写在音色 `payload.archive_path` 里，落盘与扫描都照它走。
 - 读回时先按 id、再按名称匹配；平台音色与本地音色的生成物都挂回各自音色，不新增同名条目。
 - 每台引擎可单独配置保存目录（`config.engine_outputs[key]`）；留空时使用全局生成目录下的引擎子目录。
 - 引擎保存目录不作为扫描根。若用户把生成目录指进音色库，扫描时跳过该目录，避免重复条目。
@@ -370,7 +370,7 @@ FastAPI（单进程）
 | PUT | `/engines/{key}/enabled` | 添加 / 停用；停用不动配置与库内音色 |
 | PUT | `/engines/{key}/settings` | 保存引擎配置（保存即添加） |
 | PUT | `/engines/{key}/channel` | 保存音色通道 |
-| POST | `/engines/{key}/refresh` | 拉取平台音色清单 |
+| POST | `/engines/{key}/refresh` | 拉取平台音色清单；请求体 `{"restart": true}` 丢掉游标从头拉这一组筛选条件 |
 | DELETE | `/engines/{key}/voices` | 清除该引擎在库内的音色条目（只删库） |
 | POST | `/engines/{key}/clone` | 音色克隆 |
 | PUT | `/engines/{key}/output` | 该引擎的音色保存目录 |
@@ -469,7 +469,7 @@ FastAPI（单进程）
 - 设置页组合件（`SettingCard` / `SettingRow` / `SettingsSection`）位于 `settings/ui/`。
 - 优先使用公共控件。使用原生控件时：输入与下拉挂 `.sh-field`，按钮挂 `.sh-btn`（`is-primary` / `is-ghost` / `is-soft` / `is-icon`），不新增第三套类名。
 - 右键菜单只有一份：`ui/ContextMenu.vue` 负责渲染、定位与键盘，`menus/catalog.js` 按对象类型给菜单项；对象的右键与行尾「⋯」共用同一份定义。宿主目录只留通用对象（音色卡、样例、日志、引擎等），生产方专属对象由插件 `index.js` 引入自己的 `menu.js`、调用 `registerMenus()` 注册，宿主不写具体插件名。输入框、下拉、可编辑区、非折叠文本选区与 Shift+右键保留浏览器菜单；创作页的行文本输入标了 `data-app-menu`，没有选区时右键交给行菜单（带选区仍走浏览器菜单，复制粘贴不丢）。
-- 设置项按后端 `ui_hints(group=...)` 分组；依赖项置灰并说明条件。
+- 设置项按后端 `ui_hints(group=...)` 分组；依赖项置灰并说明条件。`hidden=True` 的字段不画进任何表单（字段与后端逻辑都还在）：单次请求才用的东西（引导指令那样）不进常驻配置，拉取筛选那几格则改画在音色页的拉取区。
 - 插件设置表单（引擎 / 对话模型）使用平面表单，不套卡片；设置页仍使用 `SettingCard`。
 - 插件设置与设置页共用 `SchemaFields` 行表：分组、行、控件列宽由宿主提供，插件只交 schema。
 - 焦点态只有一层：控件自绘边框与 ring，并设置 `outline: none`；全局 `:focus-visible` 只用 `:where()` 兜底。

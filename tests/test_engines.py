@@ -251,7 +251,7 @@ class TestCallsWithoutCredentials:
         items = (VoiceMeta(id="v1", name="音色一"), VoiceMeta(id="v2", name="音色二"))
 
         # **打在类上**：注册表每次都会新建一个实例，打在实例上根本不会被调到。
-        async def fake_list(self, cfg):
+        async def fake_list(self, cfg, *, token: str = ""):
             return VoiceList(items=items)
 
         monkeypatch.setattr(MinimaxEngine, "list_voices", fake_list)
@@ -265,9 +265,9 @@ class TestCallsWithoutCredentials:
             "updated": 0,
             "total": 2,
             "cost_note": "",
-            # 这台既不下载试听、也没有分页游标：两个计数都是 0（不是缺字段）。
+            # 这台既不下载试听、也没有分页游标：计数是 0、进度为空（不是缺字段）。
             "previews": 0,
-            "next_page": 0,
+            "progress": {},
         }
         again = asyncio.run(refresh_voices(service, "minimax"))
         assert (again["added"], again["updated"]) == (0, 2)
@@ -720,7 +720,7 @@ class TestListingFollowsCapabilityNotChannel:
         from app.engines.base import VoiceList, VoiceMeta
         from app.engines.builtin.minimax.plugin import MinimaxEngine
 
-        async def fake_list(self, cfg):
+        async def fake_list(self, cfg, *, token: str = ""):
             return VoiceList(items=(VoiceMeta(id="v1", name="音色一"),))
 
         # **打在类上**：注册表每次都会新建一个实例（同一条纪律见上面的 refresh 用例）。
@@ -740,7 +740,7 @@ class TestListingFollowsCapabilityNotChannel:
         from app.engines.builtin.minimax.plugin import MinimaxEngine
         from app.infra.config import load_config
 
-        async def fake_list(self, cfg):
+        async def fake_list(self, cfg, *, token: str = ""):
             return VoiceList(items=(VoiceMeta(id="v1", name="音色一"),))
 
         monkeypatch.setattr(MinimaxEngine, "list_voices", fake_list)
@@ -911,14 +911,31 @@ class TestAutoEngine:
         assert engines_uc.auto_engine_keys(self._voice()) == ["b_ref"]
 
 
-def test_page_cursor_is_written_without_touching_secrets(data_dir):
-    """分页位置只改那一个键：整段重写配置会把密钥抹掉（Config.engines 的既有规则）。"""
+def test_pull_progress_is_written_without_touching_secrets(data_dir):
+    """拉取进度存在独立一段：整段重写 ``engines`` 会把密钥抹掉（既有规则）。"""
+    from app.engines.base import VoiceList, VoiceMeta
     from app.infra.config import load_config
-    from app.usecase.engines import _remember_page
+    from app.usecase.engines import _pull_progress, _remember_pull
 
-    save_engine_settings("breeze_cloud", {"api_key": "brz-keep", "voice_page": 1})
-    _remember_page("breeze_cloud", 4)
+    item = VoiceMeta(id="voc_1", name="甲")
+    save_engine_settings("breeze_cloud", {"api_key": "brz-keep"})
+    _remember_pull(
+        "breeze_cloud", "all|zh|", VoiceList(items=(item,), total=300, next_token="t2"), restart=False
+    )
+    _remember_pull(
+        "breeze_cloud", "all|zh|", VoiceList(items=(item,), total=300), restart=False
+    )
 
-    raw = load_config().engines["breeze_cloud"]
-    assert raw["voice_page"] == 4
-    assert raw.get("api_key")
+    raw = load_config()
+    assert raw.engines["breeze_cloud"].get("api_key")
+    progress = _pull_progress("breeze_cloud", "all|zh|")
+    # 同一组筛选条件累加：两批各 1 条，游标空了即拉完。
+    assert progress["fetched"] == 2
+    assert progress["total"] == 300
+    assert progress["token"] == "" and progress["done"] is True
+
+    # 从头重拉：这一组进度归零重算，不是接着加。
+    _remember_pull(
+        "breeze_cloud", "all|zh|", VoiceList(items=(item,), total=300), restart=True
+    )
+    assert _pull_progress("breeze_cloud", "all|zh|")["fetched"] == 1

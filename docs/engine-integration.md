@@ -303,12 +303,14 @@ app/engines/builtin/<key>/
 
 | 能力 | 方法 | 说明 |
 |---|---|---|
-| 清单 | `list_voices(cfg)` | 拉不到返回 `VoiceList(why=...)`，不抛异常；界面叫「内置音色」 |
+| 清单 | `list_voices(cfg, *, token="")` | 拉不到返回 `VoiceList(why=...)`，不抛异常；界面叫「内置音色」。`token` 是上次留下的分页游标，不分页的引擎忽略它 |
 | 克隆 | `clone_voice(cfg, CloneRequest)` | 平台保存音色 id；`sample_cloning` 时样本即音色，样本容器由 `Capabilities.sample_formats` 声明（空 = 默认 mp3 / wav） |
 | 设计 | `clone_voice` + `design_prompt` | 平台不保存音色，描述随音色入库，每次合成重新生成 |
 | 参考音频 | 核心供给 | `reference_audio=True`：每次合成把本地音色的样例交给引擎；界面合并显示为「音色克隆」 |
 
-`VoiceMeta.id` 是发给平台的值，`name` 只给界面。清单每次调用都重新拉取，不缓存；`VoiceList` 是 `items` / `why` / `cost_note` / `next_page`，`VoiceMeta` 多一个 `preview_url`（可空的试听地址）。分页与试听都要先声明能力：`voice_paging` 时核心把 `next_page` 写回配置（下次从那里继续），`preview_sample` 时核心按 `preview_url` 调 `download_sample()` 把音频落成样例——下载不带鉴权头，`preview_url` 指向的是平台对象存储。
+`VoiceMeta.id` 是发给平台的值，`name` 只给界面。清单每次调用都重新拉取，不缓存；`VoiceList` 是 `items` / `why` / `cost_note` / `total` / `next_token`，`VoiceMeta` 多一个 `preview_url`（可空的试听地址）与 `archive_path`（归档分组，见 4.8）。分页与试听都要先声明能力：`voice_paging` 时核心按插件的 `voice_pull_key(cfg)` 把 `next_token` 与已拉条数记进 `config.voice_pulls`（同一组筛选条件共用一条进度，下次自动接着拉；`{"restart": true}` 丢掉游标从头拉），`preview_sample` 时核心按 `preview_url` 调 `download_sample()` 把音频落成样例——下载不带鉴权头，`preview_url` 指向的是平台对象存储。
+
+「拉哪一批、怎么拉」那几格不进引擎设置页：插件用 `voice_pull_fields()` 声明字段名（如范围、语言、分类、下载试听），核心把它们从设置表单里剔出来，单独在「音色」页的拉取区渲染。字段本身仍是设置模型里的普通字段，保存照旧走设置接口。
 
 clone 与 design 共用 `CloneRequest`：`design_prompt` 非空走设计；`use_case.clone_voice` 按 `voice_design` / `voice_cloning` / `sample_cloning` 分流并负责入库。
 
@@ -323,6 +325,17 @@ clone 与 design 共用 `CloneRequest`：`design_prompt` 非空走设计；`use_
 `synthesis_spec.accepted_extra` 是给网关与 API 调用方的机器可读契约，页面不单独列一栏；页面上看到的参数行来自 `mapping()`，两者与网关过滤同源。
 
 `icon_svg()` 默认读插件目录的 `icon.svg`，缺失回中性图标。图标是 SVG 文本，不引入外部资源。
+
+### 4.8 归档分组
+
+平台的音色库上万条，平铺在引擎保存目录下就分不清谁是谁。分组规则只有一份产地：`app/domain/placement.py`。
+
+- 平台音色（含平台给我的克隆，它有 `voice_id`）→ `<平台官方分类>/<音色>`
+- 设计音色（用一段文字生成的）→ `设计音色/<音色>`
+
+**引擎保存目录本身就是"这一个平台"**，所以分类直接落在它下面，不再套「平台音色」那层；克隆仍是平台音色，平台给它分类就与拉回来的落进同一个分类文件夹。**语言不参与建目录**：它写进音色自己的语言格（方言写方言名，不写成中文），外语按标签标清，要按语言找用筛选栏。
+
+插件按自己的平台语义把分组写进 `VoiceMeta.archive_path`（空 = 老布局，直接落在引擎保存目录下），核心入库时记进音色的 `payload.archive_path`：**归类跟着音色走**，之后谁给它写样例（拉试听、克隆后试听、生成页落盘）都照同一处拼路径。库扫描按分组目录往下找直接装着音频的那一层——分组目录自己不含音频，不会被当成一条音色；左栏那一行引擎据此展开分类子树，与本地扫描根的节点同一套形状。
 
 ## 5. 请求链路
 

@@ -757,7 +757,9 @@ class TestVoiceDesign:
         )
         voice = service.get_voice(f"mimo:{meta.id}")
         assert voice.payload["design_prompt"] == "低沉的老者，吐字慢。"
-        assert voice.category == "设计音色"
+        # 分类不是身份：设计音色由 payload 里的那句描述判定（见 HubDB.DESIGN_MATCH），
+        # 插件不替它硬编一个分类。
+        assert voice.category == ""
 
     def test_later_synthesis_sends_the_prompt_without_a_voice(
         self, data_dir, service, fake_http

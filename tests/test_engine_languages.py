@@ -103,10 +103,10 @@ EXPECTED: dict[str, tuple[tuple[str, ...], bool | None, tuple[str, ...]]] = {
         True,
         (
             "粤语",
-            "成都话",
+            "四川话",
             "武汉话",
-            "西安话",
-            "郑州话",
+            "陕西话",
+            "河南话",
             "济南话",
             "南京话",
             "苏州话",
@@ -173,7 +173,7 @@ class TestCapabilityTag:
 class TestLanguageItems:
     def test_unknown_codes_are_shown_as_is(self):
         """词表外的代码原样显示（标签不是白名单，与音色的性别/语言同一口径）。"""
-        assert language_names(("zh", "th")) == ["中文", "th"]
+        assert language_names(("zh", "xx")) == ["中文", "xx"]
 
     def test_a_dialect_is_not_repeated_as_a_language(self):
         """粤语既是语言代码又是方言：清单里只出现一次（在方言那一行）。"""
@@ -248,7 +248,7 @@ class TestEveryEngine:
 def test_dialect_codes_are_a_subset_of_supported_codes():
     """已支持的方言代码用来决定"要不要提示口音由参考音频决定"；
     不支持的方言不在这一份里，仍按不支持列出。"""
-    caps = Capabilities(languages=("zh", "yue"), dialects=("粤语", "东北话"))
+    caps = Capabilities(languages=("zh", "yue"), dialects=("粤语", "天津话"))
     assert dialect_language_codes(caps) == frozenset({"yue"})
     assert supported_language_codes(caps) == frozenset({"zh", "yue"})
 
@@ -270,8 +270,8 @@ def test_supported_codes_are_what_the_synth_page_checks():
 
 
 def test_a_dialect_without_a_code_is_not_a_supported_code():
-    """统一词表里没有可选项的方言（东北话）不进集合，界面也没法选它。"""
-    codes = supported_language_codes(Capabilities(languages=("zh",), dialects=("东北话",)))
+    """统一词表里没有可选项的方言（天津话）不进集合，界面也没法选它。"""
+    codes = supported_language_codes(Capabilities(languages=("zh",), dialects=("天津话",)))
     assert codes == frozenset({"zh"})
 
 

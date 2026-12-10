@@ -243,7 +243,7 @@ def test_the_language_survives_the_whole_trip_as_a_field(client, monkeypatch):
     }
 
     # **打在类上**：注册表每次都会新建一个实例，打在实例上根本不会被调到。
-    async def fake_list(self, cfg):
+    async def fake_list(self, cfg, *, token: str = ""):
         return VoiceList(items=parse_voice_list(payload))
 
     monkeypatch.setattr(MinimaxEngine, "list_voices", fake_list)
@@ -284,7 +284,7 @@ def test_a_characteristic_tag_survives_the_whole_trip(client, monkeypatch):
         "base_resp": {"status_code": 0},
     }
 
-    async def fake_list(self, cfg):
+    async def fake_list(self, cfg, *, token: str = ""):
         return VoiceList(items=parse_voice_list(payload))
 
     monkeypatch.setattr(MinimaxEngine, "list_voices", fake_list)
@@ -327,7 +327,7 @@ def test_gender_and_age_survive_the_whole_trip(client, monkeypatch):
         "base_resp": {"status_code": 0},
     }
 
-    async def fake_list(self, cfg):
+    async def fake_list(self, cfg, *, token: str = ""):
         return VoiceList(items=parse_voice_list(payload))
 
     monkeypatch.setattr(MinimaxEngine, "list_voices", fake_list)
@@ -370,7 +370,7 @@ def test_a_refresh_does_not_overwrite_what_the_user_typed(client, monkeypatch):
         "base_resp": {"status_code": 0},
     }
 
-    async def fake_list(self, cfg):
+    async def fake_list(self, cfg, *, token: str = ""):
         return VoiceList(items=parse_voice_list(payload))
 
     monkeypatch.setattr(MinimaxEngine, "list_voices", fake_list)

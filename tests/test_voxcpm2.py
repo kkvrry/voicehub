@@ -403,9 +403,9 @@ class TestGenerationParams:
         assert body["input"].startswith("(粤语)")
 
     def test_a_dialect_label_without_a_code_is_recognized(self):
-        """东北话、天津话没有统一词表代码，只能从引擎声明的候选原词进来。"""
-        body = _engine().build_body(_cfg(), _req(extra={"language": "东北话"}))
-        assert body["input"].startswith("(东北话)")
+        """天津话没有统一词表代码，只能从引擎声明的候选原词进来。"""
+        body = _engine().build_body(_cfg(), _req(extra={"language": "天津话"}))
+        assert body["input"].startswith("(天津话)")
 
     def test_a_dialect_combines_with_the_emotion_sentence(self):
         body = _engine().build_body(
