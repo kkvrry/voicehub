@@ -71,6 +71,7 @@ class KittaEngine(EnginePlugin):
     label = "Kitta Audio"
     version = "1.0.0"
     homepage = "https://kittaaudio.com"
+    intro = "一个 Key 路由多家供应商模型。"
 
     @classmethod
     def settings_schema(cls) -> type[BaseModel]:

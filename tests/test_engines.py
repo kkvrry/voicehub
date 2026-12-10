@@ -779,6 +779,11 @@ class TestEnableDisable:
         # 清单里给出"这台是干什么的、添不添"所需的两句：形态与就绪。
         assert catalog["minimax"]["kind_label"]
         assert catalog["minimax"]["ready"] is False
+        # 每台自带一句介绍（清单按形态分栏后，行内不再重复形态通稿）。
+        assert all(row["intro"] for row in catalog.values())
+        # 活动标签只挂在真有额度的那几台上，不是每行一块牌。
+        assert catalog["breeze_cloud"]["promo"]
+        assert not catalog["minimax"]["promo"]
 
     def test_enabling_brings_it_into_every_surface(self, client) -> None:
         self._reset()

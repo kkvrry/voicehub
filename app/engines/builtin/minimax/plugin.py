@@ -90,6 +90,7 @@ class MinimaxEngine(EnginePlugin):
     label = "MiniMax"
     version = "1.0.0"
     homepage = "https://platform.minimaxi.com"
+    intro = "云端音色库与克隆，按量计费。"
 
     @classmethod
     def settings_schema(cls) -> type[BaseModel]:

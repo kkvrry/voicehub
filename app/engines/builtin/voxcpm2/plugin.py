@@ -268,6 +268,7 @@ class VoxCpm2Engine(EnginePlugin):
     label = "VoxCPM2"
     version = "1.0.0"
     homepage = "https://github.com/OpenBMB/VoxCPM"
+    intro = "多语言 2B 模型，音色描述写在正文前缀。"
 
     @classmethod
     def settings_schema(cls) -> type[BaseModel]:

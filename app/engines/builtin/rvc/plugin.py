@@ -55,6 +55,7 @@ class RvcEngine(EnginePlugin):
     label = "RVC 变声"
     version = "1.0.0"
     homepage = "https://github.com/0xShug0/audio.cpp"
+    intro = "音频换音色，保时长；不合成文本。"
 
     @classmethod
     def settings_schema(cls) -> type[BaseModel]:

@@ -11,6 +11,17 @@
         <span class="plugin-group-count">
           {{ ttsRows.length }}<template v-if="moreAvailable"> / {{ catalogTotal }}</template>
         </span>
+        <!-- 清单入口管的就是这一组的行：挂在组头右端，与计数同一条线，不占一行。 -->
+        <button
+          v-if="catalogTotal"
+          type="button"
+          class="plugin-head-btn"
+          title="引擎清单：适配到的全部引擎，按本地 / 云端分栏，逐台启停"
+          aria-label="引擎清单"
+          @click="actions.openEngineCatalog()"
+        >
+          <SlidersHorizontal :size="14" :stroke-width="1.7" aria-hidden="true" />
+        </button>
       </div>
       <button
         v-for="row in ttsRows"
@@ -29,17 +40,6 @@
       </button>
       <!-- 一台都没适配时只有这一句（那时没有清单可开）。 -->
       <div v-if="!catalogTotal" class="plugin-empty">尚未安装</div>
-      <!-- 清单入口挂在组内而不是组头：它管的就是这一组的行，位置要说得出这件事。 -->
-      <button
-        v-if="catalogTotal"
-        type="button"
-        class="plugin-add"
-        title="查看适配到的全部引擎，逐台启停"
-        @click="actions.openEngineCatalog()"
-      >
-        <SlidersHorizontal :size="14" :stroke-width="1.8" aria-hidden="true" />
-        <span>引擎清单</span>
-      </button>
     </section>
 
     <section class="plugin-group">
@@ -104,6 +104,7 @@ type Row = {
   icon_url?: string
   ready?: boolean
   note?: string
+  intro?: string
   kind_note?: string
   is_default?: boolean
   needs_key?: boolean
@@ -127,10 +128,11 @@ const isActiveAsr = (key: string) =>
   store.pluginKind === 'asr' && store.engineKey === key
 
 /** 悬停说明：只差密钥时不复述（徽标已经说了），其余未就绪原因照原话。
+ *  就绪时给这一台自己的简介；没声明的第三方插件退回形态说明。
  *  三组插件共用：识别引擎的自描述里同样有 kind_note 与 note（见 asr_base.describe）。 */
 function engineTitle(row: Row) {
   if (!row.ready && !row.needs_key && row.note) return row.note
-  return row.kind_note || row.label || ''
+  return row.intro || row.kind_note || row.label || ''
 }
 
 function pickEngine(key: string) {
@@ -191,8 +193,8 @@ onMounted(() => {
 }
 .plugin-group-head {
   display: flex;
-  align-items: baseline;
-  padding: 4px 10px 6px;
+  align-items: center;
+  padding: 4px 6px 4px 10px;
   font-size: 12px;
   font-weight: 600;
   color: var(--sh-text-3);
@@ -282,30 +284,26 @@ onMounted(() => {
   font-size: 11.5px;
   color: var(--sh-text-4);
 }
-/* 「引擎清单」与行同高同左边界：它是这一组多出来的一行，不是另一类控件。 */
-.plugin-add {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  min-height: 34px;
-  margin-top: 2px;
-  padding: 0 10px;
+/* 「引擎清单」是组头上的一颗图标键：与计数同一条线，不占行。 */
+.plugin-head-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: 4px;
   border: 0;
-  border-radius: var(--sh-r-md);
+  border-radius: var(--sh-r-2xs);
   background: transparent;
-  color: var(--sh-text-3);
-  font: inherit;
-  font-size: 12.5px;
-  text-align: left;
+  color: var(--sh-text-4);
   cursor: pointer;
-  transition: color var(--sh-t) var(--sh-ease), background var(--sh-t) var(--sh-ease);
+  transition: color var(--sh-t-fast) var(--sh-ease), background var(--sh-t-fast) var(--sh-ease);
 }
-.plugin-add:hover {
+.plugin-head-btn:hover {
   color: var(--sh-accent);
   background: var(--sh-hover);
 }
-.plugin-add:focus-visible {
+.plugin-head-btn:focus-visible {
   outline: 2px solid var(--sh-accent);
   outline-offset: -2px;
 }

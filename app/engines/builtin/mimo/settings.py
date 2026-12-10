@@ -47,7 +47,7 @@ class MimoSettings(BaseModel):
 
     api_key: str = Field(
         default="",
-        description="前往 platform.xiaomimimo.com 的「API Keys」创建。",
+        description="在 mimo.mi.com 控制台的「API Keys」创建。",
         json_schema_extra=ui_hints("API Key", group="连接与密钥", widget="password", secret=True),
     )
     base_url: str = Field(

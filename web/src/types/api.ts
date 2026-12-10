@@ -556,6 +556,10 @@ export interface EngineInfo {
   version?: string
   homepage?: string
   homepage_label?: string
+  /** 一句话介绍：这一台拿什么换什么（插件声明）。 */
+  intro?: string
+  /** 活动标签（「限时免费」「每日免费 400 积分」）；空 = 不显示。 */
+  promo?: string
   icon_url?: string
   enabled: boolean
   ready?: boolean

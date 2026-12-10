@@ -148,6 +148,7 @@ class Qwen3TtsEngine(EnginePlugin):
     label = "Qwen3-TTS"
     version = "0.1.0"
     homepage = "https://github.com/QwenLM/Qwen3-TTS"
+    intro = "只有克隆：参考音频与逐字稿成对给。"
 
     # ------------------------------------------------------------------ #
     # 配置与能力

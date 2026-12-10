@@ -164,6 +164,8 @@ app/engines/builtin/<key>/
 | `key` / `label` | 机器键与显示名 | 必须显式给出 |
 | `version` / `homepage` | 版本与主页 | `0.1.0` / 空 |
 | `homepage_label` | 主页按钮的文案，空 = 「官方文档」 | 空；云端引擎可写「获取 API Key」 |
+| `intro` | 一句话介绍：这一台拿什么换什么（模型、语言、计费） | 空；清单与面板抬头显示它，替代按形态套用的通稿 |
+| `promo` | 活动标签（限时免费、每日额度） | 空 = 不显示；只写有时效或额度的，常年免费的不写 |
 | `secrets` | 额外机密字段名 | 空；模型字段也可标 `secret` |
 | `settings_schema()` | 配置模型 | 空模型 |
 | `secret_fields()` | 掩码名单 | 模型标记 + `secrets` |

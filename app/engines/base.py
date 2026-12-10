@@ -514,6 +514,16 @@ class EnginePlugin(ABC):
     homepage: str = ""
     #: 顶端那个链接按钮的文案；空 = 「官方文档」。云端引擎用「获取 API Key」指到注册页。
     homepage_label: str = ""
+    #: 一句话介绍：这台引擎拿什么换什么（适配清单与面板抬头都显示它）。
+    #:
+    #: 它替代的是按形态套用的那句通稿（"本地推理，音色与推理均在本机"）——清单已按
+    #: 本地/云端分栏，通稿在那里只是重复；用户要看的是**这一台**跟旁边那台差在哪。
+    #: 写事实与代价（模型、语言、计费方式），不写形容词。
+    intro: str = ""
+    #: 活动标签（如「限时免费」「每日免费 400 积分」）；空 = 不显示。
+    #:
+    #: 只放**有时效或额度**的一句话，常年免费的不要写成标签——那会让每一行都挂一块牌。
+    promo: str = ""
     #: 配置里**要当作机密**的字段名——读配置时掩码，日志里不打。
     secrets: tuple[str, ...] = ()
 
@@ -768,6 +778,8 @@ class EnginePlugin(ABC):
             "version": self.version,
             "homepage": self.homepage,
             "homepage_label": self.homepage_label,
+            "intro": self.intro,
+            "promo": self.promo,
             "kind": caps.kind,
             "kind_label": kind_label,
             "kind_note": kind_note,

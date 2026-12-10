@@ -9,11 +9,13 @@
         <div class="engine-title">
           {{ engine.label }}
           <span class="badge gray">{{ engine.kind_label }}</span>
+          <span v-if="engine.promo" class="badge green">{{ engine.promo }}</span>
           <span class="badge gray">v{{ engine.version }}</span>
           <span v-if="engine.ready" class="badge green">已就绪</span>
           <span v-else class="badge warn">未就绪</span>
         </div>
-        <div class="muted">{{ engine.kind_note }}</div>
+        <!-- 抬头第二句：这一台拿什么换什么（插件声明）。没声明的第三方插件退回形态说明。 -->
+        <div class="muted">{{ engine.intro || engine.kind_note }}</div>
       </div>
       <a
         v-if="engine.homepage"

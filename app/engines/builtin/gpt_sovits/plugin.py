@@ -60,6 +60,7 @@ class GptSovitsEngine(EnginePlugin):
     label = "GPT-SoVITS"
     version = "1.0.0"
     homepage = "https://github.com/RVC-Boss/GPT-SoVITS"
+    intro = "3–10 秒参考音频克隆，中英日韩粤。"
 
     @classmethod
     def settings_schema(cls) -> type[BaseModel]:

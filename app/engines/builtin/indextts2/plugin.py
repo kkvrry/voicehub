@@ -151,6 +151,7 @@ class IndexTts2Engine(EnginePlugin):
     label = "IndexTTS2"
     version = "1.0.0"
     homepage = "https://github.com/index-tts/index-tts"
+    intro = "零样本克隆，语气走情感文本与强度。"
 
     @classmethod
     def settings_schema(cls) -> type[BaseModel]:

@@ -79,6 +79,7 @@ class FishAudioEngine(EnginePlugin):
     label = "Fish Audio"
     version = "1.0.0"
     homepage = "https://fish.audio"
+    intro = "云端合成与快速克隆，按量计费。"
 
     @classmethod
     def settings_schema(cls) -> type[BaseModel]:

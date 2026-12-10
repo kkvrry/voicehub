@@ -1,7 +1,7 @@
 <template>
-  <!-- 引擎清单：适配到的全部引擎与它们的启停状态。
-       启用 = 出现在音色来源、生成页与生产方候选里；停用 = 只是不再出现，配置与
-       库内音色都留着。所以这里是**开关**，不是"添加/删除"——两态随时可逆。 -->
+  <!-- 引擎清单：适配到的全部引擎与它们的启停状态，按部署形态分栏。
+       分栏本身就是那句通稿（"本地推理 / 云端计费"）——每行因此只写这一台自己的事，
+       由插件声明（`intro` / `promo`），前端不认识任何一家。 -->
   <Teleport :to="overlayTarget">
     <Transition name="vh-modal">
       <div v-if="store.catalogOpen" class="vh-root" @click.self="close">
@@ -23,43 +23,52 @@
             </button>
           </header>
 
-          <ul v-if="rows.length" class="catalog-list">
-            <li
-              v-for="row in rows"
-              :key="row.key"
-              class="catalog-row"
-              :class="{ 'is-on': row.enabled }"
-              @contextmenu="openRowMenu(row, $event)"
-            >
-              <img v-if="row.icon_url" class="catalog-icon" :src="row.icon_url" alt="" />
-              <span v-else class="catalog-icon is-placeholder" aria-hidden="true">◻</span>
-              <span class="catalog-text">
-                <span class="catalog-name">
-                  {{ row.label }}
-                  <span class="catalog-kind">{{ row.kind_label }}</span>
-                </span>
-                <span class="catalog-sub" :class="{ 'is-warn': showNote(row) }">
-                  {{ showNote(row) ? row.note : row.kind_note }}
-                </span>
-              </span>
-              <!-- 已启用的才谈得上"去哪配"：入口贴着它的开关，不另设第三处。 -->
-              <button
-                v-if="row.enabled"
-                type="button"
-                class="catalog-open"
-                :title="`打开「${row.label}」的设置`"
-                @click="configure(row)"
-              >
-                设置
-              </button>
-              <ToggleSwitch
-                :model-value="row.enabled"
-                :label="`启用 ${row.label}`"
-                :disabled="busyKey === row.key"
-                @update:model-value="onEnabled(row, $event)"
-              />
-            </li>
-          </ul>
+          <div v-if="rows.length" class="catalog-body">
+            <section v-for="group in groups" :key="group.kind" class="catalog-group">
+              <div class="catalog-group-head">
+                <span class="catalog-group-name">{{ group.label }}</span>
+                <span class="catalog-group-rule" aria-hidden="true"></span>
+                <span class="catalog-group-count">{{ group.rows.length }}</span>
+              </div>
+              <ul class="catalog-list">
+                <li
+                  v-for="row in group.rows"
+                  :key="row.key"
+                  class="catalog-row"
+                  :class="{ 'is-on': row.enabled }"
+                  @contextmenu="openRowMenu(row, $event)"
+                >
+                  <img v-if="row.icon_url" class="catalog-icon" :src="row.icon_url" alt="" />
+                  <span v-else class="catalog-icon is-placeholder" aria-hidden="true">◻</span>
+                  <span class="catalog-text">
+                    <span class="catalog-name">
+                      {{ row.label }}
+                      <span v-if="row.promo" class="catalog-promo">{{ row.promo }}</span>
+                    </span>
+                    <span class="catalog-sub" :class="{ 'is-warn': showNote(row) }">
+                      {{ subtitle(row) }}
+                    </span>
+                  </span>
+                  <!-- 已启用的才谈得上"去哪配"：入口贴着它的开关，不另设第三处。 -->
+                  <button
+                    v-if="row.enabled"
+                    type="button"
+                    class="catalog-open"
+                    :title="`打开「${row.label}」的设置`"
+                    @click="configure(row)"
+                  >
+                    设置
+                  </button>
+                  <ToggleSwitch
+                    :model-value="row.enabled"
+                    :label="`启用 ${row.label}`"
+                    :disabled="busyKey === row.key"
+                    @update:model-value="onEnabled(row, $event)"
+                  />
+                </li>
+              </ul>
+            </section>
+          </div>
 
           <p v-else class="catalog-empty">没有适配的引擎。</p>
         </div>
@@ -85,14 +94,44 @@ const busyKey = ref('')
 
 const rows = computed(() => store.engineCatalog || [])
 
-/** 抬头那句：适配几台、启用几台。两个数字都在清单里，不让用户自己数。 */
+/** 分栏次序：本地在前（不联网、不花钱，先看它）。未声明的形态排在最后。 */
+const KIND_ORDER = ['local', 'cloud']
+
+/** 按 `kind` 分栏，栏名取后端给的那半个词（"本地" → "本地引擎"）。
+ *  形态只有这一处判据：清单里没有一台引擎的名字出现在前端代码里。 */
+const groups = computed(() => {
+  /** @type {Map<string, any>} */
+  const byKind = new Map()
+  for (const row of rows.value) {
+    const kind = row.kind || 'local'
+    if (!byKind.has(kind)) {
+      byKind.set(kind, {
+        kind,
+        label: `${row.kind_label || kind}引擎`,
+        short: row.kind_label || kind,
+        rows: [],
+      })
+    }
+    byKind.get(kind).rows.push(row)
+  }
+  const rank = (/** @type {string} */ kind) => {
+    const index = KIND_ORDER.indexOf(kind)
+    return index < 0 ? KIND_ORDER.length : index
+  }
+  return [...byKind.values()].sort(
+    (/** @type {any} */ a, /** @type {any} */ b) => rank(a.kind) - rank(b.kind)
+  )
+})
+
+/** 抬头那句：各形态几台、启用几台。两个数字都在清单里，不让用户自己数。 */
 const summary = computed(() => {
-  const total = rows.value.length
+  if (!rows.value.length) return ''
+  const parts = groups.value.map(
+    (/** @type {any} */ group) => `${group.short} ${group.rows.length} 台`
+  )
   const on = rows.value.filter(/** @param {any} row */ (row) => row.enabled).length
-  if (!total) return ''
-  if (!on) return `适配 ${total} 台，都未启用。启用的才会出现在音色来源、生成页与生产方候选里。`
-  if (on === total) return `适配 ${total} 台，全部启用。`
-  return `适配 ${total} 台，启用 ${on} 台。`
+  if (!on) return `${parts.join(' · ')}。都未启用——启用的才会出现在音色来源、生成页与生产方候选里。`
+  return `${parts.join(' · ')}，启用 ${on} 台。`
 })
 
 /**
@@ -105,11 +144,14 @@ function showNote(row) {
 }
 
 /**
- * 开关：就地生效，留在清单里。连开两台是常事，切走反而断了手。
+ * 每行第二句：这一台拿什么换什么。插件没声明 `intro` 时退回形态说明（第三方插件）。
  *
  * @param {any} row
- * @param {any} value
  */
+function subtitle(row) {
+  return showNote(row) ? row.note : row.intro || row.kind_note || ''
+}
+
 /**
  * 模板里的箭头函数在类型检查下会被当成属性访问；转成方法。
  * @param {any} row
@@ -137,6 +179,8 @@ function openRowMenu(row, event) {
 }
 
 /**
+ * 开关：就地生效，留在清单里。连开两台是常事，切走反而断了手。
+ *
  * @param {any} row
  * @param {boolean} value
  */
@@ -173,8 +217,8 @@ useModalA11y({ open: () => store.catalogOpen, panel: panelEl, onClose: () => clo
 
 <style scoped>
 .catalog-card {
-  width: min(560px, 100%);
-  max-height: min(78vh, 720px);
+  width: min(660px, 100%);
+  max-height: min(82vh, 860px);
 }
 .catalog-head {
   display: flex;
@@ -199,24 +243,61 @@ useModalA11y({ open: () => store.catalogOpen, panel: panelEl, onClose: () => clo
   line-height: 1.6;
   color: var(--sh-text-4);
 }
+/* 主体自己滚：分栏再长，抬头也不跟着滚出去。 */
+.catalog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 4px 10px 12px;
+  overflow-y: auto;
+}
+.catalog-group + .catalog-group {
+  margin-top: 6px;
+}
+/* 栏头：名字 + 一条横线 + 台数。横线只做分隔，不承担信息。 */
+.catalog-group-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 4px;
+}
+.catalog-group-name {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--sh-text-3);
+}
+.catalog-group-rule {
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--sh-line-soft);
+}
+.catalog-group-count {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--sh-text-4);
+}
 .catalog-list {
   margin: 0;
-  padding: 6px 8px 10px;
-  overflow-y: auto;
+  padding: 0;
   list-style: none;
 }
 .catalog-row {
   display: flex;
   align-items: center;
   gap: 11px;
-  min-height: 54px;
+  min-height: 52px;
   padding: 6px 12px;
   border-radius: var(--sh-r-md);
+  transition: background var(--sh-t-fast) var(--sh-ease);
+}
+.catalog-row:hover {
+  background: var(--sh-hover);
 }
 .catalog-icon {
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: 6px;
   object-fit: contain;
 }
@@ -236,16 +317,22 @@ useModalA11y({ open: () => store.catalogOpen, panel: panelEl, onClose: () => clo
 }
 .catalog-name {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 7px;
   font-size: 13px;
   font-weight: 600;
   color: var(--sh-text);
 }
-.catalog-kind {
+/* 活动标签：只在真有额度或时效时出现，常年免费的不挂——挂满就没人看了。 */
+.catalog-promo {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--sh-ok-soft);
+  color: var(--sh-ok);
   font-size: 10.5px;
-  font-weight: 500;
-  color: var(--sh-text-4);
+  font-weight: 600;
+  line-height: 16px;
 }
 .catalog-sub {
   overflow: hidden;
@@ -258,7 +345,8 @@ useModalA11y({ open: () => store.catalogOpen, panel: panelEl, onClose: () => clo
 .catalog-sub.is-warn {
   color: var(--sh-warn);
 }
-/* 停用的那一行整体压低一档：名字仍读得清，但不是当下的工作集。 */
+/* 停用的那一行整体压低一档：名字仍读得清，但不是当下的工作集。
+   第二句不跟着压——它已经是最淡的一级，再压就只剩一团灰。 */
 .catalog-row:not(.is-on) .catalog-name,
 .catalog-row:not(.is-on) .catalog-icon {
   opacity: 0.62;

@@ -265,6 +265,9 @@ def catalog_payload() -> list[dict[str, Any]]:
                 "kind": caps.kind,
                 "kind_label": KIND_LABELS.get(caps.kind, ("", ""))[0],
                 "kind_note": KIND_LABELS.get(caps.kind, ("", ""))[1],
+                # 清单按形态分栏后，每行要回答的是"这一台跟旁边那台差在哪"。
+                "intro": engine.intro,
+                "promo": engine.promo,
                 "icon_url": f"/api/v1/engines/{key}/icon",
                 "enabled": key in enabled,
                 "ready": not note,

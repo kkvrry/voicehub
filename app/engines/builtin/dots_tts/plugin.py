@@ -154,6 +154,7 @@ class DotsTtsEngine(EnginePlugin):
     label = "DotTTS"
     version = "1.0.0"
     homepage = "https://github.com/0xShug0/audio.cpp"
+    intro = "多语言零样本，跨语种用同一把嗓子。"
 
     @classmethod
     def settings_schema(cls) -> type[BaseModel]:

@@ -242,6 +242,7 @@ class BreezeTtsEngine(EnginePlugin):
     label = "BreezeTTS 2"
     version = "1.0.0"
     homepage = "https://github.com/breezeblue-ai/breeze-tts"
+    intro = "中英双语零样本，参考音频 + 指令控制语气。"
 
     @classmethod
     def settings_schema(cls) -> type[BaseModel]:

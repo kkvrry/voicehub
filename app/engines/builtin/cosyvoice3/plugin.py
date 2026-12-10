@@ -387,6 +387,7 @@ class CosyVoice3Engine(EnginePlugin):
     label = "CosyVoice3"
     version = "1.0.0"
     homepage = "https://github.com/FunAudioLLM/CosyVoice"
+    intro = "多语种零样本克隆，跨语种与指令控制语气。"
 
     @classmethod
     def settings_schema(cls) -> type[BaseModel]:

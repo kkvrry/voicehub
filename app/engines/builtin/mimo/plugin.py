@@ -154,7 +154,11 @@ class MimoEngine(EnginePlugin):
     key = "mimo"
     label = "MiMo"
     version = "1.0.0"
-    homepage = "https://mimo.mi.com"
+    #: 控制台首页兼注册入口：点「获取 API Key」直接进账号与密钥页。
+    homepage = "https://mimo.mi.com?ref=8QEHJR"
+    homepage_label = "获取 API Key"
+    intro = "小米云端合成，兼容 OpenAI 接口。"
+    promo = "限时免费"
 
     @classmethod
     def settings_schema(cls) -> type[BaseModel]:

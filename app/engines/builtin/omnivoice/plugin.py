@@ -122,6 +122,7 @@ class OmniVoiceEngine(EnginePlugin):
     label = "OmniVoice"
     version = "1.0.0"
     homepage = "https://github.com/k2-fsa/OmniVoice"
+    intro = "多语言零样本；不给参考音频时自选音色。"
 
     @classmethod
     def settings_schema(cls) -> type[BaseModel]:
