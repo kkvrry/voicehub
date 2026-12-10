@@ -69,7 +69,6 @@ def voice_meta(voice_id: str) -> VoiceMeta | None:
                 id=item[0],
                 name=item[1],
                 description=item[2],
-                category="预置音色",
                 tags=tags,
                 language=item[3],
                 gender=item[4],

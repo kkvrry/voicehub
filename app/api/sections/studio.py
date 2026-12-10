@@ -32,6 +32,7 @@ from app.api.views import (
     _temp_audio,
     _voice_out,
 )
+from app.domain import placement
 from app.engines.registry import list_engines
 from app.infra import archive, recordings, texts
 from app.infra.loghub import CHANNEL
@@ -616,6 +617,9 @@ def register(router: APIRouter, service: LibraryService, version: str) -> None:
                     if voice is not None and body.persist == "sample"
                     else None
                 ),
+                # 没有家时按这条音色的归档分组落盘（平台音色按分类、我的克隆、设计音色
+                # 各归各位，见 app.domain.placement）——与拉试听、克隆后试听同一处规则。
+                groups=placement.groups_of(voice.payload) if voice is not None else (),
             )
             # 刚写进去的产物要立刻能列出来：产物索引按目录 mtime 缓存，这里主动作废这台引擎的。
             service.invalidate_generated(key)

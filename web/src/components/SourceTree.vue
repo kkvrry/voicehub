@@ -31,37 +31,100 @@
 
       <!-- 一台引擎自己的那一层音色（云端清单）。**这是音色来源，不是引擎管理入口**：
            本地还没配扫描目录时，这里是唯一能点开的"文件夹"。
-           引擎面板的入口只在「引擎」页，不在这条清单里。 -->
-      <div
-        v-for="engine in levelRows"
-        :key="'level-' + engine.source"
-        class="tree-item engine-voices"
-        :class="{ active: isActive({ kind: 'platform', name: engine.source }) }"
-        :title="levelTitle(engine)"
-        @click="pick({ kind: 'platform', name: engine.source })"
-      >
-        <img v-if="engine.icon_url" class="engine-icon" :src="engine.icon_url" alt="" />
-        <span v-else class="engine-icon placeholder">◻</span>
-        <span class="engine-label">{{ engine.label }}</span>
-        <span v-if="engine.kind_label" class="badge platform">{{ engine.kind_label }}</span>
-        <span class="count">{{ engine.total }}</span>
+           引擎面板的入口只在「引擎」页，不在这条清单里。
+
+           拉回来的音色按平台分类归档（见 app.domain.placement），所以这一行与本地
+           扫描根一样能展开子目录：分类节点点了就只看那一类。 -->
+      <div v-for="engine in levelRows" :key="'level-' + engine.source" class="tree-branch">
+        <div
+          class="tree-item engine-voices"
+          :class="{ active: isActive({ kind: 'platform', name: engine.source }) }"
+          :title="levelTitle(engine)"
+          :style="{ '--indent': '10px', paddingLeft: '10px' }"
+          @click="pick({ kind: 'platform', name: engine.source })"
+        >
+          <button
+            v-if="engineNodes(engine).length"
+            type="button"
+            class="tree-caret"
+            :class="{ 'is-open': !isCollapsed('platform:' + engine.source) }"
+            :aria-expanded="!isCollapsed('platform:' + engine.source)"
+            :aria-label="isCollapsed('platform:' + engine.source) ? `展开 ${engine.label}` : `收起 ${engine.label}`"
+            @click.stop="toggleRoot('platform:' + engine.source)"
+          >
+            <ChevronRight :size="12" :stroke-width="1.8" />
+          </button>
+          <span v-else class="tree-caret-space" aria-hidden="true" />
+          <img v-if="engine.icon_url" class="engine-icon" :src="engine.icon_url" alt="" />
+          <span v-else class="engine-icon placeholder">◻</span>
+          <span class="engine-label">{{ engine.label }}</span>
+          <!-- 这一行不再摆形态徽标：图标与它右边的分类子树已经说明它是平台音色，
+               列宽让给引擎名（从前 BreezeTTS Cloud 被挤成「Bree…」就是徽标占的位置）。
+               完整形态在 title 与引擎面板里。 -->
+          <span class="count">{{ engine.total }}</span>
+        </div>
+        <template v-if="!isCollapsed('platform:' + engine.source)">
+          <CategoryNode
+            v-for="(node, index) in engineNodes(engine)"
+            :key="engine.source + '/' + node.path"
+            :node="node"
+            :root="engine.source"
+            :depth="1"
+            :is-last="index === engineNodes(engine).length - 1"
+            kind="platform"
+          />
+        </template>
       </div>
 
       <!-- 设计音色：一条**跨引擎**的来源，所以既不挂在某台引擎下面，也不是扫描根。
            它有自己的文件夹形态（点一下只看这一组），但标识另设：一枚圆角小牌里放 ✦，
-           与引擎的方形图标、扫描根的线框文件夹都不同，扫一眼就分得清。 -->
-      <div
-        v-if="designCount !== null"
-        class="tree-item tree-design"
-        :class="{ active: isActive({ kind: 'design' }) }"
-        title="设计音色：按一句描述现场生成，不占磁盘目录；支持音色设计的引擎都能用"
-        @click="pick({ kind: 'design' })"
-      >
-        <span class="design-mark" aria-hidden="true">
-          <SlidersHorizontal :size="12" :stroke-width="1.8" />
-        </span>
-        <span class="tree-name">设计音色</span>
-        <span class="count">{{ designCount }}</span>
+           与引擎的方形图标、扫描根的线框文件夹都不同，扫一眼就分得清。
+           下面按平台展开：设计出来的是哪台生成的，点它只看那一台的那些。 -->
+      <div v-if="designCount !== null" class="tree-branch">
+        <div
+          class="tree-item tree-design"
+          :class="{ active: isActive({ kind: 'design' }) }"
+          title="设计音色：按一句描述现场生成；下面按平台分组，点平台只看那一台的"
+          @click="pick({ kind: 'design' })"
+        >
+          <button
+            v-if="designPlatforms.length"
+            type="button"
+            class="tree-caret"
+            :class="{ 'is-open': !isCollapsed('design') }"
+            :aria-expanded="!isCollapsed('design')"
+            :aria-label="isCollapsed('design') ? '展开 设计音色' : '收起 设计音色'"
+            @click.stop="toggleRoot('design')"
+          >
+            <ChevronRight :size="12" :stroke-width="1.8" />
+          </button>
+          <span v-else class="tree-caret-space" aria-hidden="true" />
+          <span class="design-mark" aria-hidden="true">
+            <SlidersHorizontal :size="12" :stroke-width="1.8" />
+          </span>
+          <span class="tree-name">设计音色</span>
+          <span class="count">{{ designCount }}</span>
+        </div>
+        <template v-if="!isCollapsed('design')">
+          <div
+            v-for="row in designPlatforms"
+            :key="'design-' + row.source"
+            class="tree-item sub tree-node has-guide is-leaf"
+            :class="{ active: isDesignPlatform(row) }"
+            :style="{ '--indent': '28px', paddingLeft: '28px' }"
+            @click="pickDesignPlatform(row)"
+          >
+            <img
+              v-if="engineIcon(row.source)"
+              class="engine-icon"
+              :src="engineIcon(row.source)"
+              alt=""
+            />
+            <span v-else class="tree-folder"><Folder :size="14" :stroke-width="1.8" /></span>
+            <span class="tree-name">{{ row.label }}</span>
+            <span class="count">{{ row.count }}</span>
+          </div>
+        </template>
       </div>
 
       <!-- 只有用户的扫描根。引擎的"音色保存目录"不在这里——它属于那台引擎，
@@ -216,6 +279,35 @@ const designCount = computed(() =>
 )
 
 /**
+ * 引擎那一行的分类子树：拉回来的音色按平台分类归档，节点与本地扫描根同一套形状。
+ * 老后端不下发这一项，就当作没有分类层（那一行不带折角）。
+ * @param {any} engine
+ * @returns {any[]}
+ */
+function engineNodes(engine) {
+  return Array.isArray(engine.children) ? engine.children : []
+}
+
+/** 「设计音色」下面的平台分组（后端按 source 聚合，名字也由后端给）。 */
+const designPlatforms = computed(() => store.tree.design_platforms || [])
+
+/**
+ * @param {any} row
+ * @returns {boolean}
+ */
+function isDesignPlatform(row) {
+  const selection = store.selection
+  return selection.kind === 'design' && selection.name === row.source
+}
+
+/**
+ * @param {any} row
+ */
+function pickDesignPlatform(row) {
+  actions.select({ kind: 'design', name: row.source })
+}
+
+/**
  * @param {string} key
  */
 function engineIcon(key) {
@@ -271,7 +363,10 @@ function isActive(node) {
       (node.category || '') === (current.category || '')
     )
   }
-  if (node.kind === 'platform') return node.name === current.name
+  // 平台那一行：没选分类时只有它自己亮着；选了某一类时那一类亮，它不亮。
+  if (node.kind === 'platform') {
+    return node.name === current.name && !(node.category || '')
+  }
   return true
 }
 

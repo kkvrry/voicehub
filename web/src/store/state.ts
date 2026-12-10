@@ -177,7 +177,8 @@ export interface AppState {
   tagCloud: TagCloudItem[]
   /** 右侧抽屉里那个音色（带 samples） */
   detail: VoiceItem | null
-  /** 左栏选中：{ kind: 'all' } | { kind: 'local', root, category } | { kind: 'platform', name } | { kind: 'design' } */
+  /** 左栏选中：{ kind: 'all' } | { kind: 'local', root, category } |
+   *  { kind: 'platform', name, category }（平台音色按分类归档，同样能选到类）| { kind: 'design' } */
   selection: TreeSelection
   filters: VoiceFilters
   showHidden: boolean

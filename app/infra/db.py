@@ -234,12 +234,20 @@ def _root_range(path: str) -> tuple[str, str, str]:
     return base, lower, lower + _RANGE_TAIL
 
 
-#: 「这条是不是设计音色」的判据：``payload`` 里有一句非空的 ``design_prompt``。
+#: 「这条是不是设计音色」的判据：**靠一段描述现场生成**，且平台没把它存成 id。
+#:
+#: 只认 ``design_prompt`` 不够：云端引擎设计完会把结果存成可复用的 ``voice_id``，
+#: 那一类的凭据是 id（与平台预置音色一个道理，见
+#: :func:`app.domain.credential.credential_of`），不是"每次按描述重造"。
+#: 把它算进设计音色，界面上就会既显示"设计音色"、实际又按 id 合成。
 #:
 #: 认 payload 而不是 ``category = '设计音色'``：分类是用户能在详情里改掉的一格，
-#: 改完它就掉出这一组；``source`` 也不可靠——设计音色现在哪台引擎都能用，
+#: 改完它就掉出这一组；``source`` 也不可靠——设计音色哪台引擎都能用，
 #: 哪台建的只是历史，不是身份。
-DESIGN_MATCH = "TRIM(COALESCE(json_extract(payload, '$.design_prompt'), '')) != ''"
+DESIGN_MATCH = (
+    "TRIM(COALESCE(json_extract(payload, '$.design_prompt'), '')) != ''"
+    " AND TRIM(COALESCE(json_extract(payload, '$.voice_id'), '')) = ''"
+)
 
 
 def _filters(
@@ -825,7 +833,16 @@ class HubDB:
             return [(row["tag"], row["n"]) for row in conn.execute(sql, args)]
 
     def tree(self) -> dict[str, Any]:
-        """左栏数据：本地按「根目录 → 分类」聚合，平台按平台名聚合（**只给计数**）。"""
+        """左栏数据：本地按「根目录 → 分类」聚合，平台按平台名聚合。
+
+        平台的分类（``category``）是**归档分组那一段**（见
+        :mod:`app.domain.placement`）——左栏据此给引擎行展开子树，与本地扫描根
+        同一套节点形状。
+
+        **设计音色算在自己那一组，不算进引擎**：点引擎那一行列的是"这台平台的音色清单"
+        （列表接口同样排掉设计音色），两处数字必须对得上；设计音色由单独一行按平台
+        展开（见 ``design_platforms``）。
+        """
         with self._connect() as conn:
             local_rows = conn.execute(
                 f"SELECT folder, category, COUNT(*) AS n FROM voices WHERE source = ?"
@@ -833,8 +850,8 @@ class HubDB:
                 (SOURCE_LOCAL,),
             ).fetchall()
             platform_rows = conn.execute(
-                "SELECT source, COUNT(*) AS n FROM voices WHERE source != ?"
-                f" AND NOT ({DESIGN_MATCH}) GROUP BY source",
+                "SELECT source, category, COUNT(*) AS n FROM voices WHERE source != ?"
+                f" AND NOT ({DESIGN_MATCH}) GROUP BY source, category",
                 (SOURCE_LOCAL,),
             ).fetchall()
             # 设计音色：跨引擎的一组，不能只按 source 分——它们哪台建的都有。
@@ -842,13 +859,32 @@ class HubDB:
                 f"SELECT COUNT(*) AS n FROM voices WHERE source != ? AND {DESIGN_MATCH}",
                 (SOURCE_LOCAL,),
             ).fetchone()
+            # 左栏「设计音色」那一行下面按平台展开（"设计音色旗下的平台名"）。
+            design_rows = conn.execute(
+                f"SELECT source, COUNT(*) AS n FROM voices WHERE source != ?"
+                f" AND {DESIGN_MATCH} GROUP BY source",
+                (SOURCE_LOCAL,),
+            ).fetchall()
         # 根目录从 folder 反推：根归属由调用方按 config.folders 匹配，这里只给 category 计数。
         categories: dict[str, int] = {}
         for row in local_rows:
             key = row["category"] or ""
             categories[key] = categories.get(key, 0) + row["n"]
+        platforms: dict[str, int] = {}
+        platform_categories: dict[str, dict[str, int]] = {}
+        for row in platform_rows:
+            source = row["source"]
+            platforms[source] = platforms.get(source, 0) + row["n"]
+            if row["category"]:
+                bucket = platform_categories.setdefault(source, {})
+                bucket[row["category"]] = bucket.get(row["category"], 0) + row["n"]
         return {
             "local_categories": dict(sorted(categories.items())),
-            "platforms": dict(sorted((row["source"], row["n"]) for row in platform_rows)),
+            "platforms": dict(sorted(platforms.items())),
+            "platform_categories": {
+                key: dict(sorted(value.items()))
+                for key, value in sorted(platform_categories.items())
+            },
             "design": int(designed["n"]) if designed else 0,
+            "design_platforms": dict(sorted((row["source"], row["n"]) for row in design_rows)),
         }

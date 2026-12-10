@@ -15,11 +15,12 @@ import shutil
 import threading
 import time
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from app.domain import placement
 from app.domain.models import (
     GENDER_CHOICES,
     GENDERS,
@@ -69,20 +70,30 @@ class LibraryError(Exception):
         self.status = status
 
 
-def _category_nodes(rels: list[str]) -> list[dict[str, Any]]:
+def _category_nodes(
+    counts: Mapping[str, int] | Iterable[str],
+) -> list[dict[str, Any]]:
     """一组相对分类路径 → 嵌套树（左栏一个根下的目录结构）。
 
-    ``count`` 是子树里的音色数（点节点筛出的就是这个范围）；``path`` 是回传的
-    筛选值（整条相对路径）。节点只有目录——category 是磁盘上真实存在的路径，
-    直接落在根下的音色没有分类层，挂在根那一行上。
+    ``count`` 是**这一层**的音色数（点节点筛出的就是这个范围，含子层）；
+    ``path`` 是回传的筛选值（整条相对路径）。节点只有目录——category 是磁盘上
+    真实存在的路径，直接落在根下的音色没有分类层，挂在根那一行上。
+
+    传 ``{路径: 条数}`` 时照这份数算每层合计（同一路径既可能是自己那一层、
+    也可能是 ``三国杀/魏国`` 的上层）；传一组路径字时按"每层各算一条"累加。
     """
     tree: dict[str, list] = {}  # 名字 -> [子树音色数, 下一层]
 
-    for rel in rels:
+    pairs = (
+        list(counts.items())
+        if isinstance(counts, Mapping)
+        else [(str(rel), 1) for rel in counts]
+    )
+    for rel, n in pairs:
         node = tree
         for segment in rel.split("/"):
             entry = node.setdefault(segment, [0, {}])
-            entry[0] += 1
+            entry[0] += n
             node = entry[1]
 
     def emit(level: dict[str, list], parent: str) -> list[dict[str, Any]]:
@@ -101,6 +112,41 @@ def _category_nodes(rels: list[str]) -> list[dict[str, Any]]:
         return nodes
 
     return emit(tree, "")
+
+
+def _merge_tags(previous: Iterable[str], incoming: Iterable[str]) -> tuple[str, ...]:
+    """平台音色的标签：用户写过的留着，插件猜的只在空着时补，**语言标记跟着新的换**。
+
+    整份沿用旧标签会让平台改了语言也看不见（"这句是泰卢固语"永远补不上）；
+    整份换成插件猜的又会盖掉用户手打的字（见 tests/test_api 里那条用例）。
+    所以正文标签按"旧的优先"，只有语言标记始终按这一次的算——它说的是事实，
+    不是口味（旧的那条 `语言 xx` 也随之作废）。
+    """
+    kept = [tag for tag in previous if tag and not tag.startswith(_LANGUAGE_TAG_PREFIX)]
+    fresh = [tag for tag in incoming if tag and not tag.startswith(_LANGUAGE_TAG_PREFIX)]
+    out = list(kept or fresh)
+    for tag in incoming:
+        if tag.startswith(_LANGUAGE_TAG_PREFIX) and tag not in out:
+            out.append(tag)
+    return tuple(out)
+
+
+def _engine_label(key: str) -> str:
+    """引擎 key → 界面上的名字（插件不在时原样给 key，别让这一行没名字）。"""
+    engine = list_engines().get(key)
+    return engine.label if engine else key
+
+
+def _dir_stamp(root: Path) -> tuple[int, tuple[tuple[str, int], ...]]:
+    """目录指纹：根目录 mtime + 一级子目录（归档分组）的 mtime。
+
+    音色目录套在分组下面（``<引擎目录>/<分类>/<音色>/``），新建音色改的是分组目录的
+    mtime、根目录不动——只看根目录的话缓存不会失效，刚写完的样例在下一次索引里查不到。
+    """
+    groups = tuple(
+        sorted((path.name, path.stat().st_mtime_ns) for path in root.iterdir() if path.is_dir())
+    )
+    return root.stat().st_mtime_ns, groups
 
 
 def _sidecar_with_sample(
@@ -142,6 +188,34 @@ def _audio_files(folder: Path) -> list[Path]:
         )
     except OSError:
         return []
+
+
+#: 归档分组最多套几层（见 :mod:`app.domain.placement`）。平台分类一层、平台名一层，
+#: 再多就不是"归档分组"而是别的东西了；给个上限，免得目录里套了个无底洞。
+#: 语言标记的标签前缀（见 :func:`_merge_tags`）：旧的那条跟着平台的当前值换。
+_LANGUAGE_TAG_PREFIX = "语言 "
+
+_MAX_GROUP_DEPTH = 3
+
+
+def _voice_folders(root: Path) -> list[Path]:
+    """引擎保存目录下**可能装着音频**的音色文件夹：平铺的老布局与套着分组的都算。
+
+    只往下走到 :data:`_MAX_GROUP_DEPTH` 层；分组目录自己不含音频，天然被排除。
+    """
+    found: list[Path] = []
+    level: list[tuple[Path, int]] = [(root, 0)]
+    while level:
+        current, depth = level.pop()
+        try:
+            children = [path for path in current.iterdir() if path.is_dir()]
+        except OSError:
+            continue
+        for child in children:
+            found.append(child)
+            if depth + 1 < _MAX_GROUP_DEPTH:
+                level.append((child, depth + 1))
+    return found
 
 
 #: 产物索引的最长存活时间（秒）。根目录 mtime 变了会立刻重建；往**已有**目录里
@@ -656,13 +730,32 @@ class LibraryService:
 
         roots = [root_row(root) for root in config.folders]
         designed = int(stats.get("design", 0))
+        # 平台分类按引擎给成嵌套树：引擎行要能像本地扫描根那样展开。计数与本地同源
+        # （都在 :meth:`HubDB.tree` 里按 category 聚合），这里只把路径形状递过去。
+        # 这台引擎里设计的音色也在这个目录下，落成子树的「设计音色」那一类。
+        categories = stats.get("platform_categories") or {}
+        engines = engine_entries(stats["platforms"])
+        for row in engines:
+            bucket = dict(categories.get(str(row.get("source") or ""), {}))
+            bucket.pop("", None)
+            row["children"] = _category_nodes(bucket)
         return {
             "roots": roots,
-            "engines": engine_entries(stats["platforms"]),
+            "engines": engines,
             # 设计音色：跨引擎的一组，左栏单列一行（有目录的形态，图标另设）。
             "design": designed,
+            # 「设计音色」那一行下面按平台展开：设计音色不占平台分类，但要能看出
+            # 是哪台生成的（样例只能来自真跑过的那一台）。
+            "design_platforms": [
+                {
+                    "source": source,
+                    "label": _engine_label(source),
+                    "count": count,
+                }
+                for source, count in (stats.get("design_platforms") or {}).items()
+            ],
             # 库里一共多少条：本地 + 各引擎 + 设计音色。设计音色不在任何一台引擎的
-            # 计数里（它们只归自己那一组），漏加这一段，「全部音色」就会比列表少几条。
+            # 计数里（它们只归自己那一组），漏加这一段「全部音色」就会比列表少几条。
             "total": len(local) + sum(stats["platforms"].values()) + designed,
         }
 
@@ -860,17 +953,19 @@ class LibraryService:
         每次列表都 ``iterdir`` 全目录 + 逐文件夹读 sidecar，规模上来后就是主要成本。
         缓存认三个信号：
 
-        - **根目录 mtime**：新建 / 删掉一个音色目录会改它，立刻重建；
+        - **目录指纹**：根目录与它下面那一层（归档分组，如 ``旁白叙事/``）的 mtime。
+          音色目录套在分组下面，新建一条音色改的是**分组目录**的 mtime——只看根目录
+          会漏掉它，于是刚下完的样例在下一次索引里"不存在"，同一条音色被重下一遍；
         - **sidecar 写入次数**（:func:`app.infra.sidecar.revision`）：用户刚改的文字
           就在 sidecar 里，写完必须立刻看到，不能等过期；
-        - **存活时间** :data:`_GENERATED_TTL`：往**已有**目录里加音频不动上述两者，
-          靠它兜底；本进程写完音频会主动 :meth:`invalidate_generated`，正常用不到。
+        - **存活时间** :data:`_GENERATED_TTL`：往**已有**音色目录里加音频不动上述两者，
+          靠它兜底；本进程写完音频会主动 :meth:`invalidate_generated`。
         """
         root = self._engine_root_of(engine_key)
         if root is None:
             return _empty_generated()
         try:
-            mtime = root.stat().st_mtime_ns
+            mtime = _dir_stamp(root)
         except OSError:
             return _empty_generated()
         rev = sidecar.revision()
@@ -894,6 +989,15 @@ class LibraryService:
         else:
             self._generated_cache.clear()
 
+    def sample_files_of(self, engine_key: str, voice_id: str) -> tuple[Path, ...]:
+        """这条音色在磁盘上**已经有哪些样例**（按 sidecar 的归属 id 认，与目录无关）。
+
+        拉试听前用它判"要不要下"：目录换了位置不代表没下过——按当前目标路径判断
+        会让同一条音色每换一次归档就重下一遍（从前每份样例都躺着两三段就是这么来的）。
+        """
+        index = self._generated_index(engine_key)
+        return tuple(index.for_voice(voice_id))
+
     @staticmethod
     def _engine_root_of(engine_key: str) -> Path | None:
         """这台引擎的音色保存目录；没装 / 目录不在 = ``None``。"""
@@ -906,15 +1010,16 @@ class LibraryService:
 
     @staticmethod
     def _scan_generated(root: Path) -> _GeneratedAudio:
-        """真的走一遍磁盘：文件夹里有音频才算产物，sidecar 一起带出来。"""
-        try:
-            folders = [path for path in root.iterdir() if path.is_dir()]
-        except OSError:
-            return _empty_generated()
+        """真的走一遍磁盘：文件夹里有音频才算产物，sidecar 一起带出来。
+
+        音色目录可能套着归档分组（``<平台分类>/<音色>`` 或 ``设计音色/<音色>``，见
+        :mod:`app.domain.placement`），所以往下走几层找**直接装着音频**的那一层；
+        分组目录自己不含音频，不会被误当成一条音色。
+        """
         by_id: dict[str, list[Path]] = {}
         by_name: dict[str, list[Path]] = {}
         sides: dict[Path, Sidecar] = {}
-        for folder in folders:
+        for folder in _voice_folders(root):
             files = _audio_files(folder)
             if not files:
                 continue
@@ -1528,12 +1633,27 @@ class LibraryService:
         认出来的东西不许盖掉用户写过的值（语言、性别、年龄感、标签同规则）：
         这些是插件从平台命名与说明里猜的，已填过则保守保留——宁可漏一次识别更新，
         也不删用户手写的字。
+
+        **归档分组不在那条规则里**：它是"这条音色落在哪个目录"的事实（见
+        :mod:`app.domain.placement`），平台改了分类就得跟着改，否则样例会写进旧目录。
         """
         platform = platform.strip()
         if not platform:
             raise LibraryError("平台名不能为空。")
         if not meta.id.strip():
             raise LibraryError("平台音色 id 不能为空。")
+        stored = dict(payload) if payload else (dict(previous.payload) if previous else {})
+        if meta.archive_path:
+            stored = placement.with_groups(stored, meta.archive_path)
+        if previous is not None:
+            # 平台改了分类 → 这条音色的样例目录跟着搬（不重下，见 usecase.engines 的
+            # "只补缺、按音色认"）。不搬的话同一条音色会在两处各留一份。
+            self._relocate_samples(
+                platform,
+                previous.name or meta.id.strip(),
+                placement.groups_of(previous.payload),
+                placement.groups_of(stored),
+            )
         voice = Voice(
             id=platform_voice_id(platform, meta.id),
             source=platform,
@@ -1541,14 +1661,52 @@ class LibraryService:
             display=meta.name.strip(),
             category=meta.category.strip(),
             description=meta.description.strip(),
-            tags=previous.tags if previous and previous.tags else tuple(meta.tags),
+            tags=_merge_tags(previous.tags if previous else (), meta.tags),
             gender=previous.gender if previous and previous.gender else meta.gender,
             age=previous.age if previous and previous.age else meta.age,
             language=previous.language if previous and previous.language else meta.language,
-            payload=dict(payload) if payload else (dict(previous.payload) if previous else {}),
+            payload=stored,
         )
         self._db.upsert_voice(voice)
         return voice
+
+    def _relocate_samples(
+        self, platform: str, folder: str, old: tuple[str, ...], new: tuple[str, ...]
+    ) -> None:
+        """把一条平台音色的样例目录从旧分组搬到新分组（同盘 rename，不复制音频）。
+
+        只在旧目录真的存在、且新目录里没有同名音频时搬；两边都有就合并文件，
+        绝不覆盖——试听文件名带时间戳，重名只是同一次拉取的两段。
+        """
+        if old == new or not folder.strip():
+            return
+        try:
+            engine = require_engine(platform)
+        except EngineConfigError:
+            return
+        src = archive.voice_dir(platform, engine.label, folder, create=False, groups=old)
+        dst = archive.voice_dir(platform, engine.label, folder, create=False, groups=new)
+        if not src.is_dir() or src.resolve() == dst.resolve():
+            return
+        try:
+            if not dst.exists():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(src), str(dst))
+            else:
+                for path in list(src.iterdir()):
+                    target = dst / path.name
+                    if not target.exists():
+                        shutil.move(str(path), str(target))
+                if not any(src.iterdir()):
+                    src.rmdir()
+        except OSError as exc:  # 搬不动就留着——样例还在，只是位置旧
+            CHANNEL.warning(
+                f"样例目录没能跟着归档搬动：{src} → {dst}（{exc}）",
+                source="library",
+                engine=platform,
+            )
+            return
+        self.invalidate_generated(platform)
 
     def import_platform_voices(
         self, platform: str, items: tuple[VoiceMeta, ...]

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from app.domain import placement
 from app.domain.models import voice_id_for
 from app.engines.registry import list_engines
 from app.infra import archive, recordings, sidecar
@@ -296,7 +297,13 @@ def _voice_folder(service: Any, voice: Any) -> Path:
         return Path(folder)
     engine = list_engines().get(str(voice.source or ""))
     label = engine.label if engine else str(voice.source or "未命名")
-    return archive.voice_dir(str(voice.source or ""), label, voice.name or voice.id, create=False)
+    return archive.voice_dir(
+        str(voice.source or ""),
+        label,
+        voice.name or voice.id,
+        create=False,
+        groups=placement.groups_of(getattr(voice, "payload", None)),
+    )
 
 
 def _check_folder(folder: Path) -> Path:

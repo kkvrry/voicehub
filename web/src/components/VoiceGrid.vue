@@ -15,7 +15,10 @@
     <div v-else-if="!visible.length" class="empty">
       <span class="empty-icon"><component :is="emptyIcon" :size="20" :stroke-width="1.8" /></span>
       <template v-if="store.selection.kind === 'platform'">
-        <template v-if="selectedEntry && selectedEntry.can_list">
+        <!-- 选的是平台下的某一类（点左栏展开的分类节点）：这是"这一类里没有"，不是
+             "这台引擎没有"——后者的说明是"去拉清单"，在分类里说就成了误导。 -->
+        <template v-if="store.selection.category"> 这一分类下还没有音色。 </template>
+        <template v-else-if="selectedEntry && selectedEntry.can_list">
           该引擎暂无音色入库。<span class="empty-note">在其引擎面板点击「拉取音色清单」。</span>
         </template>
         <template v-else-if="selectedEntry && selectedEntry.uses_reference_audio">

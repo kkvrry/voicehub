@@ -113,9 +113,23 @@ def engine_root(engine_key: str, label: str, *, create: bool = True) -> Path:
     return _ensure(path) if create else path
 
 
-def voice_dir(engine_key: str, label: str, voice_name: str, *, create: bool = True) -> Path:
-    """一条音色在磁盘上的家：``<引擎保存目录>/<音色名>``。"""
-    path = engine_root(engine_key, label, create=create) / safe_segment(voice_name)
+def voice_dir(
+    engine_key: str,
+    label: str,
+    voice_name: str,
+    *,
+    create: bool = True,
+    groups: tuple[str, ...] = (),
+) -> Path:
+    """一条音色在磁盘上的家：``<引擎保存目录>/<分组…>/<音色名>``。
+
+    ``groups`` 是归档分组（见 :mod:`app.domain.placement`）：平台音色按分类落目录
+    就靠它。空 = 老布局，直接落在引擎保存目录下。
+    """
+    path = engine_root(engine_key, label, create=create)
+    for group in groups:
+        path = path / safe_segment(group)
+    path = path / safe_segment(voice_name)
     return _ensure(path) if create else path
 
 
@@ -183,18 +197,25 @@ def candidate_roots() -> list[Path]:
 
 
 def display_rel(
-    engine_key: str, label: str, voice_name: str, filename: str, *, as_sample: bool = True
+    engine_key: str,
+    label: str,
+    voice_name: str,
+    filename: str,
+    *,
+    as_sample: bool = True,
+    groups: tuple[str, ...] = (),
 ) -> str:
-    """界面上显示的那一段（``引擎/音色/文件`` 或 ``音色/文件``）。
+    """界面上显示的那一段（``引擎/分组…/音色/文件`` 或 ``分组…/音色/文件``）。
 
     配了引擎自己的保存目录时不套引擎名（那层目录本身就叫"XX 音色保存目录"）；
     完整绝对路径另给。缓存内容（``as_sample=False``）无论如何都套引擎名，
     ``/api/v1/generated`` 靠它找回。
     """
     voice = safe_segment(voice_name)
+    tail = "/".join([*(safe_segment(group) for group in groups), voice, filename])
     if as_sample and configured_dirs().get(engine_key):
-        return f"{voice}/{filename}"
-    return f"{safe_segment(label)}/{voice}/{filename}"
+        return tail
+    return f"{safe_segment(label)}/{tail}"
 
 
 def _param_text(value: Any) -> str:
@@ -319,6 +340,7 @@ def write_audio(
     params: Mapping[str, Any] | None = None,
     as_sample: bool = True,
     folder: Path | None = None,
+    groups: tuple[str, ...] = (),
 ) -> tuple[str, Path]:
     """把一段生成出来的音频落盘，返回 ``(显示用的相对路径, 绝对路径)``。
 
@@ -331,10 +353,11 @@ def write_audio(
     :param voice_id: 库内 id，记进 sidecar，读回按它认归属。
     :param folder: 显式指定落盘目录——平台音色挂着本地样例目录时，样例就写回那里，
         而不是另起一个不会被扫描的引擎目录。给了它就不再按 ``as_sample`` 推路径。
+    :param groups: 归档分组（见 :mod:`app.domain.placement`），套在音色目录上面。
     """
     suffix = f".{fmt.strip().lower()}" if fmt else ".bin"
     target_dir = folder or (
-        voice_dir(engine_key, label, voice_name, create=True)
+        voice_dir(engine_key, label, voice_name, create=True, groups=groups)
         if as_sample
         else cache_dir(engine_key, label, voice_name, create=True)
     )
@@ -356,7 +379,9 @@ def write_audio(
             rel = (
                 f"{target_dir.name}/{target.name}"
                 if folder is not None
-                else display_rel(engine_key, label, voice_name, target.name, as_sample=as_sample)
+                else display_rel(
+                    engine_key, label, voice_name, target.name, as_sample=as_sample, groups=groups
+                )
             )
             return rel, target
     raise ArchiveError(f"写入 {target_dir} 的文件过多，请稍后重试。")

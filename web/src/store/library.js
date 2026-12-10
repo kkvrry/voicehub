@@ -26,9 +26,13 @@ function currentQuery() {
     if (store.selection.category) q.category = store.selection.category
   } else if (store.selection.kind === 'platform') {
     q.source = store.selection.name
+    // 平台音色按分类归档（引擎保存目录下那一层目录），与本地扫描根同一套筛法。
+    if (store.selection.category) q.category = store.selection.category
   } else if (store.selection.kind === 'design') {
-    // 设计音色是跨引擎的一组：不带 source，否则只能看到某一台建的那些。
+    // 设计音色是跨引擎的一组：默认不带 source（那一行是"全部平台"）。
+    // 点开下面某一台时才带上它，只看那一台设计的那些。
     q.design = 1
+    if (store.selection.name) q.source = store.selection.name
   }
   return q
 }
