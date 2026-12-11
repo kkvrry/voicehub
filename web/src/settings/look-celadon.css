@@ -698,11 +698,6 @@
 }
 
 /* ------------------------------------------------------------ 设置左侧树 -- */
-:root[data-look='celadon'] .app-shell .sh-sidebar .tree-root {
-  border-radius: 12px;
-  background: transparent;
-  border-color: transparent;
-}
 :root[data-look='celadon'] .app-shell .sh-sidebar .tree-item {
   border-radius: 8px;
 }
@@ -713,7 +708,7 @@
   color: var(--sh-accent);
   font-weight: 600;
 }
-:root[data-look='celadon'] .app-shell .sh-sidebar .tree-item > .count {
+:root[data-look='celadon'] .app-shell .sh-sidebar .audio-rail .tree-item > .count {
   border-radius: 999px;
   background: var(--sh-panel);
   border: 1px solid var(--sh-line-soft);

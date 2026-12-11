@@ -119,9 +119,8 @@ input, select, textarea { font: inherit; color: inherit; }
   color: var(--sh-accent-contrast); display: grid; place-items: center; font-size: 15px;
 }
 .sider-body { flex: 1; overflow-y: auto; padding: 4px 10px 16px; }
-/* 扫描根那几棵与各引擎之间的一条细线：**没有分组标题**——左栏只有一份列表
-   （见 SourceTree 的注释），而"哪些是引擎的音色夹层"由行上的徽标来说。 */
-.tree-divider { height: 1px; background: var(--border); margin: 10px 6px; }
+/* 行基类：AudioRail 直接用这一份；音色树（`.source-tree`）在 theme.css 里改成
+   四列栅格——那一套只动列位与行高，不改这里的语义。 */
 .tree-item {
   display: flex; align-items: center; gap: 7px;
   padding: 7px 10px; border-radius: var(--sh-r-xs); cursor: pointer;
@@ -148,17 +147,14 @@ input, select, textarea { font: inherit; color: inherit; }
 .tree-item.sub { padding-left: 30px; font-size: 13px; }
 .tree-item .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--dot); flex-shrink: 0; }
 .tree-item.missing { color: var(--warn); }
-/* 「设计音色」那一行：形态与目录条目一致（占一行、点一下只看这一组），标识另设——
-   一枚圆角小牌里放 ✦。引擎是方形图标、扫描根是线框文件夹，三者扫一眼就分得清；
-   选中时小牌翻成实心，与整行的强调色底一起说"就这一组"。 */
-.tree-item.tree-design { gap: 8px; }
+/* 「设计音色」那一类节点的标记：一枚圆角小牌里放滑杆，与引擎的方形图标、
+   扫描根的线框文件夹都不同，扫一眼就分得清。 */
 .tree-item .design-mark {
   width: 18px; height: 18px; flex: none;
   display: grid; place-items: center;
   border-radius: 4px;
   background: var(--accent-soft); color: var(--accent);
 }
-.tree-item.tree-design.active .design-mark { background: var(--accent); color: var(--panel); }
 
 /* 平台音色那一条：图标 + 名字 + 形态 + 就绪提示 + 计数 + 两个小按钮。
  * 一条里塞得下的原因：形态是"云端/本地/手动"一个词，未就绪只用一个 `!`——把
@@ -1784,10 +1780,6 @@ html[data-avatar-shape='square'] :is(.synth-rail .rail-cover, .card .cover, .car
 /* 有了分类子树之后这一行前面多了一枚折角，列窄时名字、徽标、计数挤不下：
    名字吃剩余宽度（省略号），形态徽标收成只剩「云」这类短字——完整的说法在 title
    里，别让它把引擎名顶掉（从前 BreezeTTS Cloud 被切成「Bree…」就是它占的位置）。 */
-.tree-item.engine-voices .engine-label { min-width: 40px; }
-/* 折角占位按 md 折角 + 间隙算：少了这一口气，名字就只剩三四个字符的位置。
-   名字字号跟随分类层（13px），与下面那些分类节点的视觉重量才一致。 */
-.tree-item.engine-voices .tree-caret-space { width: 12px; margin-right: -4px; }
 .tree-item.engine-voices .engine-label { font-size: 13px; }
 .tree-item.engine-voices .badge.platform { flex: none; }
 .tree-item.engine-voices .count { flex: none; white-space: nowrap; }

@@ -281,9 +281,32 @@ def register(router: APIRouter, service: LibraryService, version: str) -> None:
     # 推导。此处不为它们建模（写死一份等于抄第二份，且必然漂移）。
 
     @router.get("/tree", summary="左栏结构", tags=["library"])
-    def tree() -> dict[str, Any]:
-        """根目录 → 分类树 → 音色数，附引擎段与标签词表。"""
-        return {"object": "tree", **service.tree(), "vocab": _vocab()}
+    def tree(
+        gender: str = "",
+        age: str = "",
+        language: str = "",
+        tag: str = "",
+        q: str = "",
+        include_hidden: bool = True,
+    ) -> dict[str, Any]:
+        """根目录 → 分类树 → 音色数，附引擎段与标签词表。
+
+        只收**属性**筛选（与 ``/voices`` 同一套口径），让左栏计数跟着筛选条件走；
+        范围（来源 / 根 / 分类）由左栏选中那一行自己给出，不在这里再套一遍。
+        响应形状不变，只是计数的口径从"全库"变成"当前筛选下"。
+        """
+        return {
+            "object": "tree",
+            **service.tree(
+                gender=gender,
+                age=age,
+                language=language,
+                tag=tag,
+                q=q,
+                include_hidden=include_hidden,
+            ),
+            "vocab": _vocab(),
+        }
 
     @router.get("/spec", summary="合成参数规范", tags=["synthesis"])
     def spec() -> dict[str, Any]:

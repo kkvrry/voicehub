@@ -635,12 +635,6 @@
 }
 
 /* ------------------------------------------------------------ 设置左侧树 -- */
-:root[data-look='stage'] .app-shell .sh-sidebar .tree-root {
-  border: 1px solid var(--sh-line);
-  border-radius: var(--sh-r-md);
-  background: transparent;
-}
-
 :root[data-look='stage'] .app-shell .sh-sidebar .tree-item {
   border-radius: var(--sh-r-xs);
 }
@@ -651,7 +645,7 @@
   border-radius: 0 var(--sh-r-xs) var(--sh-r-xs) 0;
 }
 
-:root[data-look='stage'] .app-shell .sh-sidebar .tree-item > .count {
+:root[data-look='stage'] .app-shell .sh-sidebar .audio-rail .tree-item > .count {
   border: 1px solid var(--sh-line-soft);
   border-radius: var(--sh-r-2xs);
   background: transparent;

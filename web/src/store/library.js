@@ -50,8 +50,26 @@ function hasCategory(node, name) {
   )
 }
 
+/**
+ * 树只吃**属性**筛选：范围（来源 / 根 / 分类 / 设计）由左栏选中那一行自己给出，
+ * 在树里再套一遍的话，选中某个节点后它的兄弟会全部归零。`include_hidden` 与
+ * 「显示已隐藏」同步——列表那边是前端过滤的，树这边得自己问。
+ * @returns {Record<string, string>}
+ */
+function treeQuery() {
+  const f = store.filters
+  return {
+    q: f.q,
+    gender: f.gender,
+    age: f.age,
+    language: f.language,
+    tag: f.tag,
+    include_hidden: store.showHidden ? '1' : '0',
+  }
+}
+
 export async function loadTree() {
-  store.tree = await api.tree()
+  store.tree = await api.tree(treeQuery())
   // 扫描/去重之后，正在看的分类可能已经不在树里了——停在空列表上会让人以为
   // "音色全没了"。回到「全部音色」，列表自然重来。
   const selection = store.selection
@@ -97,25 +115,41 @@ async function fetchPair(query) {
   return { voices, cloud }
 }
 
+/** 树跟着列表一起重取（计数要与当前筛选同步）。拉失败就留着旧树——辅助信息不该打断列表。 */
+async function fetchTree() {
+  try {
+    return await api.tree(treeQuery())
+  } catch {
+    return null
+  }
+}
+
 // 列表请求的序号：**只认最新那一次**。
 // 点一下标签会连发两个请求（筛上 → 取消），网络慢时先发的可能后回；
 // 没有这条守卫，旧结果会盖掉新结果——界面停在"已取消筛选、却只剩一条音色"，
 // 而标签栏明明显示「全部」。这不是显示延迟，是先后顺序丢了。
 let loadSeq = 0
 
-export async function loadVoices() {
+/**
+ * @param {{ tree?: boolean }} [options] `tree: false` = 这次筛选没动属性条件（只换了
+ *   范围或页面），不必重取树。
+ */
+export async function loadVoices(options = {}) {
+  const withTree = options.tree !== false
   const seq = ++loadSeq
   store.loading = true
   try {
     let query = currentQuery()
-    let { voices, cloud } = await fetchPair(query)
+    let [pair, tree] = await Promise.all([fetchPair(query), withTree ? fetchTree() : null])
+    let { voices, cloud } = pair
     // 标签是跟着范围走的：在 MiMo 下选了「活泼」，换到某个本地分类后这枚标签
     // 在那里根本不存在——列表空着、标签栏里也没有它，看上去像"这里没有音色"。
     // 那不是没有音色，是筛选条件失效了；当场退回「全部」，再按这个范围重查一次。
     if (query.tag && !cloud.some((entry) => entry.tag === query.tag)) {
       store.filters.tag = ''
       query = currentQuery()
-      ;({ voices, cloud } = await fetchPair(query))
+      ;[pair, tree] = await Promise.all([fetchPair(query), withTree ? fetchTree() : null])
+      ;({ voices, cloud } = pair)
     }
     // 这一轮已经被后来的请求取代：把结果丢掉，让它去写界面。
     if (seq !== loadSeq) return
@@ -125,6 +159,9 @@ export async function loadVoices() {
     store.voices = voices
     if (allWasShared) store.allVoices = voices
     store.tagCloud = cloud
+    // 树只换数据、不做「选中节点没了就退回全部」那一手：那是重扫之后的事（见 loadTree），
+    // 而属性筛选不会让节点消失（后端保证结构不塌）。
+    if (tree) store.tree = tree
     store.loadError = ''
     // 筛选的每一次改动都从这里过，"记住筛选"也只在这里做。
     persistFilters()
@@ -213,7 +250,7 @@ async function loadTags() {
  *  先树后列表：树会顺手把"已经不在树里的选中节点"退回全部，列表得按修好的选择查。 */
 export async function refresh() {
   await loadTree()
-  await Promise.all([loadVoices(), loadEngines(), loadAsr()])
+  await Promise.all([loadVoices({ tree: false }), loadEngines(), loadAsr()])
   if (store.detail) {
     store.detail = await api.voice(store.detail.id)
   }
@@ -225,14 +262,15 @@ export async function select(node) {
   // 别的页照旧回音色库——那两页才有"树右侧那一列卡片"。
   if (!['library', 'synth', 'producer'].includes(store.view)) store.view = 'library'
   store.selection = node
-  await loadVoices()
+  // 只换范围：属性筛选没动，树上的计数不必重取。
+  await loadVoices({ tree: false })
 }
 
 /** 回到音色库那一页（不带筛选）。 */
 export async function openLibrary() {
   store.view = 'library'
   store.engineKey = ''
-  await loadVoices()
+  await loadVoices({ tree: false })
 }
 
 /** @param {any} voice */

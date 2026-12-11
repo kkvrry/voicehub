@@ -2051,46 +2051,120 @@ select.sh-field {
   border-top-color: var(--sh-line-soft);
 }
 
-/* ---- 音色树：一级一缩进，一条竖线把同层的兄弟连起来 ---- */
-.sh-sidebar .tree-node {
-  position: relative;
+/* ---- 音色树（SourceTree）：三类分组 + 五列栅格 + 容器级竖轨 ----
+   对齐只靠栅格：图标 | 名称 | 徽标 | 折角 | 计数。缩进只加在行的左内边距
+   （`--indent`），不动列宽——同级「有子文件夹」与「无子文件夹」的名字与计数因此
+   永远落在同一列。
+   竖轨画在**子项容器**上、从顶贯到底，x 落在父行**图标**中心：折角在右侧，线从
+   那里下来要横穿整行。下级再有自己的子文件夹也不会把它打断（那一层另起一条，
+   在更靠右的一列）。
+   AudioRail 共用 `.tree-item` 基类，这一段一律收在 `.source-tree` 下。 */
+.sh-sidebar .source-tree .tree-item,
+.sh-sidebar .source-tree .tree-group-head {
+  display: grid;
+  /* 计数列给 `auto`：它是最后一列，右沿永远贴着行的右内边距，对齐不靠列宽；
+     写死 40px 会在窄栏里白白吃掉名字的位置（`demo_li…` 就是这么来的）。 */
+  grid-template-columns: 18px minmax(0, 1fr) auto 16px auto;
+  align-items: center;
+  column-gap: 5px;
+  height: 27px;
+  padding: 0 6px 0 var(--indent, 12px);
+  color: var(--sh-text-3);
+  font-size: 12px;
 }
-/* ├ 竖线：贯穿整行；同层最后一个只画到中线，收成 └ */
-.sh-sidebar .tree-node.has-guide::before {
+/* 列位写死：DOM 顺序与缺项都不影响对齐（没有徽标 / 折角的行，那一列留空）。 */
+.sh-sidebar .source-tree .tree-icon {
+  grid-column: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--sh-text-4);
+}
+.sh-sidebar .source-tree .tree-name,
+.sh-sidebar .source-tree .engine-label,
+.sh-sidebar .source-tree .tree-group-label {
+  grid-column: 2;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-sidebar .source-tree .tree-item > .badge,
+.sh-sidebar .source-tree .tree-item > .tree-rescan {
+  grid-column: 3;
+}
+.sh-sidebar .source-tree .tree-caret,
+.sh-sidebar .source-tree .tree-caret-space {
+  grid-column: 4;
+  width: 16px;
+  height: 16px;
+}
+.sh-sidebar .source-tree .tree-item > .count,
+.sh-sidebar .source-tree .tree-group-head > .count {
+  grid-column: 5;
+  justify-self: end;
+}
+.sh-sidebar .tree-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 分组头：三类来源各占一条，**压在它下面的目录之上**——字大 1px、字重 600、
+   左侧带图标。整条可点：点它展开 / 收起，不必去够折角。 */
+.sh-sidebar .source-tree .tree-group {
+  margin-top: 10px;
+}
+.sh-sidebar .source-tree .tree-group-head {
+  width: 100%;
+  height: 30px;
+  border: 0;
+  border-radius: var(--sh-r-xs);
+  background: var(--sh-glass-soft);
+  color: var(--sh-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-align: left;
+  cursor: pointer;
+}
+.sh-sidebar .source-tree .tree-group-head:hover {
+  background: var(--sh-hover);
+}
+.sh-sidebar .source-tree .tree-group-head > .tree-icon {
+  color: var(--sh-text-2);
+}
+.sh-sidebar .source-tree .tree-group-head.active {
+  background: var(--sh-accent-soft);
+  color: var(--sh-accent);
+  box-shadow: inset 3px 0 0 var(--sh-accent);
+}
+
+/* 竖轨：画在子项容器上，`--rail-x` = 父行图标中心（= 父行 `--indent` + 9）。
+   top → bottom 一线到底。组级容器同时把 `--indent` 交给来源行。 */
+.sh-sidebar .source-tree .tree-children {
+  position: relative;
+  --indent: 30px;
+}
+.sh-sidebar .source-tree .tree-children::before {
   content: '';
   position: absolute;
-  left: calc(var(--indent, 24px) - 7px);
   top: 0;
   bottom: 0;
+  left: var(--rail-x, 21px);
   width: 1px;
   background: var(--sh-tree-line);
   pointer-events: none;
 }
-.sh-sidebar .tree-node.has-guide.is-last::before {
-  bottom: 50%;
-}
-/* ─ 横杠：从竖线接到这一行的折角/文件夹。没有子项的行没有折角，
-   横杠就长一点，直接搭到文件夹图标上，不然中间空一截像断线。 */
-.sh-sidebar .tree-node.has-guide::after {
-  content: '';
-  position: absolute;
-  left: calc(var(--indent, 24px) - 7px);
-  top: 50%;
-  width: 7px;
-  height: 1px;
-  background: var(--sh-tree-line);
-  pointer-events: none;
-}
-.sh-sidebar .tree-node.has-guide.is-leaf::after {
-  width: 29px;
-}
-.sh-sidebar .tree-caret {
-  flex: none;
+.sh-sidebar .source-tree .tree-caret {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 15px;
-  height: 15px;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -2099,19 +2173,15 @@ select.sh-field {
   cursor: pointer;
   transition: color var(--sh-t-fast) var(--sh-ease), background var(--sh-t-fast) var(--sh-ease);
 }
-.sh-sidebar .tree-caret svg {
+.sh-sidebar .source-tree .tree-caret svg {
   transition: transform 170ms var(--sh-ease);
 }
-.sh-sidebar .tree-caret.is-open svg {
+.sh-sidebar .source-tree .tree-caret.is-open svg {
   transform: rotate(90deg);
 }
-.sh-sidebar .tree-caret:hover {
+.sh-sidebar .source-tree .tree-caret:hover {
   color: var(--sh-accent);
   background: var(--sh-accent-soft);
-}
-.sh-sidebar .tree-caret-space {
-  flex: none;
-  width: 15px;
 }
 /* 文件夹：实心带一点填充，不再是一根细线——细线在灰底上几乎看不出是什么 */
 .sh-sidebar .tree-folder {
@@ -2130,16 +2200,8 @@ select.sh-field {
   fill-opacity: 0.4;
 }
 
-/* 根目录那一行：当作一段的头，底色 + 边框 + 略高，子项才像"收在它下面" */
-.sh-sidebar .tree-root {
-  height: 38px;
-  margin: 2px 0 4px;
-  border: 1px solid var(--sh-line-soft);
-  background: var(--sh-glass-soft);
-}
-.sh-sidebar .tree-root.active {
-  border-color: rgba(47, 123, 255, 0.22);
-}
+/* 计数：AudioRail 仍是胶囊；音色树里改成右对齐的裸数字——胶囊宽度随位数变，
+   左沿跟着参差，名字那一列也就对不齐。 */
 .sh-sidebar .tree-item > .count {
   flex: none;
   min-width: 30px;
@@ -2151,24 +2213,53 @@ select.sh-field {
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
-.sh-sidebar .tree-root > .count {
+.sh-sidebar .source-tree .tree-item > .count,
+.sh-sidebar .source-tree .tree-group-head > .count {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--sh-text-4);
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* 来源行（引擎 / 扫描根 / 设计音色下的平台）：比分类节点高 3px、字大 1px、字重 500。
+   用 `:where()` 把选择器压回基类同一档，`.active` 才盖得住。 */
+.sh-sidebar .source-tree :where(.tree-children.is-group) > .tree-item,
+.sh-sidebar .source-tree :where(.tree-children.is-group > .tree-branch) > .tree-item {
+  height: 30px;
+  color: var(--sh-text-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+.sh-sidebar .source-tree .tree-item.active {
   background: var(--sh-accent-soft);
   color: var(--sh-accent);
   font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--sh-accent);
 }
-.sh-sidebar .tree-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* 根目录那一行是父节点：字重压过子项，一眼看出它是"一层"而不是一条 */
-.sh-sidebar .tree-root .tree-name,
-.sh-sidebar .tree-root .engine-label {
+.sh-sidebar .source-tree .tree-item.tree-all {
+  height: 32px;
+  color: var(--sh-text);
+  font-size: 13px;
   font-weight: 600;
 }
-.sh-sidebar .tree-node.sub {
-  font-size: 13px;
+.sh-sidebar .source-tree .tree-item.tree-hint {
+  color: var(--sh-text-4);
+  font-weight: 400;
+}
+.sh-sidebar .source-tree .tree-item.missing {
+  color: var(--sh-warn);
+}
+/* 筛完 0 条的节点留在树上（树形不塌），只把整行压淡。 */
+.sh-sidebar .source-tree .tree-item.is-empty:not(.active),
+.sh-sidebar .source-tree .tree-group-head.is-empty:not(.active) {
+  opacity: 0.45;
 }
 
 /* 「全部音色」后面那一颗重扫：只留图标，行高不因此变高 */

@@ -693,32 +693,57 @@ class LibraryService:
     # 查询
     # ------------------------------------------------------------------ #
 
-    def tree(self) -> dict[str, Any]:
+    def tree(
+        self,
+        *,
+        gender: str = "",
+        age: str = "",
+        language: str = "",
+        tag: str = "",
+        q: str = "",
+        include_hidden: bool = True,
+    ) -> dict[str, Any]:
         """左栏数据：用户配的扫描根（引擎保存目录不再是扫描根）。
 
         平台段的主语是插件而不是库里的行：装好引擎但没拉到音色时也必须出现。
         本地根下的分类是嵌套树，节点带 ``count``（子树音色数）与 ``path``（回传筛选值）；
         直接落在根下的音色由 ``total`` 算进来。
+
+        计数按**属性**筛选收束（性别 / 年龄 / 语言 / 标签 / 关键词 / 是否含已隐藏），
+        与列表同一口径；范围条件由左栏选中那一行自己给出，不在这里再套一遍。
+        筛完 0 条的来源与目录照旧留在树上（计数写 0），树形不塌。
         """
         config = load_config()
-        stats = self._db.tree()
-        # 取 (目录, 分类) 就够，不构造整条 Voice（解 JSON、算样例数是这里最贵的一段）。
+        stats = self._db.tree(
+            gender=gender, age=age, language=language, tag=tag, q=q, include_hidden=include_hidden
+        )
+        # 取 (目录, 分类, 命中数) 就够，不构造整条 Voice（解 JSON、算样例数是这里最贵的一段）。
         # 折形只做一次：下面是"每根 × 每条"，再折就是 O(根数 × 音色数) 次字符串操作。
-        local = [(path_key(folder), category or "") for folder, category in self._db.local_folders()]
+        local = [
+            (path_key(folder), category or "", hits)
+            for folder, category, hits in self._db.local_folders(
+                gender=gender,
+                age=age,
+                language=language,
+                tag=tag,
+                q=q,
+                include_hidden=include_hidden,
+            )
+        ]
 
         def root_row(path: str, engine: dict[str, Any] | None = None) -> dict[str, Any]:
             # 分类归属：folder 折形后按「根 + 分隔符」匹配（共用 path_key；
             # 不带分隔符会让 d:\lib 把 d:\library 的音色也数进来）。
             prefix = path_key(path).rstrip("\\")
-            rels: list[str] = []
+            rels: dict[str, int] = {}
             total = 0
-            for folded, category in local:
+            for folded, category, hits in local:
                 if not (folded == prefix or folded.startswith(prefix + "\\")):
                     continue
-                total += 1
+                total += hits
                 # 直接在根下的音色不造节点（点根那一行就看得到）。
                 if category:
-                    rels.append(category)
+                    rels[category] = rels.get(category, 0) + hits
             return {
                 "path": path,
                 "exists": Path(path).is_dir(),
@@ -729,16 +754,27 @@ class LibraryService:
             }
 
         roots = [root_row(root) for root in config.folders]
+        # 「全部音色」里的本地那一份：按行数（未筛）或命中数（筛后）算，不按各根相加——
+        # 后者漏掉没挂在任何扫描根下的行。
+        total_local = sum(hits for _folded, _category, hits in local)
         designed = int(stats.get("design", 0))
         # 平台分类按引擎给成嵌套树：引擎行要能像本地扫描根那样展开。计数与本地同源
         # （都在 :meth:`HubDB.tree` 里按 category 聚合），这里只把路径形状递过去。
         # 这台引擎里设计的音色也在这个目录下，落成子树的「设计音色」那一类。
         categories = stats.get("platform_categories") or {}
-        engines = engine_entries(stats["platforms"])
+        # **出现与否**看未筛的条数（``*_all``），**显示多少**看筛后的条数：筛掉全部
+        # 音色的引擎仍要在左栏占一行，否则一筛就"凭空消失"。
+        counts_all = stats.get("platforms_all") or stats["platforms"]
+        counts = stats["platforms"]
+        engines = engine_entries(counts_all)
         for row in engines:
-            bucket = dict(categories.get(str(row.get("source") or ""), {}))
+            source = str(row.get("source") or "")
+            row["total"] = int(counts.get(source, 0))
+            bucket = dict(categories.get(source, {}))
             bucket.pop("", None)
             row["children"] = _category_nodes(bucket)
+        design_all = stats.get("design_platforms_all") or stats.get("design_platforms") or {}
+        design_counts = stats.get("design_platforms") or {}
         return {
             "roots": roots,
             "engines": engines,
@@ -750,13 +786,13 @@ class LibraryService:
                 {
                     "source": source,
                     "label": _engine_label(source),
-                    "count": count,
+                    "count": int(design_counts.get(source, 0)),
                 }
-                for source, count in (stats.get("design_platforms") or {}).items()
+                for source in design_all
             ],
             # 库里一共多少条：本地 + 各引擎 + 设计音色。设计音色不在任何一台引擎的
             # 计数里（它们只归自己那一组），漏加这一段「全部音色」就会比列表少几条。
-            "total": len(local) + sum(stats["platforms"].values()) + designed,
+            "total": total_local + sum(counts.values()) + designed,
         }
 
     def voice_origins(self, voices: list[Voice]) -> dict[str, dict[str, Any]]:

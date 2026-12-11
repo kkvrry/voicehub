@@ -105,7 +105,7 @@
 
 <script setup>
 // @ts-check
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { ChevronDown, ChevronUp, Play } from 'lucide-vue-next'
 import { actions, store, visibleVoices, vocab } from '../store'
 import { useSettingsStore } from '../store/settings'
@@ -148,6 +148,14 @@ function playAllList() {
 async function load() {
   await actions.loadVoices()
 }
+
+// 「显示已隐藏」动了：列表本来就是前端过滤的，但左栏树上的计数得问后端重算。
+watch(
+  () => store.showHidden,
+  () => {
+    void actions.loadVoices()
+  }
+)
 
 /**
  * 点一次筛上、再点一次取消。

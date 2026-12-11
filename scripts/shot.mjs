@@ -797,15 +797,15 @@ expect(
   row ? row.text : "没找到"
 );
 expect("形态由插件声明（云端）", row && row.kind === "云端", row ? `kind=${row.kind}` : "");
-// 左栏这一列说的是"**我有哪些音色**"：用户自己的扫描根 + 一段「引擎」。
-// 引擎那一段点进去是**面板**（配置 / 通道 / 克隆），音色本身统一在「全部音色」里看。
+// 左栏这一列说的是"**我有哪些音色**"：全部音色 + 平台 / 本地 / 设计三个分组。
+// 引擎的管理入口在「引擎」页；这一列里引擎只作为音色来源出现。
 expect(
-  "左栏有「引擎」段标题，且不再有「本地音色 / 平台音色」两个分组",
+  "左栏是「全部音色」+ 平台音色 / 本地音色 / 设计音色三个分组",
   await page.evaluate(`(() => {
     const body = document.querySelector(".sider-body");
     if (!body) return false;
     const text = body.innerText;
-    return text.includes("引擎") && !text.includes("本地音色") && !text.includes("平台音色");
+    return ["全部音色", "平台音色", "本地音色", "设计音色"].every((word) => text.includes(word));
   })()`),
   ""
 );
@@ -883,7 +883,8 @@ const leftoverRows = await page.evaluate(`(() => {
     note: el.getAttribute("title") || "",
     // **它不能挂 engine 这个类**：那个类是"点开是面板"的意思。
     isEngineClass: el.classList.contains("engine"),
-    sectionBefore: (body?.innerText || "").includes("已卸载的引擎"),
+    // 残留的源不再单列一段：它们并进「平台音色」组，靠徽标区分。
+    inPlatformGroup: Boolean(el.closest(".tree-children.is-group")),
   };
 })()`);
 if (!orphanRows.length || !leftoverRows) {
@@ -894,9 +895,9 @@ if (!orphanRows.length || !leftoverRows) {
   );
 } else {
   expect(
-    "「引擎」那一段**只列真引擎**：残留的源单列成「已卸载的引擎」",
-    leftoverRows.sectionBefore && leftoverRows.isEngineClass === false,
-    `段标题=${leftoverRows.sectionBefore} 挂了 engine 类=${leftoverRows.isEngineClass}`
+    "残留的源并进「平台音色」组（靠徽标区分），不挂 engine 类",
+    leftoverRows.inPlatformGroup && leftoverRows.isEngineClass === false,
+    `在平台音色组=${leftoverRows.inPlatformGroup} 挂了 engine 类=${leftoverRows.isEngineClass}`
   );
   expect(
     "残留那一条的称呼来自后端（已卸载），不是前端自己编的词",

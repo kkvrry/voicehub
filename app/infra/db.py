@@ -309,6 +309,44 @@ DESIGN_MATCH = (
 )
 
 
+def _attr_where(
+    *,
+    gender: str = "",
+    age: str = "",
+    language: str = "",
+    tag: str = "",
+    q: str = "",
+    include_hidden: bool = True,
+) -> tuple[str, list[Any]]:
+    """**属性**筛选 → ``(SQL 片段, 参数)``（片段以 `` AND `` 开头）。
+
+    范围条件（``source`` / ``root`` / ``category`` / ``design``）不在这里：左栏树
+    自己就是范围，套上去等于让兄弟节点全部归零。属性条件列表、标签云与左栏树共用，
+    计数才与列表同口径。
+    """
+    sql = ""
+    args: list[Any] = []
+    if gender:
+        sql += " AND gender = ?"
+        args.append(gender)
+    if age:
+        sql += " AND age = ?"
+        args.append(age)
+    if language:
+        sql += " AND language = ?"
+        args.append(language)
+    if tag:
+        sql += " AND tags LIKE ?"
+        args.append(f'%"{tag}"%')
+    if q:
+        sql += " AND (name LIKE ? OR display LIKE ? OR description LIKE ?)"
+        like = f"%{q}%"
+        args.extend([like, like, like])
+    if not include_hidden:
+        sql += " AND hidden = 0"
+    return sql, args
+
+
 def _filters(
     *,
     source: str = "",
@@ -320,6 +358,7 @@ def _filters(
     tag: str = "",
     q: str = "",
     design: bool = False,
+    include_hidden: bool = True,
 ) -> tuple[str, list[Any]]:
     """筛选条件 → ``(SQL 片段, 参数)``。列表与标签云共用，避免两边 SQL 漂移。"""
     sql = ""
@@ -346,22 +385,11 @@ def _filters(
         # 前缀匹配而非另记一张归属表；两边都折形（见 path_key）。
         sql += f" AND {ROOT_MATCH}"
         args.extend(_root_range(root))
-    if gender:
-        sql += " AND gender = ?"
-        args.append(gender)
-    if age:
-        sql += " AND age = ?"
-        args.append(age)
-    if language:
-        sql += " AND language = ?"
-        args.append(language)
-    if tag:
-        sql += " AND tags LIKE ?"
-        args.append(f'%"{tag}"%')
-    if q:
-        sql += " AND (name LIKE ? OR display LIKE ? OR description LIKE ?)"
-        like = f"%{q}%"
-        args.extend([like, like, like])
+    attr_sql, attr_args = _attr_where(
+        gender=gender, age=age, language=language, tag=tag, q=q, include_hidden=include_hidden
+    )
+    sql += attr_sql
+    args.extend(attr_args)
     # 平台音色的样例目录不单独列：它按那条平台音色出现（列表与标签云同一口径）。
     sql += f" AND {_LINKED_LOCAL}"
     return sql, args
@@ -780,21 +808,42 @@ class HubDB:
                 for row in conn.execute(sql, args)
             ]
 
-    def local_folders(self) -> list[tuple[str, str]]:
-        """本地音色的 ``(folder, category)``——左栏按根分组的原料。
+    def local_folders(
+        self,
+        *,
+        gender: str = "",
+        age: str = "",
+        language: str = "",
+        tag: str = "",
+        q: str = "",
+        include_hidden: bool = True,
+    ) -> list[tuple[str, str, int]]:
+        """本地音色的 ``(folder, category, 命中数)``——左栏按根分组的原料。
 
         不取整条 ``Voice``：左栏只要这两个值，而构造 Voice 要解两段 JSON、
         算样例数，是这条链上最贵的一段。列表查询仍走 :meth:`list_voices`。
 
         平台音色的样例目录不算（见 :data:`_LINKED_LOCAL`）：它在左栏由那条平台音色
         代表，否则同一个文件夹会在「扫描目录」里再出现一次，名字还是平台音色 id。
+
+        **行不随筛选消失**：结构取全库，命中数用条件聚合另算（筛选只是把计数收窄，
+        目录本身还在）。只吃**属性**筛选（见 :func:`_attr_where`）——左栏树自己就是
+        范围，套上 ``root`` / ``category`` 会让兄弟节点全部归零。
         """
+        where, args = _attr_where(
+            gender=gender, age=age, language=language, tag=tag, q=q, include_hidden=include_hidden
+        )
+        # 无 GROUP BY 的那条（设计音色总数）空表时 ``SUM`` 回 NULL，包一层 COALESCE。
+        hit = f"COALESCE(SUM(CASE WHEN 1=1{where} THEN 1 ELSE 0 END), 0)"
         with self._connect() as conn:
             return [
-                (row["folder"], row["category"])
+                (row["folder"], row["category"], int(row["m"]))
                 for row in conn.execute(
-                    f"SELECT folder, category FROM voices WHERE source = ? AND {_LINKED_LOCAL}",
-                    (SOURCE_LOCAL,),
+                    "SELECT folder, category,"
+                    f" {hit} AS m"
+                    f" FROM voices WHERE source = ? AND {_LINKED_LOCAL}"
+                    " GROUP BY category, folder",
+                    (*args, SOURCE_LOCAL),
                 )
             ]
 
@@ -858,7 +907,16 @@ class HubDB:
         with self._connect() as conn:
             return [(row["tag"], row["n"]) for row in conn.execute(sql, args)]
 
-    def tree(self) -> dict[str, Any]:
+    def tree(
+        self,
+        *,
+        gender: str = "",
+        age: str = "",
+        language: str = "",
+        tag: str = "",
+        q: str = "",
+        include_hidden: bool = True,
+    ) -> dict[str, Any]:
         """左栏数据：本地按「根目录 → 分类」聚合，平台按平台名聚合。
 
         平台的分类（``category``）是**归档分组那一段**（见
@@ -868,49 +926,71 @@ class HubDB:
         **设计音色算在自己那一组，不算进引擎**：点引擎那一行列的是"这台平台的音色清单"
         （列表接口同样排掉设计音色），两处数字必须对得上；设计音色由单独一行按平台
         展开（见 ``design_platforms``）。
+
+        只吃**属性**筛选（见 :func:`_attr_where`）：计数口径与列表一致，而范围条件
+        由左栏自己那一行给出，不在这里再套一遍。
+
+        **结构不随筛选消失**：分组键取全库，计数用条件聚合另算——筛完只剩 0 条的
+        目录照旧在树上（计数写 0），树形不塌。``*_all`` 那几份是未筛的条数，只用来
+        决定"这个来源该不该出现"。
         """
+        where, args = _attr_where(
+            gender=gender, age=age, language=language, tag=tag, q=q, include_hidden=include_hidden
+        )
+        # 无 GROUP BY 的那条（设计音色总数）空表时 ``SUM`` 回 NULL，包一层 COALESCE。
+        hit = f"COALESCE(SUM(CASE WHEN 1=1{where} THEN 1 ELSE 0 END), 0)"
         with self._connect() as conn:
             local_rows = conn.execute(
-                f"SELECT folder, category, COUNT(*) AS n FROM voices WHERE source = ?"
+                f"SELECT folder, category, {hit} AS m FROM voices WHERE source = ?"
                 f" AND {_LINKED_LOCAL} GROUP BY category, folder",
-                (SOURCE_LOCAL,),
+                (*args, SOURCE_LOCAL),
             ).fetchall()
             platform_rows = conn.execute(
-                "SELECT source, category, COUNT(*) AS n FROM voices WHERE source != ?"
-                f" AND NOT ({DESIGN_MATCH}) GROUP BY source, category",
-                (SOURCE_LOCAL,),
+                f"SELECT source, category, COUNT(*) AS n, {hit} AS m FROM voices"
+                f" WHERE source != ? AND NOT ({DESIGN_MATCH}) GROUP BY source, category",
+                (*args, SOURCE_LOCAL),
             ).fetchall()
             # 设计音色：跨引擎的一组，不能只按 source 分——它们哪台建的都有。
             designed = conn.execute(
-                f"SELECT COUNT(*) AS n FROM voices WHERE source != ? AND {DESIGN_MATCH}",
-                (SOURCE_LOCAL,),
+                f"SELECT COUNT(*) AS n, {hit} AS m FROM voices"
+                f" WHERE source != ? AND {DESIGN_MATCH}",
+                (*args, SOURCE_LOCAL),
             ).fetchone()
             # 左栏「设计音色」那一行下面按平台展开（"设计音色旗下的平台名"）。
             design_rows = conn.execute(
-                f"SELECT source, COUNT(*) AS n FROM voices WHERE source != ?"
-                f" AND {DESIGN_MATCH} GROUP BY source",
-                (SOURCE_LOCAL,),
+                f"SELECT source, COUNT(*) AS n, {hit} AS m FROM voices"
+                f" WHERE source != ? AND {DESIGN_MATCH} GROUP BY source",
+                (*args, SOURCE_LOCAL),
             ).fetchall()
         # 根目录从 folder 反推：根归属由调用方按 config.folders 匹配，这里只给 category 计数。
         categories: dict[str, int] = {}
         for row in local_rows:
             key = row["category"] or ""
-            categories[key] = categories.get(key, 0) + row["n"]
+            categories[key] = categories.get(key, 0) + int(row["m"])
         platforms: dict[str, int] = {}
+        platforms_all: dict[str, int] = {}
         platform_categories: dict[str, dict[str, int]] = {}
         for row in platform_rows:
             source = row["source"]
-            platforms[source] = platforms.get(source, 0) + row["n"]
+            platforms[source] = platforms.get(source, 0) + int(row["m"])
+            platforms_all[source] = platforms_all.get(source, 0) + int(row["n"])
             if row["category"]:
                 bucket = platform_categories.setdefault(source, {})
-                bucket[row["category"]] = bucket.get(row["category"], 0) + row["n"]
+                bucket[row["category"]] = bucket.get(row["category"], 0) + int(row["m"])
         return {
             "local_categories": dict(sorted(categories.items())),
             "platforms": dict(sorted(platforms.items())),
+            "platforms_all": dict(sorted(platforms_all.items())),
             "platform_categories": {
                 key: dict(sorted(value.items()))
                 for key, value in sorted(platform_categories.items())
             },
-            "design": int(designed["n"]) if designed else 0,
-            "design_platforms": dict(sorted((row["source"], row["n"]) for row in design_rows)),
+            "design": int(designed["m"]) if designed else 0,
+            "design_all": int(designed["n"]) if designed else 0,
+            "design_platforms": dict(
+                sorted((row["source"], int(row["m"])) for row in design_rows)
+            ),
+            "design_platforms_all": dict(
+                sorted((row["source"], int(row["n"])) for row in design_rows)
+            ),
         }

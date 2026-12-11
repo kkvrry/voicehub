@@ -638,11 +638,6 @@
 }
 
 /* ------------------------------------------------------------ 设置左侧树 -- */
-:root[data-look='paper'] .app-shell .sh-sidebar .tree-root {
-  border-radius: 2px;
-  background: transparent;
-  border-color: var(--sh-line);
-}
 :root[data-look='paper'] .app-shell .sh-sidebar .tree-item {
   border-radius: 2px;
 }
@@ -653,7 +648,7 @@
   box-shadow: inset 3px 0 0 var(--sh-accent);
   border-radius: 0;
 }
-:root[data-look='paper'] .app-shell .sh-sidebar .tree-item > .count {
+:root[data-look='paper'] .app-shell .sh-sidebar .audio-rail .tree-item > .count {
   border-radius: 1px;
   background: transparent;
   border: 1px solid var(--sh-line-soft);

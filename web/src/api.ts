@@ -317,7 +317,8 @@ export const api = {
   /** 卸载 SAPI 桥接并恢复系统原默认音色。 */
   uninstallSapi: () =>
     request<SapiStatus>('/api/v1/sapi/uninstall', { method: 'POST', timeout: 120_000 }),
-  tree: () => request<TreeResponse>('/api/v1/tree'),
+  tree: (params: Record<string, unknown> = {}) =>
+    request<TreeResponse>(`/api/v1/tree${query(params)}`),
   folders: () => request<FoldersResponse>('/api/v1/folders'),
   // 保存扫描根会同步扫一遍（大库几十秒），不能按普通请求的 30 秒掐断。
   saveFolders: (folders: string[]) =>
