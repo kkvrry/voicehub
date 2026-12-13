@@ -14,6 +14,12 @@ export function producerKeys() {
   return Object.keys(loaders).map((path) => path.split('/')[1])
 }
 
+/** 已加载过的插件模块同步读取：来回切换工作区时免先清空画面再等微任务。 */
+/** @param {string} key */
+export function cachedProducerModule(key) {
+  return key ? cache.get(key) || null : null
+}
+
 /** 取一个插件的界面模块；没有对应目录时返回 null。 */
 /** @param {string} key */
 export async function producerModule(key) {

@@ -288,17 +288,19 @@ export async function refresh() {
   }
 }
 
-/** 宿主打开这个工作区时调用：状态、对话模型清单、识别状态各取一次。
- *  引擎清单也现取：这里要按"此刻有绿点的那几台"挑声音，不能拿启动时的旧状态。 */
+/** 宿主打开这个工作区时调用：状态、对话模型清单、识别状态并发取一次。
+ *  引擎清单也现取：这里要按"此刻有绿点的那几台"挑声音，不能拿启动时的旧状态。
+ *  平台模型清单（syncModels）可能连外部或未启动的本地 LM Studio（Windows 死端口
+ *  会等 2 秒），放到后台拉取、绝不阻塞工作区首帧打开。 */
 export async function open() {
-  if (!state.loaded) await refresh()
   await Promise.allSettled([
+    state.loaded ? Promise.resolve() : refresh(),
     hostActions.loadAsr(),
     hostActions.loadLlm(),
     hostActions.loadEngines(),
   ])
   state.providers = Array.isArray(hostStore.llm?.providers) ? hostStore.llm.providers : []
-  await syncModels()
+  void syncModels()
 }
 
 /** 离开工作区：把还在防抖窗口里的改动落盘；不打断宿主的播放条。 */

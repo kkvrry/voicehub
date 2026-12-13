@@ -18,7 +18,7 @@
 // 插件目录被删掉时这里显示一句说明，构建与其余页面不受影响。
 import { computed, ref, shallowRef, watch } from 'vue'
 import { store } from '../store'
-import { producerModule } from './registry'
+import { cachedProducerModule, producerModule } from './registry'
 
 const workspace = shallowRef(null)
 const reason = ref('')
@@ -37,9 +37,20 @@ watch(
   () => store.producer.key,
   async (key) => {
     const mine = ++token
+    if (!key) {
+      workspace.value = null
+      reason.value = 'none'
+      return
+    }
+    // 已加载过的插件同步切换：不再先置 null 闪回「载入中」白板。
+    const cached = cachedProducerModule(key)
+    if (cached) {
+      reason.value = cached.Workspace ? '' : 'missing'
+      workspace.value = cached.Workspace || null
+      return
+    }
     workspace.value = null
-    reason.value = key ? '' : 'none'
-    if (!key) return
+    reason.value = ''
     const module = await producerModule(key)
     if (mine !== token) return
     if (!module?.Workspace) {
