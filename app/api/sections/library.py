@@ -32,6 +32,7 @@ from app.infra.config import cache_base
 from app.infra.shell import open_folder
 from app.infra.thumbs import ThumbError, thumbnail
 from app.usecase import voice_design
+from app.usecase.engines import engines_for_voices
 from app.usecase.library import LibraryService
 
 __all__ = ["register"]
@@ -80,9 +81,14 @@ def register(router: APIRouter, service: LibraryService, version: str) -> None:
             found = found[:page]
         # 徽标数据一次算好（"这条是否由某台引擎生成"），规则与左栏根归属同源。
         origins = service.voice_origins(found)
+        # 能落到哪几台引擎也整页算一次：逐条问等于逐条读配置，几千行就是几秒。
+        usable = engines_for_voices(found)
         return {
             "object": "list",
-            "data": [_voice_out(v, engine=origins.get(v.id)) for v in found],
+            "data": [
+                _voice_out(v, engine=origins.get(v.id), engines=keys)
+                for v, keys in zip(found, usable)
+            ],
             "has_more": has_more,
         }
 

@@ -39,7 +39,11 @@
       >
         <Play :size="12" :stroke-width="1.8" fill="currentColor" />
       </button>
-      <span class="result-count">共 {{ store.voices.length }} 个音色</span>
+      <span class="result-count">
+        <!-- 重查中的唯一提示：列表不压暗、不清空，计数旁一颗转圈就够。 -->
+        <Loader2 v-if="store.loading" class="result-busy" :size="11" :stroke-width="2" aria-hidden="true" />
+        共 {{ store.voices.length }} 个音色
+      </span>
     </h1>
     <div class="lib-tools">
       <!-- 常用筛选就地摆一排；顶栏的筛选弹层是同一份状态，这里多一条直接入口。 -->
@@ -106,7 +110,7 @@
 <script setup>
 // @ts-check
 import { computed, watch } from 'vue'
-import { ChevronDown, ChevronUp, Play } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Loader2, Play } from 'lucide-vue-next'
 import { actions, store, visibleVoices, vocab } from '../store'
 import { useSettingsStore } from '../store/settings'
 import ActionButton from './ui/ActionButton.vue'

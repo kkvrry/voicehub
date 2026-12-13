@@ -138,19 +138,21 @@ class TestGeneratedBelongsToThePlatformVoice:
         return service.add_platform_voice("minimax", VoiceMeta(id="MX_1", name=name))
 
     def test_the_generated_files_become_its_samples(self, service) -> None:
-        self._platform(service)
+        voice = self._platform(service)
         first = archive.write_audio("minimax", "MiniMax", "茉莉", b"a", fmt="mp3")[1]
         second = archive.write_audio("minimax", "MiniMax", "茉莉", b"b", fmt="mp3")[1]
+        service.sync_voice_samples(voice.id, second.parent)
 
         found = service.list_voices(source="minimax")
         assert len(found) == 1
-        voice = found[0]
-        assert voice.is_local is False  # 还是平台音色：发给平台的 id 没变
-        assert voice.source == "minimax"
-        assert voice.sample_count == 2
-        assert voice.folder == str(second.parent)
-        assert [s.file for s in voice.samples] == [second.name, first.name]  # 新的在前
-        assert voice.main_sample == second.name  # 主样例 = 最新那一段
+        listed = found[0]
+        assert listed.is_local is False  # 还是平台音色：发给平台的 id 没变
+        assert listed.source == "minimax"
+        assert listed.sample_count == 2
+        assert listed.folder == str(second.parent)
+        assert listed.main_sample == second.name  # 主样例 = 最新那一段
+        detail = service.get_voice(voice.id)
+        assert {s.file for s in detail.samples} == {first.name, second.name}
 
     def test_a_voice_that_never_generated_anything_is_untouched(self, service) -> None:
         """没生成过的平台音色就是一条平台音色（0 条样例、folder 空着）。"""
@@ -183,6 +185,7 @@ class TestGeneratedBelongsToThePlatformVoice:
         "列表里数得出样例、点开详情却是 0 条"。"""
         voice = self._platform(service)
         _rel, absolute = archive.write_audio("minimax", "MiniMax", "茉莉", b"a", fmt="mp3")
+        service.sync_voice_samples(voice.id, absolute.parent)
         detail = service.get_voice(voice.id)
         assert [s.file for s in detail.samples] == [absolute.name]
         assert service.reference_of(voice.id)["sample_path"] == str(absolute)
@@ -190,25 +193,31 @@ class TestGeneratedBelongsToThePlatformVoice:
     def test_the_engine_dir_setting_still_decides_where_to_look(self, service, data_dir) -> None:
         chosen = data_dir / "别处" / "MiniMax 音色"
         save_config(Config(engine_outputs={"minimax": str(chosen)}))
-        self._platform(service)
-        archive.write_audio("minimax", "MiniMax", "茉莉", b"a", fmt="mp3")
+        voice = self._platform(service)
+        _rel, absolute = archive.write_audio("minimax", "MiniMax", "茉莉", b"a", fmt="mp3")
+        service.sync_voice_samples(voice.id, absolute.parent)
         assert service.list_voices(source="minimax")[0].sample_count == 1
 
     def test_the_annotations_live_next_to_the_audio(self, service) -> None:
-        """说话内容 / 情绪落 sidecar（与本地样例同一条规矩），**不写进平台那一行**。"""
+        """说话内容 / 情绪落 sidecar 并同步写入 ``hub.db``（保留平台来源，不另建本地条目）。"""
         voice = self._platform(service)
         _rel, absolute = archive.write_audio("minimax", "MiniMax", "茉莉", b"a", fmt="mp3")
+        service.sync_voice_samples(voice.id, absolute.parent)
         updated = service.update_sample(voice.id, absolute.name, {"text": "茉莉花开"})
         assert updated.samples[0].text == "茉莉花开"
-        # 再拉一次（这一步会重新从磁盘认一遍）——补的字还在
+        # 再拉一次——补的字还在，且 hub.db 已同步更新 folder 与 samples
         assert service.get_voice(voice.id).samples[0].text == "茉莉花开"
-        # 而平台那一行本身没有被写上磁盘路径（folder 该空着、索引里不该多出样例行）
-        assert service._db.get_voice(voice.id).folder == ""
+        stored = service._db.get_voice(voice.id)
+        assert stored is not None
+        assert stored.folder == str(absolute.parent)
+        assert [s.file for s in stored.samples] == [absolute.name]
+        assert stored.samples[0].text == "茉莉花开"
 
     def test_the_audio_endpoint_serves_it(self, service, client) -> None:
         """能播：卡片上那颗 ▶ 与生成页的"参考音频"取的是同一份。"""
         voice = self._platform(service)
         _rel, absolute = archive.write_audio("minimax", "MiniMax", "茉莉", b"audio!", fmt="mp3")
+        service.sync_voice_samples(voice.id, absolute.parent)
         url = f"/api/v1/audio/{voice.id}/{absolute.name}"
         assert client.get(url).status_code == 200
         assert client.get(url).content == b"audio!"
@@ -245,7 +254,10 @@ class TestOwnershipIsByIDNotByShownName:
 
     def test_a_renamed_voice_still_owns_what_it_generated(self, service) -> None:
         voice = self._platform(service)
-        archive.write_audio("minimax", "MiniMax", voice.name, b"a", fmt="mp3", voice_id=voice.id)
+        _rel, absolute = archive.write_audio(
+            "minimax", "MiniMax", voice.name, b"a", fmt="mp3", voice_id=voice.id
+        )
+        service.sync_voice_samples(voice.id, absolute.parent)
         # 用户把显示名改成「嚣张小姐」——磁盘上那个文件夹还叫 Arrogant_Miss。
         service.update_voice(voice.id, {"display": "嚣张小姐"})
 
@@ -267,6 +279,7 @@ class TestOwnershipIsByIDNotByShownName:
         service.update_voice(voice.id, {"display": "嚣张小姐"})
         # 不传 voice_id → 模拟"从前写下的东西"，sidecar 里没有 origin。
         archive.write_audio("minimax", "MiniMax", "Arrogant_Miss", b"a", fmt="mp3")
+        service.scan()
 
         found = service.list_voices(source="minimax")[0]
         assert found.sample_count == 1  # ← 从前按 shown_name 找，找不到
@@ -280,13 +293,17 @@ class TestOwnershipIsByIDNotByShownName:
         哪一批都不是全部——而用户会以为"改名前生成的那些丢了"。
         """
         voice = self._platform(service)
-        archive.write_audio("minimax", "MiniMax", voice.name, b"a", fmt="mp3", voice_id=voice.id)
+        _r1, p1 = archive.write_audio(
+            "minimax", "MiniMax", voice.name, b"a", fmt="mp3", voice_id=voice.id
+        )
+        service.sync_voice_samples(voice.id, p1.parent)
         service.update_voice(voice.id, {"display": "嚣张小姐"})
         # 新契约下写盘仍然用稳定名（voice.name），所以两段落在同一个文件夹里；
         # 但即便调用方"照着显示名"写到了别处，origin 也会把它算回来。
         archive.write_audio(
             "minimax", "MiniMax", "嚣张小姐", b"b", fmt="mp3", voice_id=voice.id
         )
+        service.scan()
         assert service.get_voice(voice.id).sample_count == 2
 
 
@@ -324,8 +341,8 @@ class TestTheRequestIsRecorded:
         return service.add_platform_voice("minimax", VoiceMeta(id="MX_1", name=name))
 
     def test_text_emotion_and_params_are_written_down(self, service) -> None:
-        self._platform(service)
-        archive.write_audio(
+        voice = self._platform(service)
+        _rel, absolute = archive.write_audio(
             "minimax",
             "MiniMax",
             "茉莉",
@@ -335,7 +352,8 @@ class TestTheRequestIsRecorded:
             emotion="开心",
             params={"speed": 1.2, "pitch": 1.3, "format": "mp3"},
         )
-        sample = service.list_voices(source="minimax")[0].samples[0]
+        service.sync_voice_samples(voice.id, absolute.parent)
+        sample = service.get_voice(voice.id).samples[0]
         assert sample.text == "今天天气不错"
         assert sample.emotion == "开心"
         # 保序（先后是规范定的）+ 值统一成字符串
@@ -343,8 +361,8 @@ class TestTheRequestIsRecorded:
 
     def test_whole_numbers_lose_their_point(self, service) -> None:
         """JSON 里的采样率常常写成 ``24000.0``——显示成 ``24000`` 才是人看的。"""
-        self._platform(service)
-        archive.write_audio(
+        voice = self._platform(service)
+        _rel, absolute = archive.write_audio(
             "minimax",
             "MiniMax",
             "茉莉",
@@ -352,17 +370,19 @@ class TestTheRequestIsRecorded:
             fmt="wav",
             params={"sample_rate": 24000.0, "channels": 1},
         )
-        assert service.list_voices(source="minimax")[0].samples[0].params == (
+        service.sync_voice_samples(voice.id, absolute.parent)
+        assert service.get_voice(voice.id).samples[0].params == (
             ("sample_rate", "24000"),
             ("channels", "1"),
         )
 
     def test_nothing_to_record_leaves_no_sidecar(self, service) -> None:
         """没正文也没参数（老调用方）→ **不写那个文件**，免得留下一个空壳。"""
-        self._platform(service)
+        voice = self._platform(service)
         _rel, absolute = archive.write_audio("minimax", "MiniMax", "茉莉", b"a", fmt="mp3")
         assert not (absolute.parent / "voice.json").exists()
-        assert service.list_voices(source="minimax")[0].samples[0].params == ()
+        service.sync_voice_samples(voice.id, absolute.parent)
+        assert service.get_voice(voice.id).samples[0].params == ()
 
     def test_a_later_generation_keeps_what_earlier_ones_recorded(self, service) -> None:
         """又生成一条时，**前面那几条的记录不能被冲掉**（包括用户手加的标签）。"""
@@ -370,8 +390,10 @@ class TestTheRequestIsRecorded:
         _rel, first = archive.write_audio(
             "minimax", "MiniMax", "茉莉", b"a", fmt="mp3", text="第一句"
         )
+        service.sync_voice_samples(voice.id, first.parent)
         service.update_sample(voice.id, first.name, {"tags": ["笑声"]})
-        archive.write_audio("minimax", "MiniMax", "茉莉", b"b", fmt="mp3", text="第二句")
+        _rel2, second = archive.write_audio("minimax", "MiniMax", "茉莉", b"b", fmt="mp3", text="第二句")
+        service.sync_voice_samples(voice.id, second.parent)
 
         by_file = {s.file: s for s in service.get_voice(voice.id).samples}
         assert by_file[first.name].text == "第一句"
@@ -383,6 +405,7 @@ class TestTheRequestIsRecorded:
         _rel, absolute = archive.write_audio(
             "minimax", "MiniMax", "茉莉", b"a", fmt="mp3", text="原句", params={"speed": 1.2}
         )
+        service.sync_voice_samples(voice.id, absolute.parent)
         updated = service.update_sample(voice.id, absolute.name, {"text": "改过"})
         assert updated.samples[0].text == "改过"
         assert updated.samples[0].params == (("speed", "1.2"),)
@@ -418,7 +441,7 @@ class TestTheRequestIsRecorded:
     def test_the_api_hands_over_the_chinese_labels(self, service, client) -> None:
         """界面显示的是**规范里的中文名**：后端翻好再下发，前端不自己造词。"""
         voice = self._platform(service)
-        archive.write_audio(
+        _rel, absolute = archive.write_audio(
             "minimax",
             "MiniMax",
             "茉莉",
@@ -427,6 +450,7 @@ class TestTheRequestIsRecorded:
             text="你好",
             params={"speed": 1.2, "不认识的键": "x"},
         )
+        service.sync_voice_samples(voice.id, absolute.parent)
         sample = _items(client.get(f"/api/v1/voices/{voice.id}"))["samples"][0]
         assert sample["text"] == "你好"
         assert sample["params"] == [
@@ -582,6 +606,7 @@ class TestTheLinkSurvivesWhatUsersReallyDo:
         _rel, absolute = archive.write_audio(
             "minimax", "MiniMax", voice.name, b"audio!", fmt="mp3", voice_id=voice.id
         )
+        service.sync_voice_samples(voice.id, absolute.parent)
         service.update_voice(voice.id, {"display": "嚣张小姐"})
 
         # 能播：卡片上那颗 ▶ 与「生成样例」取的是同一份（这条路径只认样例表）
@@ -595,7 +620,10 @@ class TestTheLinkSurvivesWhatUsersReallyDo:
         from app.usecase.engines import save_engine_output_dir
 
         voice = self._platform(service)
-        archive.write_audio("minimax", "MiniMax", voice.name, b"a", fmt="mp3", voice_id=voice.id)
+        _rel, absolute = archive.write_audio(
+            "minimax", "MiniMax", voice.name, b"a", fmt="mp3", voice_id=voice.id
+        )
+        service.sync_voice_samples(voice.id, absolute.parent)
         assert service.get_voice(voice.id).sample_count == 1
 
         chosen = data_dir / "别处" / "MiniMax 音色"
@@ -756,6 +784,42 @@ def test_generated_endpoint_finds_files_in_a_configured_engine_dir(
     assert client.get(f"/api/v1/generated/{rel}?engine=minimax").status_code == 200
 
 
+def test_generated_cache_audio_rel_matches_disk_even_with_archive_groups(
+    data_dir: Path, client
+) -> None:
+    """生成页的产物落缓存目录，**不套归档分组**：相对路径必须与磁盘一致。
+
+    平台音色的归档分组（「游戏」这类）只属于音色保存目录那一侧；缓存产物从前也跟着
+    套上了，而 ``cache_dir`` 并不建那一层——``audio_url`` 指向一个不存在的文件，
+    播放器只报「no supported source」，界面上看着像音频坏了。
+    """
+    rel, absolute = archive.write_audio(
+        "minimax",
+        "MiniMax",
+        "茉莉",
+        _wav(),
+        fmt="wav",
+        as_sample=False,
+        groups=("游戏",),
+    )
+    assert rel == f"MiniMax/茉莉/{absolute.name}"
+    assert absolute.parent == archive.cache_dir("minimax", "MiniMax", "茉莉")
+    assert client.get(f"/api/v1/generated/{rel}?engine=minimax").status_code == 200
+
+    # 反过来的那一半不能一起丢：样例仍按分组落进音色保存目录，相对路径也跟着带分组。
+    sample_rel, sample_path = archive.write_audio(
+        "minimax",
+        "MiniMax",
+        "茉莉",
+        _wav(),
+        fmt="wav",
+        as_sample=True,
+        groups=("游戏",),
+    )
+    assert sample_rel == f"MiniMax/游戏/茉莉/{sample_path.name}"
+    assert sample_path.parent.parent == archive.engine_root("minimax", "MiniMax") / "游戏"
+
+
 def test_output_endpoint_round_trip(data_dir: Path, client) -> None:
     """全局那层会的是**生效中**的目录（没配时给默认的那个），空串 = 回到默认。"""
     assert client.get("/api/v1/output").json()["custom"] is False
@@ -822,3 +886,91 @@ class TestDurationIsRecordedAtArchiveTime:
         assert again["text"] == "改过的"
         assert again["duration"] == first["duration"]
         assert again["bytes"] == first["bytes"]
+
+
+class TestUnifiedArchivePathsAndUrls:
+    """统一路径派生、URL 编码与解析：禁止写后重拼、消除双层 label 探测与扫描根 404。"""
+
+    def test_write_audio_with_folder_inside_engine_root_keeps_group_prefix(
+        self, data_dir: Path, client
+    ) -> None:
+        folder = archive.voice_dir("minimax", "MiniMax", "茉莉", groups=("旁白叙事",))
+        rel, absolute = archive.write_audio(
+            "minimax",
+            "MiniMax",
+            "茉莉",
+            _wav(),
+            fmt="wav",
+            as_sample=True,
+            folder=folder,
+        )
+        assert rel == f"MiniMax/旁白叙事/茉莉/{absolute.name}"
+        url = archive.generated_url(rel, "minimax")
+        assert "/MiniMax/" in url  # safe='/' 保留斜杠
+        assert client.get(url).status_code == 200
+
+    def test_resolve_generated_handles_custom_engine_and_cache_and_blocks_traversal(
+        self, data_dir: Path
+    ) -> None:
+        chosen = data_dir / "自定义引擎目录"
+        save_config(Config(engine_outputs={"minimax": str(chosen)}))
+        sample_rel, sample_path = archive.write_audio(
+            "minimax", "MiniMax", "茉莉", _wav(), fmt="wav", groups=("旁白叙事",)
+        )
+        cache_rel, cache_path = archive.write_audio(
+            "minimax", "MiniMax", "茉莉", _wav(), fmt="wav", as_sample=False
+        )
+        assert sample_rel == f"旁白叙事/茉莉/{sample_path.name}"
+        assert cache_rel == f"MiniMax/茉莉/{cache_path.name}"
+        assert archive.resolve_generated(sample_rel, engine_key="minimax", label="MiniMax") == sample_path.resolve()
+        assert archive.resolve_generated(cache_rel, engine_key="minimax", label="MiniMax") == cache_path.resolve()
+        assert archive.resolve_generated("../../config.json", engine_key="minimax", label="MiniMax") is None
+        assert archive.resolve_generated("/etc/passwd", engine_key="minimax", label="MiniMax") is None
+
+    def test_synthesize_sample_in_scan_root_returns_playable_voice_audio_url(
+        self, client, library, demo_library: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from types import SimpleNamespace
+
+        library.save_folders([str(demo_library)])
+        voice = library.add_platform_voice("minimax", VoiceMeta(id="MX_SCAN", name="扫根音色"))
+        scan_folder = demo_library / "原神" / "胡桃"
+        # 模拟平台音色已绑定扫描根下的文件夹（不在 engine_root 内）
+        monkeypatch.setattr(library, "sample_folder", lambda _v: scan_folder)
+
+        synced: list[tuple[str, Path | None]] = []
+        original_sync = getattr(library, "sync_voice_samples", None)
+
+        def spy_sync(voice_id: str, folder: Path | None = None):
+            synced.append((voice_id, folder))
+            if callable(original_sync):
+                return original_sync(voice_id, folder)
+            return voice
+
+        monkeypatch.setattr(library, "sync_voice_samples", spy_sync, raising=False)
+
+        async def fake_synth(*_args, **_kwargs):
+            return SimpleNamespace(
+                audio=_wav(0.3),
+                format="wav",
+                engine="minimax",
+                cost_note="",
+                notes=(),
+                prep_notes=(),
+                subtitle_url="",
+            )
+
+        monkeypatch.setattr("app.api.sections.studio.gateway.synthesize", fake_synth)
+
+        resp = client.post(
+            "/api/v1/synthesize",
+            json={"engine": "minimax", "voice_id": voice.id, "text": "试听一下", "persist": "sample"},
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["audio_url"].startswith(f"/api/v1/audio/{voice.id.replace(':', '%3A')}/")
+        assert Path(body["saved_path"]).parent == scan_folder
+        assert synced == [(voice.id, scan_folder)]
+        if callable(original_sync):
+            assert client.get(body["audio_url"]).status_code == 200
+

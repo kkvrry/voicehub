@@ -19,6 +19,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from app.infra.atomic import write_bytes
 from app.infra.audioprobe import probe_duration
@@ -32,14 +33,18 @@ __all__ = [
     "cache_dir",
     "cache_root",
     "candidate_roots",
+    "canonical_root",
     "configured_dirs",
     "default_root",
     "discard_audio",
     "display_rel",
     "engine_root",
     "generated_cache_file",
+    "generated_url",
     "note_absorbed",
     "record_sample",
+    "rel_for_path",
+    "resolve_generated",
     "resolve_within",
     "safe_segment",
     "voice_dir",
@@ -151,19 +156,71 @@ def cache_dir(engine_key: str, label: str, voice_name: str, *, create: bool = Tr
     return _ensure(path) if create else path
 
 
+def canonical_root(engine_key: str, label: str, *, as_sample: bool = True) -> Path:
+    """生成产物的规范根目录：相对路径（``rel``）一律相对这一个根派生。
+
+    - 缓存（``as_sample=False``）：``cache_base()``（相对路径自带 ``<引擎 label>/``）；
+    - 样例（``as_sample=True``）：引擎配了自己的保存目录时就是它；没配时是
+      ``default_root()``（相对路径自带 ``<引擎 label>/``，不在外面再套一层）。
+    """
+    if not as_sample:
+        return cache_base()
+    custom = configured_dirs().get(engine_key, "")
+    return Path(custom) if custom else default_root()
+
+
 def generated_cache_file(name: str, label: str) -> Path | None:
     """``/api/v1/generated`` 给的那段相对路径，在缓存里指的是哪个文件。
 
-    缓存内容的相对路径**一律带引擎 label 前缀**（见 :func:`display_rel`），
+    缓存内容的相对路径**一律带引擎 label 前缀**（见 :func:`rel_for_path`），
     所以第一段必须对上：不校验的话，删某台引擎的产物就能顺着相对路径
     删到隔壁那条引擎的缓存里。越界、前缀不符、文件不在，都返回 ``None``。
     """
     base = cache_base().resolve()
     target = resolve_within(base, name)
-    if target is None:
+    if target is None or not target.is_file():
         return None
     parts = target.relative_to(base).parts
     return target if parts and parts[0] == safe_segment(label) else None
+
+
+def resolve_generated(
+    name: str,
+    *,
+    engine_key: str = "",
+    label: str = "",
+) -> Path | None:
+    """把 ``/api/v1/generated/{name}`` 解析成磁盘上的可读文件（防路径穿越）。
+
+    带 ``engine_key`` 时先查该引擎的规范样例根（自配目录或 ``default_root``）
+    与 ``cache_base()``，消除旧版在 ``cache_root`` / 默认 ``engine_root`` 上
+    多套一层 ``<label>`` 的无效探测；最后兜底其余候选根。
+    """
+    clean_key = str(engine_key or "").strip()
+    seen: set[Path] = set()
+
+    def _try_roots(roots: list[Path]) -> Path | None:
+        for root in roots:
+            try:
+                resolved = root.resolve()
+            except OSError:
+                continue
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            target = resolve_within(resolved, name)
+            if target is not None and target.is_file():
+                return target
+        return None
+
+    if clean_key:
+        hit = _try_roots([
+            canonical_root(clean_key, label or clean_key, as_sample=True),
+            cache_base(),
+        ])
+        if hit is not None:
+            return hit
+    return _try_roots(candidate_roots())
 
 
 def discard_audio(path: Path) -> None:
@@ -196,6 +253,66 @@ def candidate_roots() -> list[Path]:
 
 
 
+def rel_for_path(
+    target: Path,
+    engine_key: str = "",
+    label: str = "",
+    *,
+    as_sample: bool = True,
+    base_root: Path | None = None,
+) -> str:
+    """从**实际落盘路径**反推规范相对路径（POSIX 斜杠），禁止写后重拼。
+
+    优先相对 ``base_root`` 或该引擎的规范根目录（:func:`canonical_root`）；若路径落在
+    其他候选根（如全局目录或缓存目录）内，依次匹配 :func:`candidate_roots`；落在
+    用户扫描根等外部目录时回退 ``<音色目录>/<文件名>``。
+    """
+    try:
+        resolved_target = target.resolve()
+    except OSError:
+        resolved_target = target
+
+    def _match(root: Path) -> str | None:
+        try:
+            resolved_root = root.resolve()
+            if resolved_target.is_relative_to(resolved_root):
+                return resolved_target.relative_to(resolved_root).as_posix()
+        except OSError:
+            return None
+        return None
+
+    primary = (
+        base_root
+        if base_root is not None
+        else (
+            canonical_root(engine_key, label or engine_key, as_sample=as_sample)
+            if (engine_key or label or not as_sample)
+            else None
+        )
+    )
+    if primary is not None:
+        matched = _match(primary)
+        if matched is not None:
+            return matched
+    for root in candidate_roots():
+        matched = _match(root)
+        if matched is not None:
+            return matched
+    return (
+        f"{target.parent.name}/{target.name}"
+        if target.parent != target and target.parent.name
+        else target.name
+    )
+
+
+def generated_url(rel: str, engine_key: str = "") -> str:
+    """构造生成产物的统一访问地址（统一 ``quote(..., safe='/')``）。"""
+    clean = str(rel or "").replace("\\", "/").lstrip("/")
+    base = f"/api/v1/generated/{quote(clean, safe='/')}"
+    key = str(engine_key or "").strip()
+    return f"{base}?engine={quote(key, safe='')}" if key else base
+
+
 def display_rel(
     engine_key: str,
     label: str,
@@ -207,15 +324,14 @@ def display_rel(
 ) -> str:
     """界面上显示的那一段（``引擎/分组…/音色/文件`` 或 ``分组…/音色/文件``）。
 
-    配了引擎自己的保存目录时不套引擎名（那层目录本身就叫"XX 音色保存目录"）；
-    完整绝对路径另给。缓存内容（``as_sample=False``）无论如何都套引擎名，
-    ``/api/v1/generated`` 靠它找回。
+    委托 :func:`rel_for_path` 按真实目录布局派生，保证与落盘相对路径完全同源。
     """
-    voice = safe_segment(voice_name)
-    tail = "/".join([*(safe_segment(group) for group in groups), voice, filename])
-    if as_sample and configured_dirs().get(engine_key):
-        return tail
-    return f"{safe_segment(label)}/{tail}"
+    target_dir = (
+        voice_dir(engine_key, label, voice_name, create=False, groups=groups)
+        if as_sample
+        else cache_dir(engine_key, label, voice_name, create=False)
+    )
+    return rel_for_path(target_dir / filename, engine_key, label, as_sample=as_sample)
 
 
 def _param_text(value: Any) -> str:
@@ -376,12 +492,6 @@ def write_audio(
                 params=params,
                 origin={"voice_id": voice_id, "engine": engine_key} if voice_id else None,
             )
-            rel = (
-                f"{target_dir.name}/{target.name}"
-                if folder is not None
-                else display_rel(
-                    engine_key, label, voice_name, target.name, as_sample=as_sample, groups=groups
-                )
-            )
+            rel = rel_for_path(target, engine_key, label, as_sample=as_sample)
             return rel, target
     raise ArchiveError(f"写入 {target_dir} 的文件过多，请稍后重试。")

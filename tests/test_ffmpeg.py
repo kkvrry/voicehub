@@ -359,6 +359,37 @@ class TestAsciiStaging:
         source.write_bytes(b"RIFF" + b"\x00" * 240)
         assert ffmpeg.stage_ascii_path(source) != first
 
+    def test_reusing_an_old_copy_counts_as_a_use(self, tmp_path: Path, data_dir: Path) -> None:
+        """天天在用的副本不该一直停在"过期"那一档：命中就刷新 mtime。
+
+        否则每次并发转换触发的清扫都会把它当成最旧的一份删掉，而它可能正要被发给引擎。
+        """
+        source = tmp_path / "素材.wav"
+        source.write_bytes(b"RIFF" + b"\x00" * 120)
+        staged = ffmpeg.stage_ascii_path(source)
+        old = time.time() - 40 * 86400
+        os.utime(staged, (old, old))
+        assert ffmpeg.stage_ascii_path(source) == staged
+        assert time.time() - staged.stat().st_mtime < 60
+
+    def test_the_copy_is_stamped_now_not_when_the_source_was_made(
+        self, tmp_path: Path, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """副本按"刚生产出来"计时，不继承源文件的 mtime。
+
+        老素材（几年前录的）复制出来的副本，若跟着源文件的 mtime 走，一落地就满足
+        "超过保留天数"，紧接着的清扫正好把它收走——:func:`stage_ascii_path` 返回的
+        路径在引擎读到之前就没了，报 "not exists"。每过十分钟的第一句必中。
+        """
+        source = tmp_path / "旧素材.wav"
+        source.write_bytes(b"RIFF" + b"\x00" * 120)
+        old = time.time() - 900 * 86400
+        os.utime(source, (old, old))
+        monkeypatch.setattr(ffmpeg, "_SWEEPS", {})  # 让粘贴在同一次调用里的清扫真跑
+        staged = ffmpeg.stage_ascii_path(source)
+        assert staged.is_file(), "刚复制出来的副本不能被自己的清扫收走"
+        assert time.time() - staged.stat().st_mtime < 60
+
 
 class TestCacheRecycling:
     """派生产物能重建，但不回收就一直涨：一份 12 秒样例的 44.1k wav 约 1MB。
@@ -414,6 +445,12 @@ class TestCacheRecycling:
         assert result["removed"] == 0
         assert part.is_file()
 
+    def test_a_just_made_file_is_not_swept(self, data_dir: Path) -> None:
+        """扫帚跟在生产后面跑：刚落盘那份可能正被发给引擎，不能因为它"差一秒过期"收走。"""
+        fresh = self._make(data_dir, "refaudio-ascii", "now.wav", size=100, age=1)
+        result = ffmpeg.trim_cache(limit=1, max_age=1)
+        assert result["removed"] == 0
+        assert fresh.is_file()
 
     def test_the_policy_comes_from_settings(self, data_dir: Path) -> None:
         """不传参数时读设置里那两格；都填 0 = 一条规则都不启用。"""

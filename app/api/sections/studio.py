@@ -10,7 +10,6 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, Header, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
@@ -25,6 +24,7 @@ from app.api.views import (
     TextsIn,
     TranscribeIn,
     VocabIn,
+    _audio_url,
     _binary_audio,
     _fingerprint,
     _read_audio,
@@ -384,6 +384,9 @@ def register(router: APIRouter, service: LibraryService, version: str) -> None:
             raise ApiError(status=400, code="recording_required", message="没收到音频。")
         raw = await _read_audio(file)
         path = recordings.save(raw, Path(file.filename or "").suffix or ".wav")
+        from app.usecase import audio as audio_uc
+
+        audio_uc.forget()
         text = ""
         if transcribe is None:
             transcribe = asr.options().transcribe_recordings
@@ -621,12 +624,21 @@ def register(router: APIRouter, service: LibraryService, version: str) -> None:
                 # 各归各位，见 app.domain.placement）——与拉试听、克隆后试听同一处规则。
                 groups=placement.groups_of(voice.payload) if voice is not None else (),
             )
-            # 刚写进去的产物要立刻能列出来：产物索引按目录 mtime 缓存，这里主动作废这台引擎的。
+            # 刚写进去的产物要立刻能列出来：产物索引与历史索引一并主动作废。
             service.invalidate_generated(key)
+            from app.usecase import audio as audio_uc
+
+            audio_uc.forget()
+            if body.persist == "sample" and voice is not None:
+                sync_samples = getattr(service, "sync_voice_samples", None)
+                if callable(sync_samples):
+                    await asyncio.to_thread(sync_samples, voice.id, absolute.parent)
+                audio_url = _audio_url(voice.id, absolute.name)
+            else:
+                audio_url = archive.generated_url(rel, key)
             payload = {
                 **meta,
-                # 相对路径的归属由 engine 参数确定（每台引擎可配置各自的保存目录）。
-                "audio_url": f"/api/v1/generated/{quote(rel)}?engine={quote(key)}",
+                "audio_url": audio_url,
                 "saved_path": str(absolute),
                 "saved_rel": rel,
             }

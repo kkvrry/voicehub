@@ -919,3 +919,54 @@ class TestFillOnConnect:
         assert {"running", "done", "failed", "total"} <= set(body)
         assert client.post("/api/v1/asr/fill/cancel").json()["object"] == "asr_fill"
 
+    def test_platform_samples_are_covered_and_double_written_without_duplicates(
+        self, stub: _StubEngine, service, tmp_path: Path
+    ) -> None:
+        """平台音色样例（引擎保存目录 + 扫描根绑定目录）纳入自动补逐字稿，写回同时更新 voice.json 与 hub.db，且绑定目录不重复列两条。"""
+        from conftest import make_wav
+
+        from app.engines.base import VoiceMeta
+        from app.infra import archive
+        from app.infra.sidecar import Sidecar, read_sidecar, write_sidecar
+
+        # 1) 引擎保存目录里的平台样例
+        p1 = service.add_platform_voice("breeze_cloud", VoiceMeta(id="voc_asr", name="晓岚"))
+        wav_src = tmp_path / "s.wav"
+        make_wav(wav_src, seconds=0.4)
+        _rel, audio1 = archive.write_audio(
+            "breeze_cloud",
+            "BreezeTTS Cloud",
+            "voc_asr",
+            wav_src.read_bytes(),
+            fmt="wav",
+            voice_id=p1.id,
+        )
+        service.sync_voice_samples(p1.id, audio1.parent)
+
+        # 2) 扫描根里的绑定目录（同时存在隐藏 local 行 + 平台行，不得重复识别同一段音频）
+        root = tmp_path / "lib"
+        linked_dir = root / "MiniMax" / "MX_ASR"
+        make_wav(linked_dir / "sample.wav", seconds=0.4)
+        write_sidecar(
+            linked_dir,
+            Sidecar(origin={"voice_id": "minimax:MX_ASR", "engine": "minimax"}),
+        )
+        p2 = service.add_platform_voice("minimax", VoiceMeta(id="MX_ASR", name="林晚"))
+        service.save_folders([str(root)])
+
+        missing = service.missing_transcripts()
+        assert sorted(missing) == sorted([(p1.id, audio1.name), (p2.id, "sample.wav")])
+
+        stats = asr.fill_missing(service, limit=10)
+        assert stats == {"total": 2, "heard": 2, "written": 2, "failed": 0}
+        assert service.missing_transcripts() == []
+
+        # 双写校验：hub.db 与 voice.json 均已写入逐字稿
+        row1 = service._db.get_voice(p1.id, with_samples=True)
+        assert row1 is not None and row1.samples[0].text == _StubEngine.text
+        assert read_sidecar(audio1.parent).samples[audio1.name]["text"] == _StubEngine.text
+
+        row2 = service._db.get_voice(p2.id, with_samples=True)
+        assert row2 is not None and row2.samples[0].text == _StubEngine.text
+        assert read_sidecar(linked_dir).samples["sample.wav"]["text"] == _StubEngine.text
+

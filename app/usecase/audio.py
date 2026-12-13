@@ -18,9 +18,11 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import time
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -30,8 +32,9 @@ from app.domain import placement
 from app.domain.models import voice_id_for
 from app.engines.registry import list_engines
 from app.infra import archive, recordings, sidecar
-from app.infra.audioprobe import probe_duration_cached
+from app.infra.audioprobe import probe_duration_cached, probe_many
 from app.infra.config import load_config
+from app.infra.db import path_key
 from app.infra.loghub import CHANNEL
 from app.infra.sidecar import Sidecar, read_sidecar, write_sidecar
 from app.infra.trash import move_to_trash
@@ -42,10 +45,17 @@ __all__ = ["AudioError", "absorb", "discard", "index"]
 #: 文件名开头的时间戳（``20261111-144814-01.wav``）。取不到就用 mtime。
 _STAMP = re.compile(r"^(\d{8})-(\d{6})")
 
-#: 索引缓存。读盘成本随产物增长，而同一秒里界面会问两三次（列表、计数、引擎分组）。
-#: 只认「时间 + sidecar 写入次数」：写入动作自己会 :func:`forget`。
-_TTL = 5.0
-_CACHE: dict[str, Any] = {"at": 0.0, "revision": -1, "items": []}
+#: 索引缓存。读盘成本随产物增长，合成 / 录音 / 入库 / 删除都会主动 :func:`forget`，
+#: 同时比对 sidecar 写入版本与录音目录 mtime，缓存窗口可以放宽到 30 秒。
+_TTL = 30.0
+_CACHE: dict[str, Any] = {
+    "at": 0.0,
+    "revision": -1,
+    "rec_mtime": -1,
+    "lookup": None,
+    "service": None,
+    "items": [],
+}
 
 
 class AudioError(RuntimeError):
@@ -61,47 +71,200 @@ def forget() -> None:
     """丢掉索引缓存：写动作之后调一次，下一读立刻看到结果。"""
     _CACHE["at"] = 0.0
     _CACHE["revision"] = -1
+    _CACHE["rec_mtime"] = -1
+    _CACHE["lookup"] = None
+    _CACHE["service"] = None
 
 
 # -- 索引 --------------------------------------------------------------- #
 
 
-def _created(path: Path) -> int:
+def _created(path: Path, mtime: float | None = None) -> int:
     match = _STAMP.match(path.name)
     if match:
         try:
             return int(datetime.strptime(match.group(1) + match.group(2), "%Y%m%d%H%M%S").timestamp())
         except ValueError:
             pass
+    if mtime is not None:
+        return int(mtime)
     try:
         return int(path.stat().st_mtime)
     except OSError:
         return 0
 
 
-def _files(folder: Path) -> list[Path]:
-    """一个目录里的音频，新的在前（文件名带时间戳）。读不动当空。"""
+def _files_with_stats(folder: Path) -> list[tuple[Path, int, float]]:
+    """一个目录里的音频及其 ``(size, mtime)``，新的在前（单次 scandir）。读不动当空。"""
+    found: list[tuple[Path, int, float]] = []
     try:
-        return sorted(
-            (
-                path
-                for path in folder.iterdir()
-                if path.is_file() and path.suffix.lower() in archive.AUDIO_SUFFIXES
-            ),
-            key=lambda path: path.name,
-            reverse=True,
-        )
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                try:
+                    if not entry.is_file():
+                        continue
+                    if not entry.name.lower().endswith(archive.AUDIO_SUFFIXES):
+                        continue
+                    stat = entry.stat()
+                    found.append((Path(entry.path), stat.st_size, stat.st_mtime))
+                except OSError:
+                    continue
     except OSError:
         return []
+    found.sort(key=lambda item: item[0].name, reverse=True)
+    return found
 
 
-def _voice_name(folder: Path, side: Sidecar) -> str:
+def _voice_name(
+    folder: Path,
+    side: Sidecar,
+    *,
+    engine_key: str = "",
+    voice_id: str = "",
+    voice_names: Mapping[str, str] | None = None,
+) -> str:
+    """优先使用库内人类可读显示名（把平台目录 id 还原成人名），再退回 sidecar 与目录名。"""
+    if voice_names:
+        if voice_id and voice_names.get(voice_id):
+            return voice_names[voice_id]
+        if engine_key:
+            by_folder = voice_names.get(f"{engine_key}:{folder.name}")
+            if by_folder:
+                return by_folder
     return str(side.display or "").strip() or folder.name
 
 
-def _audio_url(kind: str, key: str, label: str, voice: str, name: str) -> str:
-    rel = archive.display_rel(key, label, voice, name, as_sample=kind == "gen")
-    return f"/api/v1/generated/{quote(rel, safe='/')}?engine={quote(key)}"
+def _audio_folders(root: Path) -> list[tuple[Path, list[tuple[Path, int, float]]]]:
+    """递归遍历 ``root`` 下直接含音频的目录，跳过纯分组父目录。
+
+    全程使用 ``os.scandir`` 一次拿齐文件与 ``(size, mtime)``，仅在遇到符号链接时
+    做 ``resolve`` 环防护，避免在千级目录上逐个触发 Windows ``Path.resolve()``。
+    """
+    found: list[tuple[Path, list[tuple[Path, int, float]]]] = []
+    seen_symlinks: set[Path] = set()
+    top: list[Path] = []
+    try:
+        with os.scandir(root) as entries:
+            for entry in entries:
+                try:
+                    if entry.is_dir():
+                        top.append(Path(entry.path))
+                except OSError:
+                    continue
+    except OSError:
+        return []
+    top.sort(key=lambda p: p.name)
+    stack: list[Path] = list(reversed(top))
+    while stack:
+        current = stack.pop()
+        files: list[tuple[Path, int, float]] = []
+        subdirs: list[Path] = []
+        try:
+            with os.scandir(current) as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_dir():
+                            if entry.is_symlink():
+                                resolved = Path(entry.path).resolve()
+                                if resolved in seen_symlinks:
+                                    continue
+                                seen_symlinks.add(resolved)
+                            subdirs.append(Path(entry.path))
+                        elif entry.is_file() and entry.name.lower().endswith(archive.AUDIO_SUFFIXES):
+                            stat = entry.stat()
+                            files.append((Path(entry.path), stat.st_size, stat.st_mtime))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+        if files:
+            files.sort(key=lambda item: item[0].name, reverse=True)
+            found.append((current, files))
+        if subdirs:
+            subdirs.sort(key=lambda p: p.name)
+            stack.extend(reversed(subdirs))
+    return found
+
+
+def _rel_prefix(root: Path, canon_root: Path) -> str | None:
+    """``root`` 相对规范根 ``canon_root`` 的一次计算前缀，免去循环内每文件 ``resolve``。"""
+    try:
+        rel = root.resolve().relative_to(canon_root.resolve()).as_posix()
+    except (OSError, ValueError):
+        return None
+    return "" if rel == "." else rel
+
+
+def _fill_durations(
+    records: list[tuple[dict[str, Any], Path, int, float, dict[str, Any]]],
+    *,
+    ffprobe: str,
+    duration_lookup: Callable[[Path], float] | None = None,
+    service: Any = None,
+) -> None:
+    """按库缓存（批量单连接）→ sidecar 备份（字节数校验）→ 并行 ffprobe 补齐时长，并回写库缓存。"""
+    if not records:
+        return
+    cached_map: dict[str, tuple[int, float, float]] = {}
+    if duration_lookup is None and service is not None:
+        batch_fn = getattr(service, "durations_of", None)
+        if callable(batch_fn):
+            try:
+                cached_map = batch_fn([path for _, path, _, _, _ in records]) or {}
+            except Exception:  # noqa: BLE001 - 查库异常不阻断列表扫描
+                cached_map = {}
+
+    pending: list[tuple[dict[str, Any], Path, int, float]] = []
+    to_remember: list[tuple[str, int, float, float]] = []
+
+    for item, path, size, mtime, sample in records:
+        if duration_lookup is not None:
+            try:
+                known = float(duration_lookup(path) or 0.0)
+            except Exception:  # noqa: BLE001 - 外部查库异常不阻断列表扫描
+                known = 0.0
+            if known > 0:
+                item["duration"] = known
+                continue
+        elif cached_map:
+            hit = cached_map.get(path_key(str(path)))
+            if hit is not None and hit[0] == size and hit[1] == mtime and hit[2] > 0:
+                item["duration"] = float(hit[2])
+                continue
+
+        recorded = sidecar.sample_duration(sample)
+        if recorded > 0:
+            expected_bytes = sidecar.sample_bytes(sample)
+            if expected_bytes > 0 and size == expected_bytes:
+                item["duration"] = recorded
+                if size > 0:
+                    to_remember.append((path_key(str(path)), size, mtime, recorded))
+                continue
+
+        pending.append((item, path, size, mtime))
+
+    if pending:
+        # 多条缺失时长走并行 probe_many；单条走带进程备忘的 probe_duration_cached。
+        if len(pending) == 1:
+            item, path, size, mtime = pending[0]
+            dur = probe_duration_cached(path, ffprobe_path=ffprobe)
+            item["duration"] = dur
+            if dur > 0 and size > 0:
+                to_remember.append((path_key(str(path)), size, mtime, dur))
+        else:
+            durations = probe_many([path for _, path, _, _ in pending], ffprobe_path=ffprobe)
+            for (item, path, size, mtime), dur in zip(pending, durations):
+                item["duration"] = dur
+                if dur > 0 and size > 0:
+                    to_remember.append((path_key(str(path)), size, mtime, dur))
+
+    if to_remember and service is not None:
+        remember_fn = getattr(service, "remember_durations", None)
+        if callable(remember_fn):
+            try:
+                remember_fn(to_remember)
+            except Exception as exc:  # noqa: BLE001 - 写回缓存失败不影响展示
+                CHANNEL.debug(f"历史页回写时长缓存失败：{exc}", source="audio")
 
 
 #: 这两项描述的是"生成这段音频时用了什么参考"，不是这条音频自己的属性：
@@ -139,92 +302,159 @@ def _engine_rows() -> list[tuple[str, str, str, Path]]:
     return rows
 
 
-def _generated_items() -> list[dict[str, Any]]:
+def _generated_items(
+    *,
+    records: list[tuple[dict[str, Any], Path, int, float, dict[str, Any]]],
+    voice_names: Mapping[str, str] | None = None,
+) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     for kind, key, label, root in _engine_rows():
         if not root.is_dir():
             continue
-        try:
-            folders = sorted(path for path in root.iterdir() if path.is_dir())
-        except OSError:
-            continue
-        for folder in folders:
+        as_sample = kind == "gen"
+        canon_root = archive.canonical_root(key, label, as_sample=as_sample)
+        prefix = _rel_prefix(root, canon_root)
+        for folder, files in _audio_folders(root):
             side = read_sidecar(folder)
-            for path in _files(folder):
+            voice_id = str(side.origin.get("voice_id") or "")
+            voice_name = _voice_name(
+                folder, side, engine_key=key, voice_id=voice_id, voice_names=voice_names
+            )
+            folder_rel = folder.relative_to(root).as_posix()
+            for path, size, mtime in files:
                 sample = side.samples.get(path.name) or {}
-                items.append(
-                    {
-                        "id": f"{kind}/{key}/{folder.name}/{path.name}",
-                        "source": "engine",
-                        "file": path.name,
-                        "path": str(path),
-                        "folder": str(folder),
-                        "url": _audio_url(kind, key, label, folder.name, path.name),
-                        "engine": label,
-                        "engine_key": key,
-                        "voice_name": _voice_name(folder, side),
-                        "voice_id": str(side.origin.get("voice_id") or ""),
-                        "text": str(sample.get("text") or ""),
-                        "emotion": str(sample.get("emotion") or ""),
-                        "params": _params(sample.get("params")),
-                        "params_map": dict(sample.get("params") or {}),
-                        "duration": float(sample.get("duration") or 0.0)
-                        or probe_duration_cached(path, ffprobe_path=load_config().ffprobe_path),
-                        "created": _created(path),
-                        "absorbed": list(sample.get("absorbed") or []),
-                    }
-                )
+                rel_from_root = f"{folder_rel}/{path.name}" if folder_rel != "." else path.name
+                if prefix is not None:
+                    rel_for_url = f"{prefix}/{rel_from_root}" if prefix else rel_from_root
+                else:
+                    rel_for_url = archive.rel_for_path(
+                        path, key, label, as_sample=as_sample, base_root=canon_root
+                    )
+                item = {
+                    "id": f"{kind}/{key}/{rel_from_root}",
+                    "source": "engine",
+                    "file": path.name,
+                    "path": str(path),
+                    "folder": str(folder),
+                    "url": archive.generated_url(rel_for_url, key),
+                    "engine": label,
+                    "engine_key": key,
+                    "voice_name": voice_name,
+                    "voice_id": voice_id,
+                    "text": str(sample.get("text") or ""),
+                    "emotion": str(sample.get("emotion") or ""),
+                    "params": _params(sample.get("params")),
+                    "params_map": dict(sample.get("params") or {}),
+                    "duration": 0.0,
+                    "created": _created(path, mtime=mtime),
+                    "absorbed": list(sample.get("absorbed") or []),
+                }
+                items.append(item)
+                records.append((item, path, size, mtime, sample))
     return items
 
 
-def _recording_items() -> list[dict[str, Any]]:
+def _recording_items(
+    *,
+    records: list[tuple[dict[str, Any], Path, int, float, dict[str, Any]]],
+) -> list[dict[str, Any]]:
     root = recordings.root(create=False)
     if not root.is_dir():
         return []
     side = read_sidecar(root)
     items: list[dict[str, Any]] = []
-    for path in _files(root):
+    for path, size, mtime in _files_with_stats(root):
         sample = side.samples.get(path.name) or {}
         # 内录的文件名由 loopback 决定（`内录-…`）；其余都是麦克风录音。
         source = "loopback" if path.name.startswith("内录") else "record"
-        items.append(
-            {
-                "id": f"rec/{path.name}",
-                "source": source,
-                "file": path.name,
-                "path": str(path),
-                "folder": str(root),
-                "url": f"/api/v1/recordings/{quote(path.name)}",
-                "engine": "",
-                "engine_key": "",
-                "voice_name": "",
-                "voice_id": "",
-                "text": str(sample.get("text") or ""),
-                "emotion": str(sample.get("emotion") or ""),
-                "params": [],
-                "params_map": {},
-                "duration": float(sample.get("duration") or 0.0)
-                or probe_duration_cached(path, ffprobe_path=load_config().ffprobe_path),
-                "created": _created(path),
-                "absorbed": list(sample.get("absorbed") or []),
-            }
-        )
+        item = {
+            "id": f"rec/{path.name}",
+            "source": source,
+            "file": path.name,
+            "path": str(path),
+            "folder": str(root),
+            "url": f"/api/v1/recordings/{quote(path.name)}",
+            "engine": "",
+            "engine_key": "",
+            "voice_name": "",
+            "voice_id": "",
+            "text": str(sample.get("text") or ""),
+            "emotion": str(sample.get("emotion") or ""),
+            "params": [],
+            "params_map": {},
+            "duration": 0.0,
+            "created": _created(path, mtime=mtime),
+            "absorbed": list(sample.get("absorbed") or []),
+        }
+        items.append(item)
+        records.append((item, path, size, mtime, sample))
     return items
 
 
-def _scan() -> list[dict[str, Any]]:
-    items = [*_generated_items(), *_recording_items()]
+def _recordings_mtime() -> int:
+    root = recordings.root(create=False)
+    try:
+        return root.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+def _voice_names_of(service: Any) -> dict[str, str]:
+    if service is None:
+        return {}
+    getter = getattr(service, "voice_display_names", None)
+    if not callable(getter):
+        return {}
+    try:
+        return dict(getter() or {})
+    except Exception:  # noqa: BLE001 - 查名失败退回目录名
+        return {}
+
+
+def _scan(
+    *,
+    duration_lookup: Callable[[Path], float] | None = None,
+    service: Any = None,
+) -> list[dict[str, Any]]:
+    ffprobe = load_config().ffprobe_path
+    voice_names = _voice_names_of(service)
+    records: list[tuple[dict[str, Any], Path, int, float, dict[str, Any]]] = []
+    items = [
+        *_generated_items(records=records, voice_names=voice_names),
+        *_recording_items(records=records),
+    ]
+    _fill_durations(records, ffprobe=ffprobe, duration_lookup=duration_lookup, service=service)
     items.sort(key=lambda item: item["created"], reverse=True)
     return items
 
 
-def scan() -> list[dict[str, Any]]:
+def scan(
+    *,
+    duration_lookup: Callable[[Path], float] | None = None,
+    service: Any = None,
+) -> list[dict[str, Any]]:
     """全量条目（带缓存）。写动作之后调 :func:`forget`。"""
     now = time.time()
-    if now - _CACHE["at"] < _TTL and _CACHE["revision"] == sidecar.revision():
+    rec_mtime = _recordings_mtime()
+    if (
+        now - _CACHE["at"] < _TTL
+        and _CACHE["revision"] == sidecar.revision()
+        and _CACHE.get("rec_mtime") == rec_mtime
+        and _CACHE.get("lookup") == duration_lookup
+        and _CACHE.get("service") is service
+    ):
         return _CACHE["items"]
-    items = _scan()
-    _CACHE.update({"at": now, "revision": sidecar.revision(), "items": items})
+    items = _scan(duration_lookup=duration_lookup, service=service)
+    _CACHE.update(
+        {
+            "at": now,
+            "revision": sidecar.revision(),
+            "rec_mtime": rec_mtime,
+            "lookup": duration_lookup,
+            "service": service,
+            "items": items,
+        }
+    )
     return items
 
 
@@ -245,9 +475,24 @@ def index(
     status: str = "",
     span: str = "",
     limit: int = 200,
+    duration_lookup: Callable[[Path], float] | None = None,
+    service: Any = None,
 ) -> dict[str, Any]:
     """按来源 / 引擎 / 入库状态 / 关键词筛出列表，连同左栏的计数一起给。"""
-    items = scan()
+    items = scan(duration_lookup=duration_lookup, service=service)
+    # 音色显示名可随时在音色库修改（平台音色改名不改 sidecar 版本），每次轻查同步一次最新名。
+    voice_names = _voice_names_of(service)
+    if voice_names:
+        for item in items:
+            if item["source"] != "engine":
+                continue
+            resolved = voice_names.get(item["voice_id"]) or (
+                voice_names.get(f"{item['engine_key']}:{Path(item['folder']).name}")
+                if item["engine_key"]
+                else ""
+            )
+            if resolved:
+                item["voice_name"] = resolved
     counts = {"all": len(items), "record": 0, "loopback": 0, "engine": 0}
     engines: dict[str, int] = {}
     for item in items:
@@ -421,6 +666,7 @@ def absorb(service: Any, ids: list[str], target: dict[str, Any]) -> list[dict[st
 
     done: list[dict[str, Any]] = []
     local_folders: list[Path] = []
+    platform_targets: dict[str, Path] = {}
     for row in rows:
         if folder is not None:
             target_folder, voice_obj = folder, None
@@ -431,11 +677,13 @@ def absorb(service: Any, ids: list[str], target: dict[str, Any]) -> list[dict[st
         # 归属只写给平台音色：本地音色的样例目录就是它自己的家，把自己的 id 写进
         # origin 会让扫描把它当成"某条平台音色的样例目录"而整条隐藏。
         origin = (
-            {"voice_id": target_voice, "engine": row["engine_key"]}
+            {"voice_id": target_voice, "engine": row["engine_key"] or voice_obj.source}
             if voice_obj is not None and not voice_obj.is_local
             else None
         )
-        if (voice_obj is None or voice_obj.is_local) and target_folder not in local_folders:
+        if voice_obj is not None and not voice_obj.is_local:
+            platform_targets[target_voice] = target_folder
+        elif target_folder not in local_folders:
             local_folders.append(target_folder)
         source = Path(row["path"])
         dest = _copy_into(target_folder, source)
@@ -456,6 +704,10 @@ def absorb(service: Any, ids: list[str], target: dict[str, Any]) -> list[dict[st
 
     forget()
     service.invalidate_generated()
+    sync_samples = getattr(service, "sync_voice_samples", None)
+    if callable(sync_samples):
+        for target_voice, target_folder in platform_targets.items():
+            sync_samples(target_voice, target_folder)
     for target_folder in local_folders:
         # 文件与 sidecar 都已落盘，索引当场跟上：入库完立刻可见，不需要再扫描。
         # 平铺根目录（每个文件一条音色）不归这条路管，交还后台扫描收尾。
@@ -496,15 +748,38 @@ def _resolve(item_id: str) -> Path:
     return target
 
 
-def discard(ids: list[str]) -> int:
+def discard(ids: list[str], *, service: Any = None) -> int:
     """把这几条音频移进回收站。生成物连 sidecar 记录一起摘；录音只有文件。"""
     removed = 0
-    for item_id in ids:
-        target = _resolve(item_id)
-        if item_id.startswith("rec/"):
-            move_to_trash(target)
-        else:
-            archive.discard_audio(target)
-        removed += 1
-    forget()
+    affected: dict[str, Path] = {}
+    try:
+        for item_id in ids:
+            target = _resolve(item_id)
+            if item_id.startswith("rec/"):
+                move_to_trash(target)
+            else:
+                if item_id.startswith("gen/"):
+                    origin_id = str(read_sidecar(target.parent).origin.get("voice_id") or "").strip()
+                    if origin_id:
+                        affected[origin_id] = target.parent
+                archive.discard_audio(target)
+            removed += 1
+    finally:
+        if removed:
+            forget()
+            if service is not None:
+                invalidate = getattr(service, "invalidate_generated", None)
+                if callable(invalidate):
+                    invalidate()
+                sync_samples = getattr(service, "sync_voice_samples", None)
+                if callable(sync_samples):
+                    for voice_id, folder in affected.items():
+                        try:
+                            voice = service.get_voice(voice_id)
+                        except LibraryError:
+                            voice = None
+                        if voice is not None and not voice.is_local:
+                            sync_samples(voice_id, folder)
+                        elif voice is not None:
+                            sync_samples(voice_id)
     return removed

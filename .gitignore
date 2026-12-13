@@ -46,6 +46,11 @@ packaging/vendor/
 # 助手的工作记忆与临时文件（不是项目源码）
 .workbuddy/
 
+# Swarm Forge 的架构知识图谱与执行契约（工具产物，不是项目源码；.agents/rules/ 才入库）
+.agents/wiki/
+.agents/specs/
+.agents/swarm-forge.json
+
 # Excel 锁文件（打开时生成 ~$xxx.xlsx）
 ~$*.xlsx
 ~$*.xls

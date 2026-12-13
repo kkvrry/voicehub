@@ -30,7 +30,16 @@ from app.infra.sidecar import (
     sample_duration,
 )
 
-__all__ = ["FoundVoice", "walk_root"]
+__all__ = [
+    "COVER_NAMES",
+    "FileFacts",
+    "FoundVoice",
+    "dir_stamp",
+    "list_dir",
+    "read_list_file",
+    "sample_text",
+    "walk_root",
+]
 
 #: 样例文本的清单文件名（``音频名|文本`` 每行一条，GPT-SoVITS 通行格式）。
 _LIST_FILES: tuple[str, ...] = ("list.txt", "esd.list", "metadata.txt")
@@ -73,7 +82,7 @@ class FoundVoice:
     sidecar: Sidecar = field(default_factory=Sidecar)
 
 
-def _list_dir(folder: Path) -> tuple[FileFacts, list[str]]:
+def list_dir(folder: Path) -> tuple[FileFacts, list[str]]:
     """列一层目录：文件事实 + 子目录名（**一次 scandir，两边共用**）。
 
     读不动（权限 / 设备拔了）给空表——与"这里没有音色"同一个结果，不报错。
@@ -97,10 +106,14 @@ def _list_dir(folder: Path) -> tuple[FileFacts, list[str]]:
     return files, subdirs
 
 
-def _stamp(files: FileFacts, names: Iterable[str]) -> str:
+_list_dir = list_dir
+
+
+def dir_stamp(files: FileFacts, names: Iterable[str] | None = None) -> str:
     """这些文件的指纹。名字也进摘要：改名 / 换文件同样算"动过"。"""
     digest = hashlib.sha1()
-    for name in names:
+    keys = sorted(files) if names is None else names
+    for name in keys:
         facts = files.get(name)
         if facts is None:
             continue
@@ -110,7 +123,10 @@ def _stamp(files: FileFacts, names: Iterable[str]) -> str:
     return digest.hexdigest()
 
 
-def _read_list_file(folder: Path, files: FileFacts) -> dict[str, str]:
+_stamp = dir_stamp
+
+
+def read_list_file(folder: Path, files: FileFacts) -> dict[str, str]:
     """读清单文件：``音频名|文本``（有些语料用 ``音频名|文本|说话人``，只取前两段）。"""
     for name in _LIST_FILES:
         if name not in files:
@@ -124,14 +140,17 @@ def _read_list_file(folder: Path, files: FileFacts) -> dict[str, str]:
         for line in lines:
             parts = line.split("|")
             if len(parts) >= 2 and parts[0].strip():
-                # 键原样收（「开心.wav」「开心」「/abs/path/开心.wav」都有），匹配见 _sample_text。
+                # 键原样收（「开心.wav」「开心」「/abs/path/开心.wav」都有），匹配见 sample_text。
                 table[parts[0].strip()] = parts[1].strip()
         if table:
             return table
     return {}
 
 
-def _sample_text(folder: Path, audio: str, listed: dict[str, str], files: FileFacts) -> str:
+_read_list_file = read_list_file
+
+
+def sample_text(folder: Path, audio: str, listed: dict[str, str], files: FileFacts) -> str:
     """样例文本的文件来源：同名 .txt → list 清单（sidecar 覆盖在更上层，不在这里）。"""
     stem = audio.rsplit(".", 1)[0]
     if f"{stem}.txt" in files:
@@ -145,6 +164,9 @@ def _sample_text(folder: Path, audio: str, listed: dict[str, str], files: FileFa
         if listed.get(key):
             return listed[key]
     return ""
+
+
+_sample_text = sample_text
 
 
 def _backup_durations(side: Sidecar) -> dict[str, tuple[float, int]]:
@@ -242,6 +264,10 @@ def walk_root(
     ) -> None:
         path = folder / name
         if cache is None:
+            # 读序统一：即便未传 hub.db 缓存，也先认字节数校验通过的 voice.json 备份，最后才起 ffprobe。
+            if backup is not None and backup[1] == facts[0] and facts[0] > 0:
+                sample["duration"] = backup[0]
+                return
             sample["duration"] = probe_duration(path, ffprobe_path=ffprobe_path) or (
                 backup[0] if backup else 0.0
             )

@@ -3,21 +3,22 @@
        点它按那条相对路径的前缀筛，子层跟着收进来。**只有目录才是节点**——直接放在
        扫描根那一层的音色不属于任何节点，点根那一行就能看到它们。
 
-       层级只靠两样东西说清：缩进 + 父节点那一列贯穿整组的竖轨。行内不再各自画线——
-       那样每行的线段长短不一，同级看着就参差。 -->
+       层级靠两样东西说清：缩进 + 一道贯穿本行、末位收口的竖轨。竖轨由**每一行自己**
+       画一段（见 theme.css 的 `.has-rail`），所以线的起止永远落在行的边界上。 -->
   <div class="tree-branch">
     <div
-      class="tree-item sub tree-node"
-      :class="{ active: isActive, 'is-empty': !node.count }"
-      :style="{ '--indent': indent + 'px' }"
+      class="tree-item sub tree-node has-rail"
+      :class="{ active: isActive, 'is-empty': !node.count, 'is-last': isLast }"
+      :style="{ '--indent': indent + 'px', '--rail-x': railX + 'px' }"
       @click="pick"
     >
-      <!-- 图标列永远占位（18px），分类这一层一般不放图标——层级由缩进与竖轨说清；
-           只有「设计音色」那一类例外：它不是平台分类，是多出来的一组，留一枚标记。 -->
+      <!-- 分类也是文件夹：与扫描根同一枚图标，只是不填色——填色留给"来源行"。
+           「设计音色」那一类例外：它不是平台分类，是多出来的一组，留自己的标记。 -->
       <span class="tree-icon">
         <span v-if="node.name === designDir" class="design-mark" aria-hidden="true">
           <SlidersHorizontal :size="12" :stroke-width="1.8" />
         </span>
+        <Folder v-else :size="14" :stroke-width="1.8" class="tree-folder sub" aria-hidden="true" />
       </span>
       <span class="tree-name">{{ node.name }}</span>
       <button
@@ -33,20 +34,19 @@
       </button>
       <span class="count">{{ node.count }}</span>
     </div>
-    <!-- 竖轨画在这一层的**容器**上：从父节点图标中心起，一线到底。子级再有自己的
-         子文件夹也不会把它打断（那一层的轨在更靠右的一列，另起一条）。 -->
     <div
       v-if="hasChildren && !collapsed"
       class="tree-children"
       :style="{ '--rail-x': indent + iconHalf + 'px' }"
     >
       <CategoryNode
-        v-for="child in children"
+        v-for="(child, index) in children"
         :key="child.path"
         :node="child"
         :root="root"
         :depth="depth + 1"
         :kind="kind"
+        :is-last="index === children.length - 1"
       />
     </div>
   </div>
@@ -55,7 +55,7 @@
 <script setup>
 // @ts-check
 import { computed, ref } from 'vue'
-import { ChevronRight, SlidersHorizontal } from 'lucide-vue-next'
+import { ChevronRight, Folder, SlidersHorizontal } from 'lucide-vue-next'
 import { store, actions } from '../store'
 import { designDir } from './designDir'
 
@@ -68,6 +68,8 @@ const props = defineProps({
   depth: { type: Number, default: 1 },
   /** 这一层挂在哪种来源下：本地扫描根（``local``）或某台引擎的平台音色（``platform``）。 */
   kind: { type: String, default: 'local' },
+  /** 同层里的最后一个：竖轨到这里只画到中线，收口。 */
+  isLast: { type: Boolean, default: false },
 })
 
 const isActive = computed(() => {
@@ -88,6 +90,8 @@ const collapsed = ref(false)
 const indent = computed(() => 30 + props.depth * 18)
 /** 图标列的一半：子级竖轨正好落在父节点图标中心。 */
 const iconHalf = 9
+/** 本行的竖轨：落在**父行**图标中心，也就是本行图标列再往左一格。 */
+const railX = computed(() => indent.value - iconHalf)
 
 /** 点整行：选中这一类；有子级时顺带展开 / 收起（折角在右侧，去够它更费事）。 */
 function pick() {

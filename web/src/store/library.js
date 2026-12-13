@@ -46,7 +46,7 @@ function currentQuery() {
 function hasCategory(node, name) {
   return (node.children || []).some(
     /** @param {any} child */
-    (child) => child.name === name || hasCategory(child, name)
+    (child) => (child.path || child.name) === name || hasCategory(child, name)
   )
 }
 
@@ -141,6 +141,7 @@ export async function loadVoices(options = {}) {
   try {
     let query = currentQuery()
     let [pair, tree] = await Promise.all([fetchPair(query), withTree ? fetchTree() : null])
+    if (seq !== loadSeq) return
     let { voices, cloud } = pair
     // 标签是跟着范围走的：在 MiMo 下选了「活泼」，换到某个本地分类后这枚标签
     // 在那里根本不存在——列表空着、标签栏里也没有它，看上去像"这里没有音色"。

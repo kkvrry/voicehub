@@ -453,36 +453,54 @@ def scan_counter(monkeypatch):
 
 
 class TestGeneratedIndexCache:
-    """产物索引按「根目录 mtime + TTL」缓存。
+    """产物索引缓存与首页零读盘契约。
 
-    列表接口每次都要知道"引擎保存目录里有哪些产物"，原来每次都 iterdir 全目录 +
-    逐文件夹读 sidecar；规模上来后这是主要成本。缓存必须能**立刻**反映新产物，
-    所以写盘后主动失效，新目录也会改根 mtime 立刻重建。
+    - ``list_voices()`` 纯查 ``hub.db``（零磁盘遍历、零 ``read_sidecar``、零 ``ffprobe``、零 ``load_config``）；
+    - ``_generated_index()`` 按「根目录 mtime + TTL」缓存，写盘主动失效、新目录立刻重建。
     """
 
-    def test_the_second_list_reuses_the_index(
-        self, service, demo_library: Path, generated_output, scan_counter
+    def test_list_voices_does_zero_disk_io(
+        self, service, demo_library: Path, generated_output, scan_counter, monkeypatch
     ):
-        service.save_folders([str(demo_library)])  # 库里有本地音色，列表才会去挂引擎产物
-        service.list_voices()
-        first = len(scan_counter)
-        assert first >= 1
-        service.list_voices()
-        service.list_voices()
-        assert len(scan_counter) == first  # 后两次全部命中缓存
+        import app.usecase.library as library_module
 
-    def test_invalidation_forces_a_rescan(
-        self, service, demo_library: Path, generated_output, scan_counter
-    ):
         service.save_folders([str(demo_library)])
-        service.list_voices()
-        before = len(scan_counter)
-        service.invalidate_generated()
-        service.list_voices()
-        assert len(scan_counter) == before + 1
+        scan_counter.clear()
 
-    def test_a_new_output_folder_is_visible_on_the_next_list(self, service, generated_output):
-        """新目录会改根 mtime——不必等 TTL 过期，下一次列表就该看到。"""
+        def forbid_sidecar(*_args, **_kwargs):
+            raise AssertionError("list_voices() 不允许逐条读 voice.json")
+
+        def forbid_config(*_args, **_kwargs):
+            raise AssertionError("list_voices() 不允许循环 load_config()")
+
+        def forbid_probe(*_args, **_kwargs):
+            raise AssertionError("list_voices() 不允许起 ffprobe")
+
+        monkeypatch.setattr(library_module, "read_sidecar", forbid_sidecar)
+        monkeypatch.setattr(library_module, "load_config", forbid_config)
+        monkeypatch.setattr(library_module, "probe_duration_cached", forbid_probe)
+
+        listed = service.list_voices()
+        assert len(listed) == 4
+        assert scan_counter == []
+
+    def test_generated_index_reuses_cache_and_invalidation_forces_rescan(
+        self, service, generated_output, scan_counter
+    ):
+        engine, _root = generated_output
+        service._generated_index(engine.key)
+        first = len(scan_counter)
+        assert first == 1
+        service._generated_index(engine.key)
+        service._generated_index(engine.key)
+        assert len(scan_counter) == first
+
+        service.invalidate_generated(engine.key)
+        service._generated_index(engine.key)
+        assert len(scan_counter) == first + 1
+
+    def test_a_new_output_folder_is_visible_on_the_next_index(self, service, generated_output):
+        """新目录会改根 mtime——不必等 TTL 过期，下一次索引就该看到。"""
         from conftest import make_wav
 
         engine, root = generated_output
@@ -614,3 +632,352 @@ class TestPlatformSamplesApi:
         detail = client.get(f"/api/v1/voices/{card['id']}").json()
         assert detail["folder"] == str(folder)
         assert detail["samples"][0]["file"] == "20261017-180614-01.wav"
+
+
+class TestPlatformSampleUnification:
+    """平台音色样例与 hub.db / voice.json 统一架构契约。"""
+
+    def test_sync_voice_samples_persists_into_db_and_survives_refresh(
+        self, service, tmp_path: Path
+    ) -> None:
+        from conftest import make_wav
+
+        from app.engines.base import VoiceMeta
+        from app.infra import archive
+
+        voice = service.add_platform_voice(
+            "breeze_cloud", VoiceMeta(id="voc_1", name="晓岚", category="旁白叙事")
+        )
+        raw_wav = tmp_path / "src.wav"
+        make_wav(raw_wav, seconds=0.5)
+        _rel, written = archive.write_audio(
+            "breeze_cloud",
+            "BreezeTTS Cloud",
+            "voc_1",
+            raw_wav.read_bytes(),
+            fmt="wav",
+            voice_id=voice.id,
+            text="你好世界",
+            groups=("旁白叙事",),
+        )
+        synced = service.sync_voice_samples(voice.id, written.parent)
+        assert synced is not None
+        assert synced.folder == str(written.parent)
+        assert synced.main_sample == written.name
+        assert synced.sample_count == 1
+        assert service.duration_of(written) == pytest.approx(0.5, abs=0.05)
+
+        # 纯查 hub.db（list_voices）即可见 folder / main_sample / sample_count，且不生重复 local 行
+        listed = service.list_voices(source="breeze_cloud")
+        assert len(listed) == 1
+        assert listed[0].folder == str(written.parent)
+        assert listed[0].main_sample == written.name
+        assert listed[0].sample_count == 1
+        assert service.list_voices(source="local") == []
+
+        # 刷新平台元数据（import_platform_voices / add_platform_voice）严禁清空已有 folder/samples
+        service.import_platform_voices(
+            "breeze_cloud",
+            (VoiceMeta(id="voc_1", name="晓岚新版", category="旁白叙事"),),
+        )
+        after_import = service._db.get_voice(voice.id, with_samples=True)
+        assert after_import is not None
+        assert after_import.display == "晓岚新版"
+        assert after_import.folder == str(written.parent)
+        assert after_import.main_sample == written.name
+        assert [s.file for s in after_import.samples] == [written.name]
+
+        # update_voice 也不得抹掉 samples
+        service.update_voice(voice.id, {"description": "更新描述"})
+        after_edit = service._db.get_voice(voice.id, with_samples=True)
+        assert after_edit is not None
+        assert after_edit.description == "更新描述"
+        assert [s.file for s in after_edit.samples] == [written.name]
+
+    def test_platform_sample_mutations_double_write_sidecar_and_db(
+        self, service, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from conftest import make_wav
+
+        import app.usecase.library as library_module
+        from app.engines.base import VoiceMeta
+        from app.infra import archive
+        from app.infra.sidecar import read_sidecar
+
+        voice = service.add_platform_voice("minimax", VoiceMeta(id="MX_9", name="林晚"))
+        wav_a = tmp_path / "a.wav"
+        wav_b = tmp_path / "b.wav"
+        make_wav(wav_a, seconds=0.4)
+        make_wav(wav_b, seconds=0.8)
+
+        _rel, first = archive.write_audio(
+            "minimax", "MiniMax", "MX_9", wav_a.read_bytes(), fmt="wav", voice_id=voice.id
+        )
+        service.sync_voice_samples(voice.id, first.parent)
+
+        # update_sample 双写 voice.json 与 hub.db
+        service.update_sample(voice.id, first.name, {"text": "首句台词", "emotion": "开心"})
+        db_row = service._db.get_voice(voice.id, with_samples=True)
+        assert db_row is not None
+        assert db_row.folder == str(first.parent)
+        assert db_row.samples[0].text == "首句台词"
+        assert read_sidecar(first.parent).samples[first.name]["text"] == "首句台词"
+
+        # add_sample 允许有本地目录的平台音色，双写且不产生重复 local 行
+        added = service.add_sample(
+            voice.id, wav_b, name=first.name, params={"step": "denoise"}, seconds=0.8
+        )
+        assert added.file.endswith(".wav")
+        assert service.list_voices(source="local") == []
+        db_after_add = service._db.get_voice(voice.id, with_samples=True)
+        assert db_after_add is not None
+        assert len(db_after_add.samples) == 2
+
+        # set_main_sample 双写 voice.json 与 hub.db
+        service.set_main_sample(voice.id, added.file)
+        assert service._db.get_voice(voice.id, with_samples=False).main_sample == added.file
+        assert read_sidecar(first.parent).main_sample == added.file
+
+        # replace_sample_audio 双写 voice.json、hub.db 与 probe_cache
+        monkeypatch.setattr(library_module, "move_to_trash", lambda p: Path(p).unlink())
+        service.replace_sample_audio(voice.id, first.name, wav_b, params={"trim": "1"}, seconds=0.8)
+        db_after_replace = service._db.get_voice(voice.id, with_samples=True)
+        assert db_after_replace is not None
+        by_file = {s.file: s for s in db_after_replace.samples}
+        assert by_file[first.name].duration == pytest.approx(0.8, abs=0.01)
+        assert service.duration_of(first) == pytest.approx(0.8, abs=0.01)
+
+        # delete_sample 双写 voice.json 与 hub.db
+        service.delete_sample(voice.id, added.file)
+        db_after_del = service._db.get_voice(voice.id, with_samples=True)
+        assert db_after_del is not None
+        assert [s.file for s in db_after_del.samples] == [first.name]
+        assert db_after_del.main_sample == first.name
+
+    def test_scan_and_get_voice_self_heal_legacy_platform_samples(
+        self, service, tmp_path: Path
+    ) -> None:
+        from conftest import make_wav
+
+        from app.engines.base import VoiceMeta
+        from app.infra import archive
+
+        # 1) 历史遗留平台行无 folder，但引擎保存目录已有音频 → scan() 自动入库
+        v1 = service.add_platform_voice("minimax", VoiceMeta(id="OLD_1", name="旧一"))
+        wav = tmp_path / "s.wav"
+        make_wav(wav, seconds=0.3)
+        _rel, p1 = archive.write_audio(
+            "minimax", "MiniMax", "OLD_1", wav.read_bytes(), fmt="wav", voice_id=v1.id
+        )
+        assert service._db.get_voice(v1.id, with_samples=False).folder == ""
+        service.scan()
+        assert service.list_voices(source="local") == []
+        row1 = service._db.get_voice(v1.id, with_samples=True)
+        assert row1 is not None and row1.folder == str(p1.parent)
+        assert [s.file for s in row1.samples] == [p1.name]
+
+        # 2) 未触发 scan 时，首次 get_voice() 对单条懒自愈入库
+        v2 = service.add_platform_voice("minimax", VoiceMeta(id="OLD_2", name="旧二"))
+        _rel, p2 = archive.write_audio(
+            "minimax", "MiniMax", "OLD_2", wav.read_bytes(), fmt="wav", voice_id=v2.id
+        )
+        assert service._db.get_voice(v2.id, with_samples=False).folder == ""
+        healed = service.get_voice(v2.id)
+        assert healed.folder == str(p2.parent)
+        assert service._db.get_voice(v2.id, with_samples=False).folder == str(p2.parent)
+
+    def test_duration_read_order_prefers_db_then_sidecar_then_ffprobe(
+        self, service, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from app.engines.base import VoiceMeta
+        from app.infra import audioprobe
+        from app.infra.db import path_key
+        from app.infra.sidecar import Sidecar, read_sidecar, write_sidecar
+
+        calls: list[Path] = []
+        monkeypatch.setattr(audioprobe, "_resolve_ffprobe", lambda configured: "ffprobe")
+        monkeypatch.setattr(
+            audioprobe,
+            "_ffprobe_duration",
+            lambda path, _ffprobe: calls.append(path) or 7.25,
+        )
+
+        voice = service.add_platform_voice("minimax", VoiceMeta(id="ORD_1", name="顺序"))
+        folder = tmp_path / "ord"
+        folder.mkdir()
+        audio = folder / "20261213-120000-01.mp3"
+        audio.write_bytes(b"mp3-bytes")
+        stat = audio.stat()
+
+        # 1) hub.db probe_cache 优先于 voice.json 与 ffprobe
+        write_sidecar(
+            folder,
+            Sidecar(
+                origin={"voice_id": voice.id, "engine": "minimax"},
+                samples={audio.name: {"duration": 3.5, "bytes": stat.st_size}},
+            ),
+        )
+        service._db.remember_durations([(path_key(str(audio)), stat.st_size, stat.st_mtime, 4.5)])
+        synced = service.sync_voice_samples(voice.id, folder)
+        assert synced is not None and synced.samples[0].duration == 4.5
+        assert calls == []
+
+        # 2) hub.db 未命中时走 voice.json（字节数匹配）并回填 probe_cache，不起 ffprobe
+        audio2 = folder / "20261213-120000-02.mp3"
+        audio2.write_bytes(b"second-mp3")
+        stat2 = audio2.stat()
+        write_sidecar(
+            folder,
+            Sidecar(
+                origin={"voice_id": voice.id, "engine": "minimax"},
+                samples={
+                    audio.name: {"duration": 3.5, "bytes": stat.st_size},
+                    audio2.name: {"duration": 5.5, "bytes": stat2.st_size},
+                },
+            ),
+        )
+        synced = service.sync_voice_samples(voice.id, folder)
+        assert synced is not None
+        by_file = {s.file: s.duration for s in synced.samples}
+        assert by_file[audio2.name] == 5.5
+        assert service.duration_of(audio2) == 5.5
+        assert calls == []
+
+        # 3) 两处均未命中时走 ffprobe，并双写回 voice.json 与 hub.db
+        audio3 = folder / "20261213-120000-03.mp3"
+        audio3.write_bytes(b"third-mp3")
+        synced = service.sync_voice_samples(voice.id, folder)
+        assert synced is not None
+        by_file = {s.file: s.duration for s in synced.samples}
+        assert by_file[audio3.name] == 7.25
+        assert len(calls) == 1
+        assert service.duration_of(audio3) == 7.25
+        side_after = read_sidecar(folder)
+        assert side_after.samples[audio3.name]["duration"] == 7.25
+        assert side_after.samples[audio3.name]["bytes"] == audio3.stat().st_size
+
+    def test_multi_folder_platform_samples_consolidate_with_collision_rename(
+        self, service, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """多目录平台音色合并搬迁：同名文件顺延改名、sidecar 合并、次目录清理，且不重复写库。"""
+        from conftest import make_wav
+
+        from app.engines.base import VoiceMeta
+        from app.infra import archive
+        from app.infra.sidecar import Sidecar, read_sidecar, write_sidecar
+
+        voice = service.add_platform_voice("minimax", VoiceMeta(id="Arrogant_Miss", name="原名"))
+        primary = archive.voice_dir("minimax", "MiniMax", "Arrogant_Miss", create=True)
+        secondary = archive.voice_dir("minimax", "MiniMax", "嚣张小姐", create=True)
+
+        make_wav(primary / "20261213-111459-01.wav", seconds=0.4)
+        write_sidecar(
+            primary,
+            Sidecar(
+                origin={"voice_id": voice.id, "engine": "minimax"},
+                samples={"20261213-111459-01.wav": {"text": "第一句"}},
+            ),
+        )
+        make_wav(secondary / "20261213-111459-01.wav", seconds=0.5)
+        write_sidecar(
+            secondary,
+            Sidecar(
+                origin={"voice_id": voice.id, "engine": "minimax"},
+                samples={"20261213-111459-01.wav": {"text": "第二句"}},
+            ),
+        )
+
+        service.scan()
+        detail = service.get_voice(voice.id)
+        assert detail.folder == str(primary)
+        assert detail.sample_count == 2
+        by_file = {s.file: s for s in detail.samples}
+        assert set(by_file) == {"20261213-111459-01.wav", "20261213-111459-01-2.wav"}
+        assert by_file["20261213-111459-01.wav"].text == "第一句"
+        assert by_file["20261213-111459-01-2.wav"].text == "第二句"
+        assert not secondary.exists()
+        merged_side = read_sidecar(primary)
+        assert merged_side.samples["20261213-111459-01-2.wav"]["text"] == "第二句"
+
+        # 合并后连续读详情不得触发任何数据库写操作
+        writes: list[object] = []
+        original_update = service._db.update_voices_samples
+
+        def spy_update(entries):
+            writes.append(list(entries))
+            return original_update(entries)
+
+        monkeypatch.setattr(service._db, "update_voices_samples", spy_update)
+        for _ in range(5):
+            assert service.get_voice(voice.id).sample_count == 2
+        assert writes == []
+
+    def test_unmerged_multi_folder_fallback_does_not_rewrite_db_on_get_voice(
+        self, service, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """多目录合并遇 OSError 走兜底时，连续多次 get_voice 比对联合指纹后不再重复重写 SQLite。"""
+        from conftest import make_wav
+
+        import app.usecase.library as library_module
+        from app.engines.base import VoiceMeta
+        from app.infra import archive
+        from app.infra.sidecar import Sidecar, write_sidecar
+
+        voice = service.add_platform_voice("minimax", VoiceMeta(id="Locked_One", name="锁定"))
+        dir_a = archive.voice_dir("minimax", "MiniMax", "Locked_One", create=True)
+        dir_b = archive.voice_dir("minimax", "MiniMax", "锁定", create=True)
+        make_wav(dir_a / "a.wav", seconds=0.4)
+        make_wav(dir_b / "b.wav", seconds=0.5)
+        for fld in (dir_a, dir_b):
+            write_sidecar(fld, Sidecar(origin={"voice_id": voice.id, "engine": "minimax"}))
+
+        # 模拟次目录文件被占用无法搬迁
+        monkeypatch.setattr(
+            library_module.shutil,
+            "move",
+            lambda *_a, **_kw: (_ for _ in ()).throw(OSError("busy")),
+        )
+        service.scan()
+        assert service.get_voice(voice.id).sample_count == 2
+
+        writes: list[object] = []
+        original_update = service._db.update_voices_samples
+
+        def spy_update(entries):
+            writes.append(list(entries))
+            return original_update(entries)
+
+        monkeypatch.setattr(service._db, "update_voices_samples", spy_update)
+        for _ in range(5):
+            assert service.get_voice(voice.id).sample_count == 2
+        assert writes == []
+
+    def test_relocate_samples_merges_collisions_when_target_exists(self, service) -> None:
+        """平台改分类搬迁时目标目录已存在且有同名音频：顺延改名合并、不丢文件、清理旧目录。"""
+        from conftest import make_wav
+
+        from app.engines.base import VoiceMeta
+        from app.infra import archive
+        from app.infra.sidecar import Sidecar, read_sidecar, write_sidecar
+
+        service.add_platform_voice(
+            "minimax",
+            VoiceMeta(id="MOV_1", name="迁移", category="旧组", archive_path=("旧组",)),
+        )
+        old_dir = archive.voice_dir("minimax", "MiniMax", "MOV_1", create=True, groups=("旧组",))
+        new_dir = archive.voice_dir("minimax", "MiniMax", "MOV_1", create=True, groups=("新组",))
+        make_wav(old_dir / "same.wav", seconds=0.4)
+        write_sidecar(old_dir, Sidecar(samples={"same.wav": {"text": "旧组台词"}}))
+        make_wav(new_dir / "same.wav", seconds=0.5)
+        write_sidecar(new_dir, Sidecar(samples={"same.wav": {"text": "新组台词"}}))
+
+        service.import_platform_voices(
+            "minimax",
+            (VoiceMeta(id="MOV_1", name="迁移", category="新组", archive_path=("新组",)),),
+        )
+        assert not old_dir.exists()
+        assert (new_dir / "same.wav").is_file()
+        assert (new_dir / "same-2.wav").is_file()
+        side = read_sidecar(new_dir)
+        assert side.samples["same.wav"]["text"] == "新组台词"
+        assert side.samples["same-2.wav"]["text"] == "旧组台词"

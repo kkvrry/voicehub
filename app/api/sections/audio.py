@@ -38,7 +38,13 @@ def register(router: APIRouter, service: LibraryService, version: str) -> None:
         已经入库到哪几条音色（写在各目录的 sidecar 里，不是另建的状态）。
         """
         return audio_uc.index(
-            source=source, engine=engine, q=q, status=status, span=span, limit=limit
+            source=source,
+            engine=engine,
+            q=q,
+            status=status,
+            span=span,
+            limit=limit,
+            service=service,
         )
 
     @router.post("/audio/absorb", summary="入库到音色", tags=["audio"])
@@ -58,7 +64,7 @@ def register(router: APIRouter, service: LibraryService, version: str) -> None:
     def delete_audio(body: AudioDeleteIn) -> dict[str, Any]:
         """生成物连 sidecar 记录一起摘；录音只有文件。均可从回收站还原。"""
         try:
-            removed = audio_uc.discard(body.ids)
+            removed = audio_uc.discard(body.ids, service=service)
         except audio_uc.AudioError as exc:
             raise _as_api_error(exc) from exc
         return {"object": "delete", "removed": removed}

@@ -241,3 +241,23 @@ def test_synthesize_refuses_before_calling_the_engine() -> None:
     else:  # pragma: no cover - 没报错就是漏了
         raise AssertionError("应当拒绝")
     assert calls == []
+
+
+def test_engines_for_voices_matches_single_voice_matrix(monkeypatch) -> None:
+    """批量判定与逐条判定在所有音色形态下严格一致。"""
+    monkeypatch.setattr(engines_uc, "active_engines", lambda: ENGINES)
+    voices = [
+        _local(sample=True),
+        _local(sample=False),
+        _platform("preset_only", sample=False),
+        _platform("preset_only", sample=True),
+        _platform("clone_capable", sample=True),
+        _platform("unknown_engine", sample=True),
+        _platform("unknown_engine", sample=False),
+        _clone(),
+        _designed(),
+        _saved_design(),
+    ]
+    batched = engines_uc.engines_for_voices(voices)
+    single = [engines_uc._engines_for(ENGINES, voice) for voice in voices]
+    assert batched == single

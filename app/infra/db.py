@@ -1,9 +1,13 @@
-"""SQLite 索引（``hub.db``）——可随时重建的派生物。
+"""SQLite 索引（``hub.db``）——运行期统一高速查询中心（可由 ``voice.json`` 与磁盘重建）。
 
-- 本地音色的元数据源头是 sidecar，这里只是索引，重扫时本地行增量重写
-  （``scan_stamp`` 对得上的整条跳过，见 ``LibraryService.scan``）；
-- ``hidden`` / ``favorite`` 是服务级偏好（不进 sidecar），重扫时按 id 保留；
-- 平台音色没有文件夹，重扫不动；
+- 本地音色与拥有本地样例目录的平台音色共用同一份索引：``voices.folder``、
+  ``voices.main_sample``、``voices.cover``、``samples`` 与 ``probe_cache`` 全部落库，
+  首页列表纯查 ``hub.db``（零磁盘遍历、零逐条读 sidecar、零 ffprobe）；
+- ``voice.json`` 是随目录迁移/重建的便携备份源，读序统一为
+  ``hub.db → voice.json（字节数校验）→ ffprobe/ASR``；
+- ``hidden`` / ``favorite`` 是服务级偏好（本地音色同时备份在 sidecar），重扫时按 id 保留；
+- 平台音色刷新元数据时保留已有 ``folder`` / ``cover`` / ``main_sample`` / ``samples``，
+  重扫时增量同步其本地样例目录（``scan_stamp`` 对得上的跳过）；
 - ``probe_cache`` 只服务时长（路径 + 指纹 → 时长），删掉无数据损失，只是重扫全量重量；
 - ``idempotency`` 是合成与克隆的幂等键登记：有效期内重复提交直接返回首次结果，
   防止按量计费引擎因网络重试重复扣费。过期记录在写入时清理。
@@ -107,17 +111,26 @@ _MIGRATIONS: tuple[tuple[str, str, str], ...] = (
 )
 
 
+#: 平台样例统一入库后的库版本号（存在 SQLite 内置 ``PRAGMA user_version``，不新建表）。
+#: 老库（version < 2）若已有 ``folder = ''`` 的平台行，启动时触发一次后台同步把磁盘样例入库。
+_SCHEMA_VERSION = 2
+
 #: 「这条本地行不是一条独立的本地音色，而是某条平台音色的样例目录」。
 #:
 #: 归属写在目录的 ``voice.json``（``origin.voice_id``），扫描时落进 ``origin_id``。
 #: 这样的行仍留在库里（它的样例、时长、指纹都还有用），但**不再单独列出来**：
-#: 界面按那条平台音色显示（见 ``LibraryService._with_generated``）。平台行已经不在库里
-#: （引擎卸载 / 音色删了）时它照旧当本地音色出现——那句 ``IN (SELECT id FROM voices)``
-#: 就是这条退路。``origin_id != voices.id`` 排除自己指着自己：本地音色的目录就是它
-#: 自己的家，不是任何人的样例目录（历史数据里有过这样的坏账，查询层一并挡住）。
+#: 界面按那条平台音色显示。平台行已经不在库里（引擎卸载 / 音色删了）时它照旧当本地
+#: 音色出现——那句 ``IN (SELECT id FROM voices)`` 就是这条退路。``origin_id != voices.id``
+#: 排除自己指着自己：本地音色的目录就是它自己的家，不是任何人的样例目录。
 _LINKED_LOCAL = (
     "NOT (source = 'local' AND origin_id != '' AND origin_id != voices.id"
     " AND origin_id IN (SELECT id FROM voices))"
+)
+
+#: 同 :data:`_LINKED_LOCAL`，供表别名为 ``v`` 的 JOIN 查询复用（如 :meth:`HubDB.samples_without_text`）。
+_LINKED_LOCAL_V = (
+    "NOT (v.source = 'local' AND v.origin_id != '' AND v.origin_id != v.id"
+    " AND v.origin_id IN (SELECT id FROM voices))"
 )
 
 
@@ -151,6 +164,24 @@ _VOICE_UPSERT = (
     " age=excluded.age, language=excluded.language, tags=excluded.tags,"
     " description=excluded.description, folder=excluded.folder,"
     " cover=excluded.cover, main_sample=excluded.main_sample,"
+    " payload=excluded.payload, origin_id=excluded.origin_id,"
+    " updated_at=excluded.updated_at"
+)
+
+#: 仅更新元数据（``with_samples=False``）：绝不清空库里已同步好的本地样例目录、封面与主样例。
+_VOICE_UPSERT_META = (
+    "INSERT INTO voices (id, source, name, display, category, gender, age, language,"
+    " tags, description, folder, cover, main_sample, payload, origin_id, hidden,"
+    " favorite, updated_at)"
+    " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    " ON CONFLICT(id) DO UPDATE SET source=excluded.source, name=excluded.name,"
+    " display=excluded.display, category=excluded.category, gender=excluded.gender,"
+    " age=excluded.age, language=excluded.language, tags=excluded.tags,"
+    " description=excluded.description,"
+    " folder=CASE WHEN excluded.folder != '' THEN excluded.folder ELSE voices.folder END,"
+    " cover=CASE WHEN excluded.cover != '' THEN excluded.cover ELSE voices.cover END,"
+    " main_sample=CASE WHEN excluded.main_sample != '' THEN excluded.main_sample"
+    " ELSE voices.main_sample END,"
     " payload=excluded.payload, origin_id=excluded.origin_id,"
     " updated_at=excluded.updated_at"
 )
@@ -413,9 +444,10 @@ class HubDB:
     def _migrate(conn: sqlite3.Connection) -> bool:
         """给已经存在的表补上后来才加的列（见 :data:`_MIGRATIONS`）。
 
-        返回"索引需要重建一次"。``origin_id`` 是新加的那一列：它的值只能从
-        每个文件夹的 sidecar 读出来，而增量扫描会整条复用指纹对得上的旧行——
-        不清掉指纹，老库永远拿不到归属，那 16 个平台音色就一直"没有可以播的"。
+        返回"索引需要重建一次"：
+        - 刚补上 ``origin_id`` 列时，清掉本地行指纹以便重读 sidecar；
+        - 从旧版本升级（``user_version < _SCHEMA_VERSION``）且库里存在尚未同步目录的
+          平台行时，请求一次后台同步把引擎保存目录里的样例落入 ``hub.db``。
         """
         added: set[str] = set()
         for table, column, ddl in _MIGRATIONS:
@@ -423,10 +455,21 @@ class HubDB:
             if column not in have:
                 conn.execute(ddl)
                 added.add(column)
-        if "origin_id" not in added:
-            return False
-        conn.execute("UPDATE voices SET scan_stamp = '' WHERE source = ?", (SOURCE_LOCAL,))
-        return True
+        rebuild = False
+        if "origin_id" in added:
+            conn.execute("UPDATE voices SET scan_stamp = '' WHERE source = ?", (SOURCE_LOCAL,))
+            rebuild = True
+        version_row = conn.execute("PRAGMA user_version").fetchone()
+        version = int(version_row[0]) if version_row else 0
+        if version < _SCHEMA_VERSION:
+            has_unsynced_platform = conn.execute(
+                "SELECT 1 FROM voices WHERE source != ? AND folder = '' LIMIT 1",
+                (SOURCE_LOCAL,),
+            ).fetchone()
+            if has_unsynced_platform is not None:
+                rebuild = True
+            conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
+        return rebuild
 
     def _connect(self) -> sqlite3.Connection:
         # 每个操作一条连接、各自读写：撞锁时等一会儿，别立刻抛 "database is locked"。
@@ -540,6 +583,32 @@ class HubDB:
                 )
             }
 
+    def platform_stamps(self) -> dict[str, str]:
+        """平台音色上次同步本地样例目录留下的目录指纹（``id → stamp``）。"""
+        with self._connect() as conn:
+            return {
+                row["id"]: row["scan_stamp"] or ""
+                for row in conn.execute(
+                    "SELECT id, scan_stamp FROM voices WHERE source != ?", (SOURCE_LOCAL,)
+                )
+            }
+
+    def get_voice_stamp(self, voice_id: str) -> str:
+        """单条音色上次同步时的目录指纹；不存在或未同步 = 空串。"""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT scan_stamp FROM voices WHERE id = ?", (voice_id,)
+            ).fetchone()
+        return str(row["scan_stamp"] or "") if row is not None else ""
+
+    def set_voice_stamp(self, voice_id: str, stamp: str) -> None:
+        """单独更新目录指纹（改 sidecar 后同步指纹，避免下次访问重复读盘）。"""
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE voices SET scan_stamp = ?, updated_at = ? WHERE id = ?",
+                (stamp, time.time(), voice_id),
+            )
+
     def local_voices(self) -> dict[str, Voice]:
         """本机音色连同样例（``id → Voice``）——扫描时比对指纹、命中就整条复用。"""
         with self._connect() as conn:
@@ -550,6 +619,24 @@ class HubDB:
             for row in conn.execute(
                 "SELECT s.* FROM samples s JOIN voices v ON v.id = s.voice_id"
                 " WHERE v.source = ? ORDER BY s.file",
+                (SOURCE_LOCAL,),
+            ):
+                samples.setdefault(row["voice_id"], []).append(_sample_from_row(row))
+        return {
+            row["id"]: _row_to_voice(row, tuple(samples.get(row["id"], ())))
+            for row in rows
+        }
+
+    def platform_voices(self) -> dict[str, Voice]:
+        """平台音色连同样例（``id → Voice``）——扫描时增量同步其本地样例目录用。"""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM voices WHERE source != ?", (SOURCE_LOCAL,)
+            ).fetchall()
+            samples: dict[str, list[Sample]] = {}
+            for row in conn.execute(
+                "SELECT s.* FROM samples s JOIN voices v ON v.id = s.voice_id"
+                " WHERE v.source != ? ORDER BY s.file",
                 (SOURCE_LOCAL,),
             ):
                 samples.setdefault(row["voice_id"], []).append(_sample_from_row(row))
@@ -571,27 +658,98 @@ class HubDB:
                 rows,
             )
 
-    def upsert_voice(self, voice: Voice, *, with_samples: bool = True) -> None:
+    def upsert_voice(
+        self, voice: Voice, *, with_samples: bool = True, stamp: str | None = None
+    ) -> None:
         """插/更一条（编辑元数据、平台音色登记都走它）。"""
-        self.upsert_voices([voice], with_samples=with_samples)
+        stamps = {voice.id: stamp} if stamp is not None else None
+        self.upsert_voices([voice], with_samples=with_samples, stamps=stamps)
 
-    def upsert_voices(self, voices: Iterable[Voice], *, with_samples: bool = True) -> None:
+    def upsert_voices(
+        self,
+        voices: Iterable[Voice],
+        *,
+        with_samples: bool = True,
+        stamps: Mapping[str, str] | None = None,
+    ) -> None:
         """插/更一批，**一条事务**。
 
         WAL 下每次提交都要 fsync，逐条提交时五千条平台清单要等十几秒；整批一次提交
         是毫秒级。整批也是全有全无：中途失败不留半批。
+
+        :param with_samples: ``False`` 时仅更新音色元数据，**保留**已有 ``folder`` /
+            ``cover`` / ``main_sample`` 且不动 ``samples`` 表（刷新平台清单必须传 ``False``）。
         """
         rows = list(voices)
         if not rows:
             return
         with self._connect() as conn:
-            conn.executemany(_VOICE_UPSERT, [_voice_args(voice) for voice in rows])
+            sql = _VOICE_UPSERT if with_samples else _VOICE_UPSERT_META
+            conn.executemany(sql, [_voice_args(voice) for voice in rows])
+            if stamps:
+                conn.executemany(
+                    "UPDATE voices SET scan_stamp = ? WHERE id = ?",
+                    [(stamp, voice_id) for voice_id, stamp in stamps.items()],
+                )
             if not with_samples:
                 return
             conn.executemany("DELETE FROM samples WHERE voice_id = ?", [(v.id,) for v in rows])
             samples = [row for voice in rows for row in _sample_args(voice)]
             if samples:
                 conn.executemany(_SAMPLE_INSERT, samples)
+
+    def update_voice_samples(
+        self,
+        voice_id: str,
+        *,
+        folder: str,
+        cover: str,
+        main_sample: str,
+        samples: Iterable[Sample],
+        stamp: str = "",
+    ) -> None:
+        """仅同步一条音色的本地样例目录、封面、主样例、样例列表与指纹，不动音色元数据。"""
+        self.update_voices_samples([(voice_id, folder, cover, main_sample, tuple(samples), stamp)])
+
+    def update_voices_samples(
+        self,
+        entries: Iterable[tuple[str, str, str, str, tuple[Sample, ...], str]],
+    ) -> None:
+        """批量同步一批音色的本地样例数据（单事务）：
+        每项为 ``(voice_id, folder, cover, main_sample, samples, stamp)``。
+        """
+        rows = list(entries)
+        if not rows:
+            return
+        now = time.time()
+        with self._connect() as conn:
+            conn.executemany(
+                "UPDATE voices SET folder = ?, cover = ?, main_sample = ?,"
+                " scan_stamp = ?, updated_at = ? WHERE id = ?",
+                [
+                    (folder, cover, main_sample, stamp, now, voice_id)
+                    for voice_id, folder, cover, main_sample, _samples, stamp in rows
+                ],
+            )
+            conn.executemany(
+                "DELETE FROM samples WHERE voice_id = ?",
+                [(voice_id,) for voice_id, *_rest in rows],
+            )
+            sample_rows = [
+                (
+                    voice_id,
+                    s.file,
+                    s.text,
+                    s.emotion,
+                    json.dumps(list(s.tags), ensure_ascii=False),
+                    _params_to_json(s.params),
+                    s.duration,
+                )
+                for voice_id, _folder, _cover, _main, sample_list, _stamp in rows
+                for s in sample_list
+            ]
+            if sample_rows:
+                conn.executemany(_SAMPLE_INSERT, sample_rows)
 
     def set_prefs(self, voice_id: str, *, hidden: bool | None, favorite: bool | None) -> None:
         """改服务级偏好，只动传入的两个字段。"""
@@ -723,6 +881,54 @@ class HubDB:
                 )
             }
 
+    def duration_of(self, path: Path) -> float:
+        """这一个文件量过的时长；没记录 / 指纹对不上 = ``0.0``。
+
+        与 :meth:`duration_cache` 同一判据（大小 + mtime），只是**按单条查**：
+        列表与详情只问某一条音色的几段音频，读全表反而不划算。扫描顺手量过的
+        文件（引擎保存目录里的生成样例也在其中）因此不必再起一次 ffprobe。
+        """
+        try:
+            stat = path.stat()
+        except OSError:
+            return 0.0
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT duration FROM probe_cache WHERE path = ? AND size = ? AND mtime = ?",
+                (path_key(str(path)), stat.st_size, stat.st_mtime),
+            ).fetchone()
+        return float(row["duration"]) if row is not None else 0.0
+
+    def durations_for_paths(self, paths: Iterable[Path]) -> dict[str, tuple[int, float, float]]:
+        """批量查一批路径在 ``probe_cache`` 中的 ``path_key → (size, mtime, duration)``。
+
+        历史页一次要查上千条音频：逐条开连接会消耗数秒，整表 ``duration_cache()``
+        又要拉十几万行；按 500 条分片在单条连接里 ``IN`` 查只需几毫秒。
+        """
+        keys = list(dict.fromkeys(path_key(str(path)) for path in paths))
+        if not keys:
+            return {}
+        out: dict[str, tuple[int, float, float]] = {}
+        with self._connect() as conn:
+            for start in range(0, len(keys), 500):
+                chunk = keys[start : start + 500]
+                marks = ",".join("?" * len(chunk))
+                for row in conn.execute(
+                    f"SELECT path, size, mtime, duration FROM probe_cache"
+                    f" WHERE size > 0 AND path IN ({marks})",
+                    chunk,
+                ):
+                    out[row["path"]] = (row["size"], row["mtime"], row["duration"])
+        return out
+
+    def voice_display_names(self) -> dict[str, str]:
+        """``voice_id → 显示名（display or name）``。供历史页把平台音色目录 id 还原成人名。"""
+        with self._connect() as conn:
+            return {
+                row["id"]: str(row["display"] or "").strip() or str(row["name"] or "")
+                for row in conn.execute("SELECT id, display, name FROM voices")
+            }
+
     def get_voice(self, voice_id: str, *, with_samples: bool = True) -> Voice | None:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM voices WHERE id = ?", (voice_id,)).fetchone()
@@ -795,7 +1001,8 @@ class HubDB:
         sql = (
             "SELECT s.voice_id, s.file, v.folder FROM samples s"
             " JOIN voices v ON v.id = s.voice_id"
-            " WHERE TRIM(COALESCE(s.text, '')) = '' AND COALESCE(v.folder, '') != ''"
+            f" WHERE TRIM(COALESCE(s.text, '')) = '' AND COALESCE(v.folder, '') != ''"
+            f" AND {_LINKED_LOCAL_V}"
             " ORDER BY v.source, v.name, s.file"
         )
         args: list[Any] = []

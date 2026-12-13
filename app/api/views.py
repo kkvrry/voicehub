@@ -603,9 +603,18 @@ def _voice_description(voice: Voice) -> str:
 
 
 def _voice_out(
-    voice: Voice, *, with_samples: bool = False, engine: dict[str, Any] | None = None
+    voice: Voice,
+    *,
+    with_samples: bool = False,
+    engine: dict[str, Any] | None = None,
+    engines: list[str] | None = None,
 ) -> dict[str, Any]:
-    """序列化。显示名回落由 domain 的 ``shown_name`` 负责，这里不重复判断。"""
+    """序列化。显示名回落由 domain 的 ``shown_name`` 负责，这里不重复判断。
+
+    :param engine: 这条音色的来源徽标（由 ``LibraryService.voice_origins`` 算好）。
+    :param engines: 这条音色能落到哪几台引擎。列表接口**整页一次算好**再传进来——
+        逐条问的话，四千行列表要为每行读一遍配置。
+    """
     out: dict[str, Any] = {
         "object": "voice",
         "id": voice.id,
@@ -634,7 +643,7 @@ def _voice_out(
         ),
         "sample_count": voice.sample_count or len(voice.samples),
         # 这条音色能落到哪些引擎：前端照它摆选项，不自己按能力推一遍。
-        "engines": engines_for_voice(voice),
+        "engines": engines if engines is not None else engines_for_voice(voice),
         "cover_url": _cover_url(voice),
         "avatar_generated": voice.cover.startswith("avatar."),
         "has_cover": bool(voice.cover),

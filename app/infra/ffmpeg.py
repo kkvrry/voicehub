@@ -255,6 +255,10 @@ _CACHE_FOLDERS = ("refaudio", "refaudio-ascii")
 _LEGACY_FOLDERS = ("asr",)
 #: 两次清扫之间至少隔这么久：清扫要逐个 stat，不该跟着每次转换走。
 _SWEEP_INTERVAL = 600.0
+#: 刚产出的文件在这段时间内不回收。清扫就贴在一次生产的尾巴上跑（见
+#: :func:`_maybe_trim`），而那份新产物此刻可能正被这次或别的线程的请求发给引擎；
+#: 收走它，引擎那边只会回一句 "not exists"，用户看到的是"第一句总失败"。
+_TRIM_GRACE = 120.0
 
 _SWEEPS: dict[str, float] = {}
 _SWEEP_LOCK = threading.Lock()
@@ -295,6 +299,7 @@ def trim_cache(
 
     两条规则独立：超过 ``max_age`` 的一律删，其余按 mtime 从旧到新删到总量不超
     ``limit``。删不掉的不算错——正被引擎读、正被 ffmpeg 写的文件会报占用，跳过就是。
+    刚产出不到 ``_TRIM_GRACE`` 秒的也不删：它可能正在被某个请求发出去。
     """
     config = load_config()
     if limit is None:
@@ -309,6 +314,9 @@ def trim_cache(
     total = sum(size for _, size, _ in files)
     removed = freed = 0
     for mtime, size, path in files:
+        if now - mtime < _TRIM_GRACE:
+            # 列表按 mtime 升序，后面只会更新：刚到期的这批可能正在用，一并放过。
+            break
         stale = age_cap is not None and now - mtime > age_cap
         over = size_cap is not None and total > size_cap
         if not stale and not over:
@@ -385,6 +393,9 @@ def stage_ascii_path(source: Path) -> Path:
 
     名字取源文件指纹：源一变名字就变，不会读到旧副本。**不转码**——需要转换时
     调用方已经先转过一道了，这里再转会把两件事混在一起。
+
+    返回的路径保证在调用方读它之前还在：新手那份按产出时间计时（不继承源文件），
+    命中的那份顺手刷新 mtime（算一次使用），都不进"刚过期该收走"那一档。
     """
     suffix = source.suffix or ".wav"
     target = _ascii_staging_dir() / f"ref-{_source_digest(source)}{suffix}"
@@ -393,11 +404,22 @@ def stage_ascii_path(source: Path) -> Path:
     except OSError:
         same = False
     if same:
-        return target
+        # 命中缓存也算"用过了"：回收按 mtime 排新旧，不刷新的话一份天天在用的副本会
+        # 一直停在"过期"那一档，任何一个并发转换触发的清扫都能在它被读之前收走它。
+        try:
+            os.utime(target, None)
+            return target
+        except OSError:
+            pass  # 刚被别的清扫收走：往下重新复制一份
     # 临时文件 + 改名：并发下不会读到半份文件（与 to_wav 同一套写法）。
+    #
+    # **不连 mtime 一起抄**（``copy2`` 会）：缓存按 mtime 判过期，而源素材可能是几年
+    # 前录的。继承过去，刚复制出来的副本一落地就满足"超过保留天数"，紧接着的
+    # :func:`_maybe_trim` 正好把它收走——函数把路径返回给调用方，引擎去读时已经是
+    # "not exists"。产物的 mtime 说的是"它什么时候被生产出来"，与源文件的来路无关。
     scratch = _scratch_for(target)
     try:
-        shutil.copy2(source, scratch)
+        shutil.copyfile(source, scratch)
         _publish(scratch, target)
     finally:
         scratch.unlink(missing_ok=True)

@@ -216,6 +216,10 @@ input, select, textarea { font: inherit; color: inherit; }
 }
 /* 筛选后的个数跟着标题走：**它会随着筛选实时变**，所以不能写进静态文案里 */
 .result-count { font-size: 12px; font-weight: 400; color: var(--sh-text-4); }
+/* 重查中：计数旁一颗 11px 的转圈。列表本身不动（见 VoiceGrid）。 */
+.result-count { display: inline-flex; align-items: center; gap: 4px; }
+.result-busy { color: var(--sh-accent); animation: result-spin 900ms linear infinite; }
+@keyframes result-spin { to { transform: rotate(360deg); } }
 /* 标题后那颗「全部播放」：整份列表排成一条队列，按屏幕上的顺序放。
    它是标题的一部分（同一行里的一颗钮），所以自己居中、不撑着行高。 */
 .lib-play {
@@ -307,9 +311,6 @@ input, select, textarea { font: inherit; color: inherit; }
   display: grid; gap: 14px;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
 }
-/* 重查期间列表**留在原地**，只做一点点淡化（慢请求才加，见 VoiceGrid 的 180ms 门槛）。
-   换成整块「加载中」就等于把几百张卡卸掉重建，滚动位置也跟着丢。 */
-.grid-stack.is-refreshing { opacity: .55; transition: opacity .15s ease; }
 
 /* 空状态：一张小而完整的玻璃卡。图标先说"为什么空"，一句话说清下一步。 */
 .empty {
@@ -1787,11 +1788,11 @@ html[data-avatar-shape='square'] :is(.synth-rail .rail-cover, .card .cover, .car
    它说清"这些音色是这台引擎的、存在这儿"，所以与上面那些扫描根一样是可点的来源行，
    但要挂引擎图标（18px，见 .engine-icon）而不是 📁。 */
 .tree-item.engine-dir { gap: 6px; }
-.tree-item.engine-dir .engine-label { color: var(--text-soft); }
+.tree-item.engine-dir:not(.active) .engine-label { color: var(--text-soft); }
 /* 插件已经不在了的那一行：**看着就比真引擎淡**——它点开的不是面板。
    别做得太隐形：它是"那些音色还在这儿"的唯一入口（且带「已卸载」徽标）。 */
 .tree-item.orphan { gap: 6px; }
-.tree-item.orphan .engine-label { color: var(--muted); }
+.tree-item.orphan:not(.active) .engine-label { color: var(--muted); }
 .tree-item.orphan .badge.platform { opacity: 0.75; }
 
 /* 通知：**页面中部偏上**的一颗半透明气泡，圆角、轻薄，不挡内容。

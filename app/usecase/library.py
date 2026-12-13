@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import threading
@@ -30,11 +31,11 @@ from app.domain.models import (
     platform_voice_id,
     voice_id_for,
 )
-from app.domain.scanner import main_sample_of, relative_category
+from app.domain.scanner import DEFAULT_MARKS, emotion_of, main_sample_of, relative_category
 from app.engines.base import KIND_LABELS, VoiceMeta
 from app.engines.registry import list_engines
 from app.infra import archive, sidecar
-from app.infra.audioprobe import probe_duration_cached
+from app.infra.audioprobe import probe_duration_cached, probe_many
 from app.infra.config import load_config, update_config
 from app.infra.db import HubDB, path_key
 from app.infra.duration_cache import DurationCache
@@ -42,12 +43,22 @@ from app.infra.loghub import CHANNEL
 from app.infra.sidecar import (
     Sidecar,
     read_sidecar,
+    sample_bytes,
     sample_duration,
     sample_params,
     write_sidecar,
 )
 from app.infra.trash import TrashError, move_to_trash
-from app.infra.walker import FoundVoice, walk_root
+from app.infra.walker import (
+    COVER_NAMES,
+    FileFacts,
+    FoundVoice,
+    dir_stamp,
+    list_dir,
+    read_list_file,
+    sample_text,
+    walk_root,
+)
 from app.usecase.engines import EngineConfigError, engine_entries, require_engine
 
 __all__ = [
@@ -279,6 +290,222 @@ def _design_prompt_sync(voice: Voice, description: Any) -> dict[str, Any]:
     if text != str(payload.get("design_prompt") or "").strip():
         payload["design_prompt"] = text
     return payload
+
+
+def _platform_main_sample(
+    audio_names: list[str], *, side_main: str = "", stored_main: str = ""
+) -> str:
+    """平台音色主样例判定：sidecar 指定 → 库内已有 → 默认标记 → 最新生成的（时间戳最大）。"""
+    if not audio_names:
+        return ""
+    if side_main and side_main in audio_names:
+        return side_main
+    if stored_main and stored_main in audio_names:
+        return stored_main
+    for mark in DEFAULT_MARKS:
+        for name in audio_names:
+            stem = name.lower().rsplit(".", 1)[0]
+            if stem == mark or stem.startswith((mark + "_", mark + "-")):
+                return name
+    return audio_names[-1]
+
+
+def _combined_folder_stamp(folder_facts: list[tuple[Path, FileFacts]]) -> str:
+    """一个或多个音色目录的联合指纹：单目录直接复用 ``walker.dir_stamp``。"""
+    if not folder_facts:
+        return ""
+    if len(folder_facts) == 1:
+        return dir_stamp(folder_facts[0][1])
+    digest = hashlib.sha1()
+    for folder, facts in sorted(folder_facts, key=lambda pair: path_key(str(pair[0]))):
+        digest.update(
+            f"{path_key(str(folder))}\x00{dir_stamp(facts)}\n".encode("utf-8", "surrogateescape")
+        )
+    return digest.hexdigest()
+
+
+def _write_sidecar_durations(
+    folder: Path, side: Sidecar, measured: Mapping[str, tuple[float, int]]
+) -> None:
+    """把刚用 ffprobe 量出的 ``(duration, bytes)`` 回写进目录的 ``voice.json``。"""
+    if not measured:
+        return
+    entries = {key: dict(value) for key, value in side.samples.items()}
+    changed = False
+    for name, (seconds, size) in measured.items():
+        if seconds <= 0 or size <= 0:
+            continue
+        rounded = round(float(seconds), 3)
+        entry = dict(entries.get(name) or {})
+        if sample_duration(entry) == rounded and sample_bytes(entry) == size:
+            continue
+        entry["duration"] = rounded
+        entry["bytes"] = int(size)
+        entries[name] = entry
+        changed = True
+    if not changed:
+        return
+    write_sidecar(
+        folder,
+        Sidecar(
+            gender=side.gender,
+            age=side.age,
+            language=side.language,
+            tags=side.tags,
+            description=side.description,
+            display=side.display,
+            main_sample=side.main_sample,
+            favorite=side.favorite,
+            hidden=side.hidden,
+            samples=entries,
+            origin=side.origin,
+        ),
+    )
+
+
+def _unique_target(folder: Path, filename: str) -> Path:
+    """目标目录里找一个不重名的路径：没冲突用原名，冲突则顺延 ``<stem>-2<ext>``、``-3``…"""
+    candidate = folder / filename
+    if not candidate.exists():
+        return candidate
+    stem = Path(filename).stem
+    suffix = Path(filename).suffix
+    serial = 2
+    while True:
+        candidate = folder / f"{stem}-{serial}{suffix}"
+        if not candidate.exists():
+            return candidate
+        serial += 1
+
+
+def _merge_audio_folder(
+    src: Path,
+    dst: Path,
+    *,
+    default_origin: Mapping[str, str] | None = None,
+) -> bool:
+    """把 ``src`` 的音频与 ``voice.json`` 合并搬迁进 ``dst``，同名自动顺延改名、绝不丢文件。
+
+    :returns: ``src`` 中的音频是否已全部迁出（部分失败时保留原目录与未迁出记录）。
+    """
+    if not src.is_dir():
+        return True
+    try:
+        if dst.exists() and src.resolve() == dst.resolve():
+            return True
+    except OSError:
+        return False
+    dst.mkdir(parents=True, exist_ok=True)
+    src_side = read_sidecar(src)
+    dst_side = read_sidecar(dst)
+    dst_samples: dict[str, dict[str, Any]] = {
+        key: dict(value) for key, value in dst_side.samples.items()
+    }
+    src_samples: dict[str, dict[str, Any]] = {
+        key: dict(value) for key, value in src_side.samples.items()
+    }
+    renamed: dict[str, str] = {}
+    moved_any = False
+    all_audio_moved = True
+
+    try:
+        entries = sorted(src.iterdir(), key=lambda p: p.name)
+    except OSError as exc:
+        CHANNEL.warning(f"读取待合并目录失败：{src}（{exc}）", source="library")
+        return False
+
+    for path in entries:
+        if path.name == sidecar.SIDECAR_NAME:
+            continue
+        if path.is_file() and path.suffix.lower() in archive.AUDIO_SUFFIXES:
+            target = _unique_target(dst, path.name)
+            try:
+                shutil.move(str(path), str(target))
+            except OSError as exc:
+                CHANNEL.warning(f"合并样例文件失败：{path} → {target}（{exc}）", source="library")
+                all_audio_moved = False
+                continue
+            moved_any = True
+            renamed[path.name] = target.name
+            if path.name in src_samples:
+                dst_samples[target.name] = src_samples.pop(path.name)
+            txt_src = src / f"{path.stem}.txt"
+            if txt_src.is_file():
+                txt_dst = dst / f"{target.stem}.txt"
+                if not txt_dst.exists():
+                    try:
+                        shutil.move(str(txt_src), str(txt_dst))
+                    except OSError:
+                        pass
+
+    # 其余非 sidecar、非音频文件（如封面、剩余 .txt）不覆盖已有同名文件
+    for path in entries:
+        if path.name == sidecar.SIDECAR_NAME or not path.exists():
+            continue
+        if path.is_file() and path.suffix.lower() in archive.AUDIO_SUFFIXES:
+            continue
+        target = dst / path.name
+        if not target.exists():
+            try:
+                shutil.move(str(path), str(target))
+            except OSError:
+                pass
+
+    if moved_any or (src_side.origin and not dst_side.origin):
+        merged_main = dst_side.main_sample
+        if not merged_main and src_side.main_sample:
+            mapped_main = renamed.get(src_side.main_sample, src_side.main_sample)
+            if (dst / mapped_main).is_file():
+                merged_main = mapped_main
+        merged_origin = (
+            dict(dst_side.origin)
+            or dict(src_side.origin)
+            or {str(k): str(v) for k, v in (default_origin or {}).items() if str(v).strip()}
+        )
+        write_sidecar(
+            dst,
+            Sidecar(
+                gender=dst_side.gender or src_side.gender,
+                age=dst_side.age or src_side.age,
+                language=dst_side.language or src_side.language,
+                tags=dst_side.tags or src_side.tags,
+                description=dst_side.description or src_side.description,
+                display=dst_side.display or src_side.display,
+                main_sample=merged_main,
+                favorite=dst_side.favorite if dst_side.favorite is not None else src_side.favorite,
+                hidden=dst_side.hidden if dst_side.hidden is not None else src_side.hidden,
+                samples=dst_samples,
+                origin=merged_origin,
+            ),
+        )
+
+    if all_audio_moved:
+        (src / sidecar.SIDECAR_NAME).unlink(missing_ok=True)
+        try:
+            if not any(src.iterdir()):
+                src.rmdir()
+        except OSError:
+            pass
+    elif moved_any:
+        write_sidecar(
+            src,
+            Sidecar(
+                gender=src_side.gender,
+                age=src_side.age,
+                language=src_side.language,
+                tags=src_side.tags,
+                description=src_side.description,
+                display=src_side.display,
+                main_sample=src_side.main_sample
+                if src_side.main_sample in src_samples
+                else "",
+                favorite=src_side.favorite,
+                hidden=src_side.hidden,
+                samples=src_samples,
+                origin=src_side.origin,
+            ),
+        )
+    return all_audio_moved
 
 
 def _linked_origin(side: Sidecar, identity: str) -> str:
@@ -581,6 +808,9 @@ class LibraryService:
         self._db.sync_local(voices, unchanged=unchanged, stamps=fresh)
         for voice_id, (hidden, favorite) in prefs.items():
             self._db.set_prefs(voice_id, hidden=hidden, favorite=favorite)
+        # 同步引擎保存目录与绑定扫描根目录的样例进对应平台音色的 hub.db 行（增量、不生重复 local 行）。
+        scan_roots = [Path(str(item).strip()) for item in config.folders if str(item).strip()]
+        self._sync_platform_samples(cache=cache, ffprobe=config.ffprobe_path, scan_roots=scan_roots)
         self._run_scan_hooks()
         result = {
             "roots": len(config.folders),
@@ -603,15 +833,21 @@ class LibraryService:
 
     def engine_roots(self) -> list[tuple[str, str, str, Path]]:
         """(引擎 key, label, 形态说法, 音色保存目录)，装了的引擎各一条；目录不存在也给。"""
-        return [
-            (
-                key,
-                engine.label,
-                KIND_LABELS.get(engine.capabilities().kind, ("", ""))[0],
-                archive.engine_root(key, engine.label, create=False),
+        configured = archive.configured_dirs()
+        default = archive.default_root()
+        out: list[tuple[str, str, str, Path]] = []
+        for key, engine in list_engines().items():
+            custom = configured.get(key, "")
+            path = Path(custom) if custom else default / archive.safe_segment(engine.label)
+            out.append(
+                (
+                    key,
+                    engine.label,
+                    KIND_LABELS.get(engine.capabilities().kind, ("", ""))[0],
+                    path,
+                )
             )
-            for key, engine in list_engines().items()
-        ]
+        return out
 
     def _generated_roots(self) -> list[Path]:
         """装了的引擎各自的音色保存目录（已折形）。扫描时要把它们从扫描根里摘掉：
@@ -802,7 +1038,7 @@ class LibraryService:
         「生成样例」合成；认不出留空，照本地音色画。根归属与 :meth:`tree`
         共用 :func:`path_key` 折形规则。
         """
-        if not voices:
+        if not voices or not any(voice.folder and voice.is_local for voice in voices):
             return {}
         roots = [
             (key, label, kind_label, path_key(str(path)))
@@ -870,83 +1106,38 @@ class LibraryService:
             return direct
         return table.get(voice.name, "")
 
+    def duration_of(self, path: Path) -> float:
+        """这一个文件在 ``hub.db`` ``probe_cache`` 中缓存的时长；没记录 / 指纹对不上 = ``0.0``。
+
+        供 ``usecase/audio.py`` 等跨模块调用，避免直接耦合 :class:`HubDB`。
+        """
+        return self._db.duration_of(Path(path))
+
+    def durations_of(self, paths: Iterable[Path]) -> dict[str, tuple[int, float, float]]:
+        """批量查一批文件的 ``probe_cache``（单条连接），供历史页避免 N+1 开连接。"""
+        return self._db.durations_for_paths(paths)
+
+    def remember_durations(self, entries: Iterable[tuple[str, int, float, float]]) -> None:
+        """把历史页新测出的时长回写进 ``hub.db`` ``probe_cache``，避免重启后重测。"""
+        self._db.remember_durations(entries)
+
+    def voice_display_names(self) -> dict[str, str]:
+        """库内全部 ``voice_id → 显示名`` 映射，供历史页将目录 id 还原为音色名。"""
+        return self._db.voice_display_names()
+
     def list_voices(self, *, limit: int = 0, offset: int = 0, **filters: Any) -> list[Voice]:
-        found = self._db.list_voices(
+        """纯查 ``hub.db``（零磁盘遍历、零逐条 ``read_sidecar``、零 ``ffprobe``、零循环 ``load_config``）。
+
+        本地与平台音色的 ``folder`` / ``main_sample`` / ``cover`` / ``sample_count`` 均已
+        在扫描与写入时统一落入 ``hub.db``；列表响应不带 ``samples``，详情由 :meth:`get_voice` 给出。
+        """
+        return self._db.list_voices(
             **{k: v for k, v in filters.items() if v}, limit=limit, offset=offset
         )
-        return self._with_generated(found)
 
     # ------------------------------------------------------------------ #
-    # 生成出来的东西 → 平台音色自己的样例
+    # 生成样例目录发现与缓存
     # ------------------------------------------------------------------ #
-
-    def _with_generated(self, voices: list[Voice]) -> list[Voice]:
-        """把生成的音频认成**它自己那条音色**的样例。
-
-        三条路，同一个归属正本（sidecar ``origin``）：
-
-        - 平台音色、样例就在用户的音色库里（扫描根下的样例目录，``origin.voice_id``
-          指着它）：直接拿那份目录当它的家，见 :meth:`_attach_linked`；
-        - 平台音色、样例在引擎保存目录里：按它自己的引擎目录找；id 优先，名字兜底（老数据）；
-        - 本地音色：跨引擎按 ``origin.voice_id`` 找，样例**并进**原有列表，目录不变。
-
-        挂上的音频能播、能当参考音频；音色本身不变（平台还是平台、本地还是本地）。
-        引擎目录每台每次只走一遍；挂不上的原样返回。
-        """
-        if not voices:
-            return voices
-        out: list[Voice] = []
-        by_engine: dict[str, _GeneratedAudio] = {}
-        merged: _GeneratedAudio | None = None  # 本地音色：跨引擎的合并视图
-        linked: dict[str, Voice] | None = None  # 平台音色：扫描根里的样例目录
-        for voice in voices:
-            if voice.is_local:
-                if merged is None:
-                    merged = _merge_generated(self._generated_index(key) for key in list_engines())
-                files = merged.by_id.get(voice.id, [])
-                if not files:
-                    out.append(voice)
-                else:
-                    out.append(self._attach(voice, files, merge=True, sides=merged.sides))
-                continue
-            if not voice.source:
-                out.append(voice)
-                continue
-            if linked is None:
-                linked = self._db.linked_locals()
-            owner = linked.get(voice.id)
-            if owner is not None:
-                attached = self._attach_linked(voice, owner)
-                if attached is not None:
-                    out.append(attached)
-                    continue
-            index = by_engine.get(voice.source)
-            if index is None:
-                index = by_engine[voice.source] = self._generated_index(voice.source)
-            files = index.for_voice(voice.id, voice.shown_name, voice.name)
-            out.append(self._attach(voice, files, sides=index.sides) if files else voice)
-        return out
-
-    @staticmethod
-    def _attach_linked(voice: Voice, owner: Voice) -> Voice | None:
-        """平台音色 → 它在扫描根里的那个样例文件夹（``owner``）。
-
-        文件夹在、里面也有音频，就把它们当这条平台音色的样例，并把那个文件夹
-        原样交回去：「打开目录」「改文字」「换主样例」「删样例」都还落回同一处——
-        样例依旧按本地音色管，只是界面上由平台音色代表。
-
-        文件夹没了 / 里面没有音频时返回 ``None``，让调用方退回引擎保存目录那条路。
-        """
-        folder = Path(owner.folder)
-        files = _audio_files(folder)
-        if not files:
-            return None
-        side = read_sidecar(folder)
-        attached = LibraryService._attach(
-            voice, files, sides={folder: side}, main_hint=side.main_sample
-        )
-        # 封面照本地那份：同一个文件夹，不该因为"按平台音色显示"就丢头像。
-        return replace(attached, cover=owner.cover)
 
     def sample_folder(self, voice: Voice) -> Path | None:
         """这条音色的样例该写进哪个文件夹（``None`` = 走引擎保存目录那条老路）。
@@ -1026,11 +1217,19 @@ class LibraryService:
             self._generated_cache.clear()
 
     def sample_files_of(self, engine_key: str, voice_id: str) -> tuple[Path, ...]:
-        """这条音色在磁盘上**已经有哪些样例**（按 sidecar 的归属 id 认，与目录无关）。
+        """这条音色在磁盘上**已经有哪些样例**（先查 ``hub.db``，未入库时再按引擎目录兜底）。
 
         拉试听前用它判"要不要下"：目录换了位置不代表没下过——按当前目标路径判断
         会让同一条音色每换一次归档就重下一遍（从前每份样例都躺着两三段就是这么来的）。
         """
+        stored = self._db.get_voice(voice_id, with_samples=True)
+        if stored is not None and stored.folder and stored.samples:
+            folder = Path(stored.folder)
+            paths = tuple(
+                folder / s.file for s in stored.samples if (folder / s.file).is_file()
+            )
+            if paths:
+                return paths
         index = self._generated_index(engine_key)
         return tuple(index.for_voice(voice_id))
 
@@ -1067,50 +1266,101 @@ class LibraryService:
                 by_id.setdefault(owner, []).extend(files)
         return _GeneratedAudio(by_id, by_name, sides)
 
-    @staticmethod
+    def _sample_seconds(
+        self,
+        path: Path,
+        entry: dict[str, Any],
+        *,
+        ffprobe: str,
+        probe: bool,
+        cache: DurationCache | None = None,
+        size: int = 0,
+        mtime: float = 0.0,
+    ) -> tuple[float, bool]:
+        """一条样例的秒数与"是否刚经 ffprobe 实测"：严格按 ``hub.db → voice.json → ffprobe``。
+
+        1. ``hub.db`` 的 ``probe_cache``（大小 + mtime 指纹匹配）；
+        2. ``voice.json`` 的时长备份（要求文件字节数与磁盘一致），命中时同步回填 ``probe_cache``；
+        3. ``ffprobe`` 实测（最后手段），测出后写入 ``probe_cache`` 并返回 ``measured=True``，
+           由调用方双写回 ``voice.json`` 与 ``hub.db``。
+        """
+        if size <= 0:
+            try:
+                stat = path.stat()
+                size, mtime = stat.st_size, stat.st_mtime
+            except OSError:
+                return 0.0, False
+        if cache is not None:
+            known = cache.lookup_known(path, size, mtime)
+            if known is not None and known > 0:
+                return known, False
+        else:
+            known = self._db.duration_of(path)
+            if known > 0:
+                return known, False
+        recorded = sample_duration(entry)
+        if recorded > 0 and sample_bytes(entry) == size:
+            if cache is not None:
+                cache.remember(path, recorded)
+            else:
+                self._db.remember_durations([(path_key(str(path)), size, mtime, recorded)])
+            return recorded, False
+        if not probe:
+            return 0.0, False
+        seconds = probe_duration_cached(path, ffprobe_path=ffprobe)
+        if seconds > 0:
+            if cache is not None:
+                cache.remember(path, seconds)
+            else:
+                self._db.remember_durations([(path_key(str(path)), size, mtime, seconds)])
+            return seconds, True
+        return 0.0, False
+
     def _attach(
+        self,
         voice: Voice,
         files: list[Path],
         *,
+        ffprobe: str,
         merge: bool = False,
         sides: dict[Path, Sidecar] | None = None,
         main_hint: str = "",
+        probe: bool = True,
     ) -> Voice:
-        """把这几段生成音频挂到这条音色上。
-
-        平台音色：目录换成引擎保存目录，样例就是这些（它自己磁盘上没有目录）；
-        本地音色（``merge=True``）：目录不动，生成的样例**并进**原有列表——
-        整体替换会让用户自己录的那几条从界面上消失。
-
-        ``sides`` 是产物索引里已经读好的 sidecar（按目录）。一条音色的生成样例
-        可能散在几个目录里（本地音色跨引擎），所以按**文件自己所在的目录**取，
-        而不是拿第一个文件的目录当全部——旧写法会把别的目录的文字套错。
-
-        :param main_hint: 库里没指定主样例时用它（sidecar 里用户换过的那份）；
-            都不认时取文件名最大的那段（时间戳命名 = 最新生成的）。
-        """
+        """把这几段生成音频挂到这条音色上（当前主要用于本地音色合并跨引擎生成的样例）。"""
         sides = sides or {}
         folder = files[0].parent
         loaded: dict[Path, Sidecar] = {}
-        ffprobe = load_config().ffprobe_path
         generated: list[Sample] = []
+        measured_by_folder: dict[Path, dict[str, tuple[float, int]]] = {}
         for path in files:
             side = sides.get(path.parent) or loaded.get(path.parent)
             if side is None:
                 side = loaded[path.parent] = read_sidecar(path.parent)
             entry = side.samples.get(path.name, {})
+            try:
+                stat = path.stat()
+                size, mtime = stat.st_size, stat.st_mtime
+            except OSError:
+                size, mtime = 0, 0.0
+            seconds, measured = self._sample_seconds(
+                path, entry, ffprobe=ffprobe, probe=probe, size=size, mtime=mtime
+            )
+            if measured and seconds > 0 and size > 0:
+                measured_by_folder.setdefault(path.parent, {})[path.name] = (seconds, size)
             generated.append(
                 Sample(
                     file=path.name,
                     text=entry.get("text", ""),
                     emotion=entry.get("emotion", ""),
-                    # 同一个文件在每次列表 / 详情里都会被问到：走进程内备忘，不重起 ffprobe。
-                    duration=probe_duration_cached(path, ffprobe_path=ffprobe),
+                    duration=seconds,
                     tags=tuple(entry.get("tags") or ()),
-                    # 生成时顺手登记的参数，这里只负责读回来显示。
                     params=sample_params(entry),
                 )
             )
+        for target_folder, updates in measured_by_folder.items():
+            side = sides.get(target_folder) or loaded.get(target_folder) or read_sidecar(target_folder)
+            _write_sidecar_durations(target_folder, side, updates)
         samples = tuple(generated)
         if merge:
             existing = {sample.file for sample in voice.samples}
@@ -1121,7 +1371,6 @@ class LibraryService:
         names = {path.name for path in files}
         main = voice.main_sample
         if main not in names:
-            # 库里没指定就用 sidecar 里那份（用户换过主样例）；都没有时取最新的一段。
             main = main_hint if main_hint in names else files[0].name
         return replace(
             voice,
@@ -1131,20 +1380,561 @@ class LibraryService:
             main_sample=main,
         )
 
+    def _find_platform_folders(
+        self,
+        voice: Voice,
+        *,
+        linked: Mapping[str, Voice] | None = None,
+        index: _GeneratedAudio | None = None,
+    ) -> list[Path]:
+        """为一条平台音色查找其本地样例目录（优先扫描根绑定目录，其次引擎保存目录）。"""
+        linked_map = linked if linked is not None else self._db.linked_locals()
+        owner = linked_map.get(voice.id)
+        if owner is not None and owner.folder:
+            owner_dir = Path(owner.folder)
+            if owner_dir.is_dir() and _audio_files(owner_dir):
+                return [owner_dir]
+        if not voice.source:
+            return []
+        idx = index if index is not None else self._generated_index(voice.source)
+        files = idx.for_voice(voice.id, voice.shown_name, voice.name)
+        if not files:
+            return []
+        seen: dict[Path, None] = {}
+        for path in files:
+            seen.setdefault(path.parent, None)
+        return list(seen)
+
+    @staticmethod
+    def _is_in_roots(folder: str, roots: list[Path]) -> bool:
+        if not roots or not folder:
+            return False
+        norm = path_key(folder)
+        for root in roots:
+            prefix = path_key(str(root)).rstrip("\\")
+            if norm == prefix or norm.startswith(prefix + "\\"):
+                return True
+        return False
+
+    def _canonical_platform_folder(self, voice: Voice) -> Path | None:
+        """平台音色在引擎保存目录下的规范目录（按稳定 ``voice.name`` + ``archive_path``）。"""
+        if not voice.source or not voice.name:
+            return None
+        try:
+            engine = require_engine(voice.source)
+        except EngineConfigError:
+            return None
+        return archive.voice_dir(
+            voice.source,
+            engine.label,
+            voice.name,
+            create=False,
+            groups=placement.groups_of(voice.payload),
+        )
+
+    def _consolidate_platform_folders(
+        self,
+        voice: Voice,
+        folders: list[Path],
+        *,
+        scan_roots: list[Path],
+    ) -> tuple[list[Path], set[Path]]:
+        """把同一平台音色散落在多个引擎保存目录的音频合并回单一主目录。
+
+        - 严禁挪动 ``scan_roots`` 下的用户本地目录；
+        - 主目录优先选规范目录（``voice.name``）、其次库内已有 ``voice.folder``、否则首目录；
+        - 次要引擎目录内同名音频自动顺延改名（``<stem>-2<ext>``）并合并 ``voice.json``，
+          迁空后删除旧目录；若因权限/占用合并失败，保留原目录走多目录兜底不丢文件。
+        """
+        deduped: list[Path] = []
+        seen_keys: set[str] = set()
+        for fld in folders:
+            key = path_key(str(fld))
+            if key not in seen_keys and fld.is_dir():
+                seen_keys.add(key)
+                deduped.append(fld)
+        if len(deduped) <= 1:
+            return deduped, set()
+
+        in_root = {fld: self._is_in_roots(str(fld), scan_roots) for fld in deduped}
+        movable = [fld for fld in deduped if not in_root[fld]]
+        if not movable:
+            return deduped, set()
+
+        # 若同时存在扫描根绑定目录与引擎目录，扫描根目录保持只读不动；引擎目录之间合并到主目录。
+        scan_bound = [fld for fld in deduped if in_root[fld]]
+        canonical = self._canonical_platform_folder(voice)
+        canonical_key = path_key(str(canonical)) if canonical is not None else ""
+        stored_key = path_key(voice.folder) if voice.folder else ""
+
+        if scan_bound:
+            primary = scan_bound[0]
+        else:
+            primary = next(
+                (fld for fld in movable if canonical_key and path_key(str(fld)) == canonical_key),
+                None,
+            ) or next(
+                (fld for fld in movable if stored_key and path_key(str(fld)) == stored_key),
+                None,
+            ) or movable[0]
+
+        origin = {"voice_id": voice.id, "engine": voice.source} if voice.source else None
+        kept: list[Path] = [primary]
+        kept.extend(fld for fld in scan_bound if fld != primary)
+        merged_targets: set[Path] = set()
+        for sec in movable:
+            if path_key(str(sec)) == path_key(str(primary)):
+                continue
+            if _merge_audio_folder(sec, primary, default_origin=origin):
+                merged_targets.add(primary)
+            else:
+                kept.append(sec)
+        if merged_targets:
+            self.invalidate_generated(voice.source)
+        return kept, merged_targets
+
+    def _sync_platform_samples(
+        self,
+        *,
+        cache: DurationCache,
+        ffprobe: str,
+        scan_roots: list[Path],
+    ) -> None:
+        """扫描收尾：增量同步引擎保存目录与扫描根绑定目录的样例进对应平台音色的 ``hub.db`` 行。
+
+        - 不生成第二条 ``local`` 音色；
+        - 目录指纹未变且所有样例时长均已量出时整条跳过；
+        - 未命中缓存的时长通过 :func:`probe_many` 批量并行实测后回填 ``hub.db``（引擎目录内同时回写 ``voice.json``）。
+        """
+        platforms = self._db.platform_voices()
+        if not platforms:
+            return
+        stamps = self._db.platform_stamps()
+        linked = self._db.linked_locals()
+        by_source: dict[str, list[Voice]] = {}
+        for voice in platforms.values():
+            by_source.setdefault(voice.source, []).append(voice)
+
+        # 待提交的库更新（无待量时长可直接落库；有待量时长的等 probe_many 回填后再组装）。
+        db_updates: list[tuple[str, str, str, str, tuple[Sample, ...], str]] = []
+        pending_voices: list[dict[str, Any]] = []
+        pending_probes: list[tuple[dict[str, Any], Path, Path, int, bool]] = []
+        sides_by_folder: dict[Path, Sidecar] = {}
+
+        for source, voice_list in by_source.items():
+            root = self._engine_root_of(source)
+            index = self._scan_generated(root) if root is not None else _empty_generated()
+            sides_by_folder.update(index.sides)
+            for voice in voice_list:
+                folders = self._find_platform_folders(voice, linked=linked, index=index)
+                if not folders and voice.folder:
+                    existing_dir = Path(voice.folder)
+                    if existing_dir.is_dir() and _audio_files(existing_dir):
+                        folders = [existing_dir]
+                if not folders:
+                    if voice.folder or voice.samples or voice.main_sample or voice.cover:
+                        db_updates.append((voice.id, "", "", "", (), ""))
+                    continue
+
+                if len(folders) > 1:
+                    folders, merged_targets = self._consolidate_platform_folders(
+                        voice, folders, scan_roots=scan_roots
+                    )
+                    for target_fld in merged_targets:
+                        sides_by_folder.pop(target_fld, None)
+
+                folder_facts: list[tuple[Path, FileFacts]] = []
+                newest_name = ""
+                primary_folder = folders[0]
+                for fld in folders:
+                    facts, _subdirs = list_dir(fld)
+                    audios = sorted(
+                        name for name in facts if Path(name).suffix.lower() in archive.AUDIO_SUFFIXES
+                    )
+                    if not audios:
+                        continue
+                    folder_facts.append((fld, facts))
+                    if audios[-1] > newest_name:
+                        newest_name = audios[-1]
+                        primary_folder = fld
+                if not folder_facts:
+                    if voice.folder or voice.samples or voice.main_sample or voice.cover:
+                        db_updates.append((voice.id, "", "", "", (), ""))
+                    continue
+
+                stamp = _combined_folder_stamp(folder_facts)
+                if (
+                    voice.folder == str(primary_folder)
+                    and stamps.get(voice.id) == stamp
+                    and voice.samples
+                    and all(sample.duration > 0 for sample in voice.samples)
+                ):
+                    continue
+
+                earlier = {sample.file: sample for sample in voice.samples}
+                drafts: dict[str, dict[str, Any]] = {}
+                primary_side: Sidecar | None = None
+                primary_facts: FileFacts = {}
+                for fld, facts in folder_facts:
+                    side = sides_by_folder.get(fld)
+                    if side is None:
+                        side = sides_by_folder[fld] = read_sidecar(fld)
+                    if fld == primary_folder:
+                        primary_side = side
+                        primary_facts = facts
+                    listed = read_list_file(fld, facts)
+                    in_scan_root = self._is_in_roots(str(fld), scan_roots)
+                    audios = sorted(
+                        name for name in facts if Path(name).suffix.lower() in archive.AUDIO_SUFFIXES
+                    )
+                    for name in audios:
+                        if name in drafts:
+                            continue
+                        size, mtime, _mtime_ns = facts[name]
+                        entry = side.samples.get(name, {})
+                        prev = earlier.get(name)
+                        path = fld / name
+                        seconds, _measured = self._sample_seconds(
+                            path, entry, ffprobe=ffprobe, probe=False, cache=cache, size=size, mtime=mtime
+                        )
+                        draft: dict[str, Any] = {
+                            "file": name,
+                            "text": str(
+                                entry.get("text")
+                                or sample_text(fld, name, listed, facts)
+                                or (prev.text if prev is not None else "")
+                            ),
+                            "emotion": str(
+                                entry.get("emotion")
+                                or emotion_of(name, voice_name=fld.name)
+                                or (prev.emotion if prev is not None else "")
+                            ),
+                            "tags": tuple(
+                                entry.get("tags") or (prev.tags if prev is not None else ())
+                            ),
+                            "params": sample_params(entry)
+                            or (prev.params if prev is not None else ()),
+                            "duration": seconds,
+                        }
+                        if seconds <= 0:
+                            pending_probes.append((draft, path, fld, size, not in_scan_root))
+                        drafts[name] = draft
+
+                cover = next((name for name in COVER_NAMES if name in primary_facts), "")
+                pending_voices.append(
+                    {
+                        "voice": voice,
+                        "primary_folder": primary_folder,
+                        "folders": [fld for fld, _ in folder_facts],
+                        "cover": cover,
+                        "side_main": primary_side.main_sample if primary_side is not None else "",
+                        "drafts": drafts,
+                        "stamp": stamp,
+                    }
+                )
+
+        touched_folders: set[Path] = set()
+        if pending_probes:
+            durations = probe_many([path for _, path, _, _, _ in pending_probes], ffprobe_path=ffprobe)
+            measured_by_folder: dict[Path, dict[str, tuple[float, int]]] = {}
+            for (draft, path, fld, size, writable), duration in zip(pending_probes, durations):
+                draft["duration"] = duration
+                if duration > 0:
+                    cache.remember(path, duration)
+                    if writable and size > 0:
+                        measured_by_folder.setdefault(fld, {})[path.name] = (duration, size)
+            for fld, updates in measured_by_folder.items():
+                side = sides_by_folder.get(fld) or read_sidecar(fld)
+                _write_sidecar_durations(fld, side, updates)
+                touched_folders.add(fld)
+
+        for item in pending_voices:
+            voice = item["voice"]
+            drafts = item["drafts"]
+            audio_names = sorted(drafts)
+            samples = tuple(
+                Sample(
+                    file=drafts[name]["file"],
+                    text=drafts[name]["text"],
+                    emotion=drafts[name]["emotion"],
+                    duration=drafts[name]["duration"],
+                    tags=drafts[name]["tags"],
+                    params=drafts[name]["params"],
+                )
+                for name in audio_names
+            )
+            main = _platform_main_sample(
+                audio_names, side_main=item["side_main"], stored_main=voice.main_sample
+            )
+            stamp = item["stamp"]
+            if any(fld in touched_folders for fld in item["folders"]):
+                refreshed = [(fld, list_dir(fld)[0]) for fld in item["folders"]]
+                stamp = _combined_folder_stamp(refreshed)
+            db_updates.append(
+                (voice.id, str(item["primary_folder"]), item["cover"], main, samples, stamp)
+            )
+
+        self._db.remember_durations(cache.entries())
+        self._db.update_voices_samples(db_updates)
+        if db_updates:
+            self.invalidate_generated()
+
+    def sync_voice_samples(self, voice_id: str, folder: Path | None = None) -> Voice | None:
+        """将任意本地或平台音色的本地样本目录同步进 ``hub.db``（含 ``probe_cache`` 与 ``voice.json`` 双写）。
+
+        - 本地音色：委托 :meth:`sync_local_folder`（平铺根下仅更新自身样例）；
+        - 平台音色：更新 ``voices.folder`` / ``cover`` / ``main_sample`` / ``samples`` / ``scan_stamp``，
+          绝不复制为第二条 ``local`` 音色；
+        - 时长严格按 ``hub.db → voice.json（字节数校验）→ ffprobe`` 读取，测出新时长时双写
+          ``voice.json`` 与 ``hub.db``。
+        """
+        stored = self._db.get_voice(voice_id, with_samples=True)
+        if stored is None:
+            if folder is not None:
+                candidate = Path(folder)
+                if candidate.is_dir() and voice_id == voice_id_for(str(candidate)):
+                    return self.sync_local_folder(candidate)
+            return None
+
+        if stored.is_local:
+            target = Path(folder) if folder is not None else (Path(stored.folder) if stored.folder else None)
+            if target is None or not target.is_dir():
+                return None
+            synced = self.sync_local_folder(target)
+            if synced is not None:
+                return synced
+            # 平铺布局（folder 本身是扫描根）：只同步该音色自己的样例文件。
+            ffprobe = load_config().ffprobe_path
+            side = read_sidecar(target)
+            facts, _ = list_dir(target)
+            listed = read_list_file(target, facts)
+            measured_updates: dict[str, tuple[float, int]] = {}
+            samples_list: list[Sample] = []
+            for sample in stored.samples:
+                if sample.file not in facts:
+                    continue
+                size, mtime, _ = facts[sample.file]
+                entry = side.samples.get(sample.file, {})
+                seconds, measured = self._sample_seconds(
+                    target / sample.file, entry, ffprobe=ffprobe, probe=True, size=size, mtime=mtime
+                )
+                if measured and seconds > 0 and size > 0:
+                    measured_updates[sample.file] = (seconds, size)
+                samples_list.append(
+                    Sample(
+                        file=sample.file,
+                        text=str(
+                            entry.get("text")
+                            or sample_text(target, sample.file, listed, facts)
+                            or sample.text
+                        ),
+                        emotion=str(entry.get("emotion") or sample.emotion),
+                        duration=seconds,
+                        tags=tuple(entry.get("tags") or sample.tags),
+                        params=sample_params(entry) or sample.params,
+                    )
+                )
+            if measured_updates:
+                _write_sidecar_durations(target, side, measured_updates)
+            samples = tuple(samples_list)
+            main = main_sample_of([s.file for s in samples], side.main_sample)
+            self._db.update_voice_samples(
+                stored.id,
+                folder=str(target),
+                cover=stored.cover,
+                main_sample=main,
+                samples=samples,
+                stamp="",
+            )
+            return replace(stored, main_sample=main, samples=samples, sample_count=len(samples))
+
+        # 平台音色：确定本地目录（显式传入 → 自动发现绑定目录/引擎目录 + 库内已有目录）
+        config = load_config()
+        scan_roots = [Path(str(item).strip()) for item in config.folders if str(item).strip()]
+        folders: list[Path]
+        if folder is not None:
+            candidate = Path(folder)
+            folders = [candidate] if candidate.is_dir() else []
+        else:
+            folders = self._find_platform_folders(stored)
+            if stored.folder:
+                existing_dir = Path(stored.folder)
+                if existing_dir.is_dir() and path_key(str(existing_dir)) not in {
+                    path_key(str(item)) for item in folders
+                }:
+                    folders.insert(0, existing_dir)
+        if len(folders) > 1:
+            folders, _merged = self._consolidate_platform_folders(
+                stored, folders, scan_roots=scan_roots
+            )
+
+        folder_facts: list[tuple[Path, FileFacts]] = []
+        newest_name = ""
+        primary_folder: Path | None = None
+        for fld in folders:
+            facts, _ = list_dir(fld)
+            audios = sorted(
+                name for name in facts if Path(name).suffix.lower() in archive.AUDIO_SUFFIXES
+            )
+            if not audios:
+                continue
+            folder_facts.append((fld, facts))
+            if primary_folder is None or audios[-1] > newest_name:
+                newest_name = audios[-1]
+                primary_folder = fld
+
+        if primary_folder is None:
+            if stored.folder or stored.samples or stored.main_sample or stored.cover:
+                self._db.update_voice_samples(
+                    stored.id, folder="", cover="", main_sample="", samples=(), stamp=""
+                )
+                self.invalidate_generated(stored.source)
+            return replace(stored, folder="", cover="", main_sample="", samples=(), sample_count=0)
+
+        ffprobe = config.ffprobe_path
+        earlier = {sample.file: sample for sample in stored.samples}
+        collected: dict[str, Sample] = {}
+        primary_side = Sidecar()
+        primary_facts: FileFacts = {}
+        touched = False
+
+        for fld, facts in folder_facts:
+            side = read_sidecar(fld)
+            if fld == primary_folder:
+                primary_side = side
+                primary_facts = facts
+            listed = read_list_file(fld, facts)
+            measured_updates: dict[str, tuple[float, int]] = {}
+            audios = sorted(
+                name for name in facts if Path(name).suffix.lower() in archive.AUDIO_SUFFIXES
+            )
+            for name in audios:
+                if name in collected:
+                    continue
+                size, mtime, _ = facts[name]
+                entry = side.samples.get(name, {})
+                prev = earlier.get(name)
+                seconds, measured = self._sample_seconds(
+                    fld / name, entry, ffprobe=ffprobe, probe=True, size=size, mtime=mtime
+                )
+                if measured and seconds > 0 and size > 0:
+                    measured_updates[name] = (seconds, size)
+                collected[name] = Sample(
+                    file=name,
+                    text=str(
+                        entry.get("text")
+                        or sample_text(fld, name, listed, facts)
+                        or (prev.text if prev is not None else "")
+                    ),
+                    emotion=str(
+                        entry.get("emotion")
+                        or emotion_of(name, voice_name=fld.name)
+                        or (prev.emotion if prev is not None else "")
+                    ),
+                    duration=seconds,
+                    tags=tuple(entry.get("tags") or (prev.tags if prev is not None else ())),
+                    params=sample_params(entry) or (prev.params if prev is not None else ()),
+                )
+            if measured_updates:
+                _write_sidecar_durations(fld, side, measured_updates)
+                touched = True
+
+        audio_names = sorted(collected)
+        samples = tuple(collected[name] for name in audio_names)
+        cover = next((name for name in COVER_NAMES if name in primary_facts), "")
+        main = _platform_main_sample(
+            audio_names, side_main=primary_side.main_sample, stored_main=stored.main_sample
+        )
+        if touched:
+            folder_facts = [(fld, list_dir(fld)[0]) for fld, _ in folder_facts]
+        stamp = _combined_folder_stamp(folder_facts)
+        self._db.update_voice_samples(
+            stored.id,
+            folder=str(primary_folder),
+            cover=cover,
+            main_sample=main,
+            samples=samples,
+            stamp=stamp,
+        )
+        self.invalidate_generated(stored.source)
+        return replace(
+            stored,
+            folder=str(primary_folder),
+            cover=cover,
+            main_sample=main,
+            samples=samples,
+            sample_count=len(samples),
+        )
+
     def tag_cloud(self, **filters: Any) -> list[tuple[str, int]]:
         """当前筛选下各标签还剩几条（**``tag`` 自己不参与**——理由在 infra/db）。"""
         return self._db.tag_cloud(**{k: v for k, v in filters.items() if v})
 
     def get_voice(self, voice_id: str) -> Voice:
-        voice = self._db.get_voice(voice_id)
+        """取单条音色详情（以 ``hub.db`` 为先，必要时对单条做轻量自愈同步）。"""
+        voice = self._db.get_voice(voice_id, with_samples=True)
         if voice is None:
             raise LibraryError(
                 f"音色 {voice_id} 不存在，可能在重新扫描后路径已变化。",
                 code="voice_not_found",
                 status=404,
             )
-        # 详情页、试听、参考音频、识别共用 get_voice，在源头统一挂上生成样例。
-        return self._with_generated([voice])[0]
+        if voice.is_local:
+            # 本地音色若在引擎保存目录里有跨引擎生成的样例，按 origin.voice_id 合并展示。
+            merged = _merge_generated(self._generated_index(key) for key in list_engines())
+            files = merged.by_id.get(voice.id, [])
+            if not files:
+                return voice
+            return self._attach(
+                voice,
+                files,
+                ffprobe=load_config().ffprobe_path,
+                merge=True,
+                sides=merged.sides,
+                probe=True,
+            )
+        # 平台音色：优先直接读 hub.db；老库尚未同步、目录已迁移或目录内容刚变动时，
+        # 仅对这一条音色自愈同步一次进 hub.db。
+        if not voice.folder and not voice.samples:
+            if self._find_platform_folders(voice):
+                synced = self.sync_voice_samples(voice.id, None)
+                if synced is not None:
+                    return synced
+            return voice
+        if voice.folder:
+            folder = Path(voice.folder)
+            if not folder.is_dir():
+                synced = self.sync_voice_samples(voice.id, None)
+                return synced if synced is not None else voice
+            facts, _ = list_dir(folder)
+            current_stamp = dir_stamp(facts)
+            stored_stamp = self._db.get_voice_stamp(voice.id)
+            if current_stamp != stored_stamp:
+                # 所有样例均在主目录：直接单目录同步；
+                # 否则处于多目录未合并兜底态，先算联合指纹与库内 scan_stamp 比对，一致则直接返回。
+                if all(s.file in facts for s in voice.samples):
+                    synced = self.sync_voice_samples(voice.id, folder)
+                    if synced is not None:
+                        return synced
+                else:
+                    folders = self._find_platform_folders(voice)
+                    if path_key(str(folder)) not in {path_key(str(item)) for item in folders}:
+                        folders.insert(0, folder)
+                    multi_facts = [
+                        (fld, fld_facts)
+                        for fld in folders
+                        for fld_facts in (list_dir(fld)[0],)
+                        if any(
+                            Path(name).suffix.lower() in archive.AUDIO_SUFFIXES
+                            for name in fld_facts
+                        )
+                    ]
+                    if _combined_folder_stamp(multi_facts) == stored_stamp:
+                        return voice
+                    synced = self.sync_voice_samples(voice.id, None)
+                    if synced is not None:
+                        return synced
+        return voice
 
     # ------------------------------------------------------------------ #
     # 编辑（本地音色 → sidecar + 索引）
@@ -1166,8 +1956,12 @@ class LibraryService:
         roots = [Path(str(item).strip()) for item in config.folders if str(item).strip()]
         if any(folder == root for root in roots):
             return None
+        facts, _ = list_dir(folder)
         side = read_sidecar(folder)
-        names = [path.name for path in _audio_files(folder)]
+        listed = read_list_file(folder, facts)
+        names = sorted(
+            name for name in facts if Path(name).suffix.lower() in archive.AUDIO_SUFFIXES
+        )
         kept = {key: value for key, value in side.samples.items() if key in names}
         ffprobe = config.ffprobe_path
         voice_id = voice_id_for(str(folder))
@@ -1176,25 +1970,42 @@ class LibraryService:
         # 这里是"刚写完一份文件"的增量同步：sidecar 没写的字段沿用库里已有的，
         # 不能拿空串盖掉同一目录里其它样例的转录。
         earlier = {sample.file: sample for sample in previous.samples} if previous else {}
-        samples = tuple(
-            Sample(
-                file=name,
-                text=str(
-                    kept.get(name, {}).get("text")
-                    or (earlier[name].text if name in earlier else "")
-                ),
-                emotion=str(
-                    kept.get(name, {}).get("emotion")
-                    or (earlier[name].emotion if name in earlier else "")
-                ),
-                duration=probe_duration_cached(folder / name, ffprobe_path=ffprobe),
-                tags=tuple(
-                    kept.get(name, {}).get("tags")
-                    or (earlier[name].tags if name in earlier else ())
-                ),
-                params=sample_params(kept.get(name)),
+        measured_updates: dict[str, tuple[float, int]] = {}
+        samples_list: list[Sample] = []
+        for name in names:
+            size, mtime, _ = facts[name]
+            entry = kept.get(name, {})
+            seconds, measured = self._sample_seconds(
+                folder / name, entry, ffprobe=ffprobe, probe=True, size=size, mtime=mtime
             )
-            for name in names
+            if measured and seconds > 0 and size > 0:
+                measured_updates[name] = (seconds, size)
+            samples_list.append(
+                Sample(
+                    file=name,
+                    text=str(
+                        entry.get("text")
+                        or sample_text(folder, name, listed, facts)
+                        or (earlier[name].text if name in earlier else "")
+                    ),
+                    emotion=str(
+                        entry.get("emotion")
+                        or emotion_of(name, voice_name=folder.name)
+                        or (earlier[name].emotion if name in earlier else "")
+                    ),
+                    duration=seconds,
+                    tags=tuple(
+                        entry.get("tags") or (earlier[name].tags if name in earlier else ())
+                    ),
+                    params=sample_params(entry) or (earlier[name].params if name in earlier else ()),
+                )
+            )
+        if measured_updates:
+            _write_sidecar_durations(folder, side, measured_updates)
+            facts, _ = list_dir(folder)
+        samples = tuple(samples_list)
+        cover = next((name for name in COVER_NAMES if name in facts), "") or (
+            previous.cover if previous is not None else ""
         )
         category = previous.category if previous is not None else self._category_of(folder, roots)
         voice = Voice(
@@ -1209,14 +2020,14 @@ class LibraryService:
             tags=tuple(side.tags),
             description=side.description,
             folder=str(folder),
-            cover=previous.cover if previous is not None else "",
+            cover=cover,
             main_sample=main_sample_of(names, side.main_sample),
             samples=samples,
             origin_id=_linked_origin(side, str(folder)),
             hidden=previous.hidden if previous is not None else False,
             favorite=previous.favorite if previous is not None else False,
         )
-        self._db.upsert_voice(voice)
+        self._db.upsert_voice(voice, stamp=dir_stamp(facts))
         return voice
 
     @staticmethod
@@ -1283,31 +2094,32 @@ class LibraryService:
         return updated
 
     def update_sample(self, voice_id: str, file: str, patch: dict[str, Any]) -> Voice:
-        """改一条样例的 text/emotion/tags（写 sidecar 的 samples 键）。
-
-        平台音色也走这里：其保存目录里生成的几段就是它的样例。区别只在写库这一步——
-        本地行顺手更新；平台行是平台的记录（folder 该空着），只落 sidecar，
-        下次 :meth:`_attach` 读回。
-        """
+        """改一条样例的 text/emotion/tags：有本地目录的本地与平台音色一致，双写 ``voice.json`` 与 ``hub.db``。"""
         voice = self.get_voice(voice_id)
         target = next((s for s in voice.samples if s.file == file), None)
         if target is None:
             raise LibraryError(
                 f"音色中不存在样例「{file}」。", code="sample_not_found", status=404
             )
+        if not voice.folder:
+            raise LibraryError(
+                "该音色没有本地样例目录。", code="invalid_operation", status=400
+            )
         # 没提到的字段保持原样（前端一次只改一格）。
         text = str(patch.get("text", target.text) or "").strip()
         emotion = str(patch.get("emotion", target.emotion) or "").strip()
         tags = tuple(str(t).strip() for t in patch.get("tags", target.tags) if str(t).strip())
 
-        side = read_sidecar(Path(voice.folder))
+        folder = Path(voice.folder)
+        side = read_sidecar(folder)
         entries = {k: v for k, v in side.samples.items() if k in {s.file for s in voice.samples}}
+        previous_entry = dict(entries.get(file) or {})
         # 这一格的字节数重新读一次：它是时长的校验值，跟着这条记录一起写。
         try:
-            size = (Path(voice.folder) / file).stat().st_size
+            size = (folder / file).stat().st_size
         except OSError:
             size = 0
-        entries[file] = {
+        entry: dict[str, Any] = {
             "text": text,
             "emotion": emotion,
             # 时长备份跟着走：这一格是从"念的是什么"重建的，键不带过来就丢了备份。
@@ -1317,9 +2129,12 @@ class LibraryService:
             "params": dict(target.params),
         }
         if tags:
-            entries[file]["tags"] = list(tags)
+            entry["tags"] = list(tags)
+        if previous_entry.get("absorbed"):
+            entry["absorbed"] = list(previous_entry["absorbed"])
+        entries[file] = entry
         write_sidecar(
-            Path(voice.folder),
+            folder,
             Sidecar(
                 gender=side.gender,
                 age=side.age,
@@ -1339,9 +2154,20 @@ class LibraryService:
             replace(s, text=text, emotion=emotion, tags=tags) if s.file == file else s
             for s in voice.samples
         )
-        updated = replace(voice, samples=samples)
+        updated = replace(voice, samples=samples, sample_count=len(samples))
+        stamp = dir_stamp(list_dir(folder)[0])
         if voice.is_local:
-            self._db.upsert_voice(updated)  # 平台那几行是平台的记录，不写；见方法说明
+            self._db.upsert_voice(updated, stamp=stamp)
+        else:
+            self._db.update_voice_samples(
+                voice.id,
+                folder=voice.folder,
+                cover=voice.cover,
+                main_sample=voice.main_sample,
+                samples=samples,
+                stamp=stamp,
+            )
+            self.invalidate_generated(voice.source)
         return updated
 
     def replace_sample_audio(
@@ -1411,7 +2237,10 @@ class LibraryService:
             if seconds > 0
             else probe_duration_cached(target, ffprobe_path=load_config().ffprobe_path)
         )
-        size = target.stat().st_size
+        stat = target.stat()
+        size = stat.st_size
+        if measured > 0:
+            self._db.remember_durations([(path_key(str(target)), size, stat.st_mtime, measured)])
         side = read_sidecar(folder)
         names = {s.file for s in voice.samples}
         entries = {key: value for key, value in side.samples.items() if key in names}
@@ -1433,9 +2262,20 @@ class LibraryService:
             else sample
             for sample in voice.samples
         )
-        updated = replace(voice, samples=samples)
+        updated = replace(voice, samples=samples, sample_count=len(samples))
+        stamp = dir_stamp(list_dir(folder)[0])
         if voice.is_local:
-            self._db.upsert_voice(updated)
+            self._db.upsert_voice(updated, stamp=stamp)
+        else:
+            self._db.update_voice_samples(
+                voice.id,
+                folder=voice.folder,
+                cover=voice.cover,
+                main_sample=voice.main_sample,
+                samples=samples,
+                stamp=stamp,
+            )
+            self.invalidate_generated(voice.source)
         return updated
 
     def add_sample(
@@ -1462,13 +2302,19 @@ class LibraryService:
         :param seconds: 实测时长；``0`` 则自己量。
         """
         voice = self.get_voice(voice_id)
-        if not voice.is_local or not voice.folder:
+        if not voice.folder:
             raise LibraryError(
-                "平台音色没有本地样例目录，处理结果不能入库为它的样例。",
+                "该音色没有本地样例目录，处理结果不能入库为它的样例。",
                 code="invalid_operation",
                 status=400,
             )
         folder = Path(voice.folder)
+        if not folder.is_dir():
+            raise LibraryError(
+                "音色本地目录不存在，处理结果不能入库为它的样例。",
+                code="invalid_operation",
+                status=400,
+            )
         if not source.is_file():
             raise LibraryError(
                 f"处理结果不存在（{source}）。", code="invalid_value", status=400
@@ -1529,14 +2375,17 @@ class LibraryService:
                 entry["emotion"] = source_sample.emotion
             if not entry.get("tags") and source_sample.tags:
                 entry["tags"] = list(source_sample.tags)
-        entry["bytes"] = target.stat().st_size
+        stat = target.stat()
+        entry["bytes"] = stat.st_size
         entry["duration"] = measured
+        if measured > 0:
+            self._db.remember_durations([(path_key(str(target)), stat.st_size, stat.st_mtime, measured)])
         merged: dict[str, str] = dict(sample_params(entry))
         if params:
             merged.update({str(key): str(value) for key, value in params.items() if str(value)})
             entry["params"] = merged
         write_sidecar(folder, _sidecar_with_sample(side, entries, target.name, entry))
-        updated = self.sync_local_folder(folder)
+        updated = self.sync_voice_samples(voice.id, folder)
         saved = (
             next((row for row in updated.samples if row.file == target.name), None)
             if updated is not None
@@ -1586,9 +2435,16 @@ class LibraryService:
                     raise LibraryError(str(exc), code="invalid_operation") from exc
 
         remaining = tuple(s for s in voice.samples if s.file != file)
-        main = main_sample_of([s.file for s in remaining], voice.main_sample)
-        folder = Path(voice.folder)
-        if voice.folder and folder.is_dir():
+        main = (
+            main_sample_of([s.file for s in remaining], voice.main_sample)
+            if voice.is_local
+            else _platform_main_sample(
+                [s.file for s in remaining],
+                stored_main=voice.main_sample if voice.main_sample != file else "",
+            )
+        )
+        folder = Path(voice.folder) if voice.folder else None
+        if folder is not None and folder.is_dir():
             side = read_sidecar(folder)
             entries = {
                 key: value for key, value in side.samples.items() if key in {s.file for s in remaining}
@@ -1610,9 +2466,31 @@ class LibraryService:
                     origin=side.origin,
                 ),
             )
-        updated = replace(voice, samples=remaining, main_sample=main)
+        stamp = dir_stamp(list_dir(folder)[0]) if folder is not None and folder.is_dir() else ""
         if voice.is_local:
-            self._db.upsert_voice(updated)  # 平台那几行是平台的记录，不写；见 update_sample
+            updated = replace(voice, samples=remaining, main_sample=main, sample_count=len(remaining))
+            self._db.upsert_voice(updated, stamp=stamp)
+            return updated
+        next_folder = voice.folder if remaining else ""
+        next_cover = voice.cover if remaining else ""
+        next_stamp = stamp if remaining else ""
+        updated = replace(
+            voice,
+            folder=next_folder,
+            cover=next_cover,
+            samples=remaining,
+            main_sample=main,
+            sample_count=len(remaining),
+        )
+        self._db.update_voice_samples(
+            voice.id,
+            folder=next_folder,
+            cover=next_cover,
+            main_sample=main,
+            samples=remaining,
+            stamp=next_stamp,
+        )
+        self.invalidate_generated(voice.source)
         return updated
 
     def set_prefs(
@@ -1660,21 +2538,19 @@ class LibraryService:
         previous: Voice | None = None,
         payload: dict | None = None,
     ) -> Voice:
-        """写入/更新一条平台音色。
+        """写入/更新一条平台音色（保留已有本地样例目录、封面、主样例与 samples）。
 
-        :param previous: 库里那条旧的（刷新清单时传入）。
+        :param previous: 库里那条旧的（刷新清单时传入）；未传时自动按 id 查一次旧行，
+            确保不会把已入库的 ``folder`` / ``main_sample`` / ``cover`` / ``samples`` 抹掉。
         :param payload: 引擎私有的"以后怎么生成"凭据（如 MiMo 复刻音色的参考样本）；
             不给就沿用旧值——刷新清单不该把复刻凭据抹掉。
-
-        认出来的东西不许盖掉用户写过的值（语言、性别、年龄感、标签同规则）：
-        这些是插件从平台命名与说明里猜的，已填过则保守保留——宁可漏一次识别更新，
-        也不删用户手写的字。
-
-        **归档分组不在那条规则里**：它是"这条音色落在哪个目录"的事实（见
-        :mod:`app.domain.placement`），平台改了分类就得跟着改，否则样例会写进旧目录。
         """
+        if previous is None and platform.strip() and meta.id.strip():
+            previous = self._db.get_voice(
+                platform_voice_id(platform.strip(), meta.id.strip()), with_samples=False
+            )
         voice = self._platform_voice(platform, meta, previous=previous, payload=payload)
-        self._db.upsert_voice(voice)
+        self._db.upsert_voice(voice, with_samples=False)
         return voice
 
     def _platform_voice(
@@ -1687,9 +2563,8 @@ class LibraryService:
     ) -> Voice:
         """由清单条目拼出要写的那一行（不写库）。
 
-        与 :meth:`add_platform_voice` 同一条规则，拆开是为了让整页清单攒够了一起提交
-        （见 :meth:`import_platform_voices`）。前置的样例目录搬迁仍是逐条做的——
-        它只在平台改了分类时发生，与写库无关。
+        刷新平台元数据时保留已有 ``folder`` / ``cover`` / ``main_sample`` / ``samples``；
+        若归档分组发生变化导致目录搬迁，同步更新 ``folder`` 到新路径。
         """
         platform = platform.strip()
         if not platform:
@@ -1699,15 +2574,17 @@ class LibraryService:
         stored = dict(payload) if payload else (dict(previous.payload) if previous else {})
         if meta.archive_path:
             stored = placement.with_groups(stored, meta.archive_path)
+        relocated: Path | None = None
         if previous is not None:
             # 平台改了分类 → 这条音色的样例目录跟着搬（不重下，见 usecase.engines 的
             # "只补缺、按音色认"）。不搬的话同一条音色会在两处各留一份。
-            self._relocate_samples(
+            relocated = self._relocate_samples(
                 platform,
                 previous.name or meta.id.strip(),
                 placement.groups_of(previous.payload),
                 placement.groups_of(stored),
             )
+        folder = str(relocated) if relocated is not None else (previous.folder if previous else "")
         return Voice(
             id=platform_voice_id(platform, meta.id),
             source=platform,
@@ -1719,57 +2596,56 @@ class LibraryService:
             gender=previous.gender if previous and previous.gender else meta.gender,
             age=previous.age if previous and previous.age else meta.age,
             language=previous.language if previous and previous.language else meta.language,
+            folder=folder,
+            cover=previous.cover if previous else "",
+            main_sample=previous.main_sample if previous else "",
+            samples=previous.samples if previous else (),
+            sample_count=previous.sample_count if previous else 0,
+            hidden=previous.hidden if previous else False,
+            favorite=previous.favorite if previous else False,
             payload=stored,
         )
 
     def _relocate_samples(
         self, platform: str, folder: str, old: tuple[str, ...], new: tuple[str, ...]
-    ) -> None:
+    ) -> Path | None:
         """把一条平台音色的样例目录从旧分组搬到新分组（同盘 rename，不复制音频）。
 
-        只在旧目录真的存在、且新目录里没有同名音频时搬；两边都有就合并文件，
-        绝不覆盖——试听文件名带时间戳，重名只是同一次拉取的两段。
+        搬迁成功返回新目录路径，未搬迁返回 ``None``。
         """
         if old == new or not folder.strip():
-            return
+            return None
         try:
             engine = require_engine(platform)
         except EngineConfigError:
-            return
+            return None
         src = archive.voice_dir(platform, engine.label, folder, create=False, groups=old)
         dst = archive.voice_dir(platform, engine.label, folder, create=False, groups=new)
         if not src.is_dir() or src.resolve() == dst.resolve():
-            return
+            return None
         try:
             if not dst.exists():
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(src), str(dst))
             else:
-                for path in list(src.iterdir()):
-                    target = dst / path.name
-                    if not target.exists():
-                        shutil.move(str(path), str(target))
-                if not any(src.iterdir()):
-                    src.rmdir()
+                _merge_audio_folder(src, dst)
         except OSError as exc:  # 搬不动就留着——样例还在，只是位置旧
             CHANNEL.warning(
                 f"样例目录没能跟着归档搬动：{src} → {dst}（{exc}）",
                 source="library",
                 engine=platform,
             )
-            return
+            return None
         self.invalidate_generated(platform)
+        return dst
 
     def import_platform_voices(
         self, platform: str, items: tuple[VoiceMeta, ...]
     ) -> tuple[int, int]:
         """把拉到的平台音色清单写进库，返回 ``(新增, 更新)``。
 
-        只增改、不删：清单里消失的条目可能是"这次没拉到"（网络/权限）而非
-        "平台真的删了"，删错代价高。旧值交给 :meth:`_platform_voice` 挡住猜测的格子。
-
-        **整批一次事务**：一页最多几百条，逐条提交是每条一次 WAL fsync，实测 500 条
-        十几秒；整批提交在毫秒级。中途抛错则这批一条都不进库，不留半批。
+        只增改、不删；刷新元数据传 ``with_samples=False``，绝不清空已有
+        ``folder`` / ``cover`` / ``main_sample`` 与 ``samples`` 表。
         """
         existing = {v.id: v for v in self._db.list_voices(source=platform)}
         voices: list[Voice] = []
@@ -1782,17 +2658,16 @@ class LibraryService:
             else:
                 added += 1
             voices.append(self._platform_voice(platform, meta, previous=previous))
-        self._db.upsert_voices(voices)
+        self._db.upsert_voices(voices, with_samples=False)
         return added, updated
 
     def _update_platform_voice(self, voice: Voice, patch: dict[str, Any]) -> Voice:
-        """平台音色的元数据（显示名、标签、描述……）。
+        """平台音色的元数据（显示名、标签、描述、主样例……）。
 
-        写回库里那一行原文（重新 ``_db.get_voice``），不是挂过生成结果的版本——
-        那个版本带 folder 与本地样例，写回平台行会造成两边不一致。
-        本地样例字段走 :meth:`update_sample`，落 sidecar。
+        改 ``main_sample`` 且存在本地目录时双写 ``voice.json`` 与 ``hub.db``；
+        写库传 ``with_samples=False``，绝不破坏已入库的 ``samples``。
         """
-        stored = self._db.get_voice(voice.id) or voice
+        stored = self._db.get_voice(voice.id, with_samples=True) or voice
         allowed = (
             "display",
             "gender",
@@ -1804,10 +2679,21 @@ class LibraryService:
             "main_sample",
         )
         clean = {k: v for k, v in patch.items() if k in allowed}
-        if clean.get("main_sample"):
-            files = {s.file for s in voice.samples}
-            if clean["main_sample"] not in files:
-                raise LibraryError(f"「{clean['main_sample']}」不在该音色的样例中。")
+        next_main = stored.main_sample
+        if "main_sample" in clean:
+            requested = str(clean["main_sample"] or "").strip()
+            sample_files = [s.file for s in voice.samples]
+            if requested:
+                if requested not in set(sample_files):
+                    raise LibraryError(f"「{requested}」不在该音色的样例中。")
+                next_main = requested
+            else:
+                next_main = _platform_main_sample(sample_files)
+            if stored.folder and Path(stored.folder).is_dir():
+                folder = Path(stored.folder)
+                side = read_sidecar(folder)
+                write_sidecar(folder, replace(side, main_sample=requested))
+                self._db.set_voice_stamp(voice.id, dir_stamp(list_dir(folder)[0]))
         updated = replace(
             stored,
             display=str(clean.get("display", stored.display) or "").strip(),
@@ -1817,11 +2703,10 @@ class LibraryService:
             tags=tuple(str(t).strip() for t in clean.get("tags", stored.tags) if str(t).strip()),
             description=str(clean.get("description", stored.description) or "").strip(),
             category=str(clean.get("category", stored.category) or "").strip(),
-            main_sample=str(clean.get("main_sample", stored.main_sample) or "").strip(),
+            main_sample=next_main,
             payload=_design_prompt_sync(stored, clean.get("description")),
         )
-        self._db.upsert_voice(updated)
-        # 回给界面的那份要带上生成出来的样例（详情页正开着它）。
+        self._db.upsert_voice(updated, with_samples=False)
         return self.get_voice(voice.id)
 
     def delete_voice(self, voice_id: str) -> dict[str, Any]:

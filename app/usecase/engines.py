@@ -285,6 +285,7 @@ def catalog_payload() -> list[dict[str, Any]]:
                 # 添加前给人看的两条事实：它有没有音色清单、能不能克隆。
                 "can_list": caps.voice_listing,
                 "can_clone": caps.voice_cloning or caps.sample_cloning,
+                "can_vc": caps.voice_conversion,
             }
         )
     return out
@@ -363,6 +364,59 @@ def engines_for_voice(voice: Any) -> list[str]:
     "能不能用"是路由问题，"配没配好"是界面该灰掉的另一件事。
     """
     return _engines_for(active_engines(), voice)
+
+
+def engines_for_voices(voices: list[Any]) -> list[list[str]]:
+    """一批音色各自能落到哪几台引擎（与 :func:`engines_for_voice` 同一判据）。
+
+    列表接口一页几千行，逐行问等于逐行 ``load_config`` + ``capabilities()`` +
+    ``N × M`` 次凭据判定。这里把已启用引擎与能力集合一次算好；对每条音色按
+    :func:`credential_of` 最多判两次（归属引擎 + 跨平台哨兵），与逐台调用严格等价。
+    """
+    engines = active_engines()
+    if not engines:
+        return [[] for _ in voices]
+    order = tuple(engines)
+    ref_set = frozenset(key for key, engine in engines.items() if engine.capabilities().reference_audio)
+    design_set = frozenset(key for key, engine in engines.items() if engine.capabilities().voice_design)
+    ref_list = [key for key in order if key in ref_set]
+    design_list = [key for key in order if key in design_set]
+    # 任意音色对全部非归属引擎（engine_key != source）的 credential_of 返回值相同。
+    other_sentinel = "\x00"
+    out: list[list[str]] = []
+    for voice in voices:
+        source = str(voice.source or "")
+        other_cred = credential_of(voice, engine_key=other_sentinel)
+        if source not in engines:
+            if other_cred == REFERENCE:
+                out.append(list(ref_list))
+            elif other_cred == DESIGN:
+                out.append(list(design_list))
+            else:
+                out.append([])
+            continue
+        own_cred = credential_of(voice, engine_key=source)
+        if own_cred == other_cred:
+            if other_cred == REFERENCE:
+                out.append(list(ref_list))
+            elif other_cred == DESIGN:
+                out.append(list(design_list))
+            else:
+                out.append([])
+            continue
+        row: list[str] = []
+        for key in order:
+            cred = own_cred if key == source else other_cred
+            if cred == REFERENCE:
+                if key in ref_set:
+                    row.append(key)
+            elif cred == DESIGN:
+                if key in design_set:
+                    row.append(key)
+            elif cred == PLATFORM and key == source:
+                row.append(key)
+        out.append(row)
+    return out
 
 
 def is_auto_engine(key: str) -> bool:
@@ -804,6 +858,7 @@ def engine_entries(counts: dict[str, int]) -> list[dict[str, Any]]:
                     "needs_key": False,
                     "can_list": False,
                     "can_clone": False,
+                    "can_vc": caps.voice_conversion,
                     "uses_reference_audio": caps.reference_audio,
                 }
             )
@@ -829,6 +884,7 @@ def engine_entries(counts: dict[str, int]) -> list[dict[str, Any]]:
                 "enabled": True,
                 "can_list": caps.voice_listing,
                 "can_clone": caps.voice_cloning or caps.sample_cloning,
+                "can_vc": caps.voice_conversion,
                 # 音色通道（音色从哪来、怎么供），界面照它说话，不自行解释能力布尔。
                 "channel": channel_payload(engine),
                 # 是否需要参考音频而非音色 id；界面据此决定 0 条音色时的提示。
@@ -861,6 +917,7 @@ def engine_entries(counts: dict[str, int]) -> list[dict[str, Any]]:
                 "note": "",
                 "can_list": False,
                 "can_clone": False,
+                "can_vc": False,
             }
         )
     return out
@@ -889,6 +946,8 @@ def engine_choices() -> tuple[dict[str, Any], ...]:
                 "available": _available(caps.kind, not note, key in live),
                 "note": note,
                 "can_list": caps.voice_listing,
+                "can_vc": caps.voice_conversion,
+                "uses_reference_audio": caps.reference_audio,
             }
         )
     return tuple(out)
@@ -1075,17 +1134,22 @@ async def _save_previews(
                 )
                 continue
             fmt = container_of_bytes(data[:16]) or "mp3"
+            voice_id = platform_voice_id(key, meta.id)
             try:
-                await asyncio.to_thread(
+                _rel, absolute = await asyncio.to_thread(
                     archive.write_audio,
                     key,
                     engine.label,
                     meta.id,
                     data,
                     fmt=fmt,
-                    voice_id=platform_voice_id(key, meta.id),
+                    voice_id=voice_id,
                     groups=meta.archive_path,
                 )
+                if service is not None:
+                    await asyncio.to_thread(
+                        service.sync_voice_samples, voice_id, absolute.parent
+                    )
             except Exception as exc:  # noqa: BLE001 - 单条失败不影响其它条目
                 CHANNEL.warning(
                     f"试听入库失败：{meta.name or meta.id}（{exc}）",
@@ -1248,19 +1312,24 @@ async def clone_voice(service: Any, key: str, req: CloneRequest) -> VoiceMeta:
                 raise EngineError(
                     f"音源超过 {_MAX_SAMPLE_BYTES // 1024 // 1024} MB。"
                 )
-            data = source.read_bytes()
+            data = await asyncio.to_thread(source.read_bytes)
         except OSError as exc:
             raise EngineError(f"读不到音源文件：{source}") from exc
-        _rel, absolute = archive.write_audio(
+        voice_id = platform_voice_id(key, meta.id)
+        _rel, absolute = await asyncio.to_thread(
+            archive.write_audio,
             key,
             engine.label,
             meta.name,
             data,
             fmt=suffix,
-            voice_id=platform_voice_id(key, meta.id),
+            voice_id=voice_id,
             text=req.transcript or "",
         )
-        service.add_platform_voice(key, meta, payload={"ref_audio": str(absolute)})
+        await asyncio.to_thread(
+            service.add_platform_voice, key, meta, payload={"ref_audio": str(absolute)}
+        )
+        await asyncio.to_thread(service.sync_voice_samples, voice_id, absolute.parent)
     else:
         # 换回了平台 voice_id 的克隆：它仍是一条平台音色，按平台给的分类归档
         # （与拉清单时同一处规则）；平台没给分类才退「我的克隆」。

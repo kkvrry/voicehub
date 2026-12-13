@@ -313,8 +313,10 @@ def probe_duration_cached(path: Path, *, ffprobe_path: str = "") -> float:
     duration = probe_duration(path, ffprobe_path=ffprobe_path)
     if duration > 0:
         with _MEMO_LOCK:
-            if len(_MEMO) >= _MEMO_MAX:
-                _MEMO.clear()  # 上限只防"扫过几万个文件"这一种情况
+            # 满了丢**最旧的一条**，不整表清空：整表清空会让"样本数超过上限"的库
+            # 每轮都从零开始量，等于没有备忘（列表请求每次都重跑几百个 ffprobe）。
+            while len(_MEMO) >= _MEMO_MAX:
+                _MEMO.pop(next(iter(_MEMO)))
             _MEMO[key] = duration
     return duration
 

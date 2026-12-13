@@ -653,3 +653,83 @@ class TestClone:
                     _cfg(), CloneRequest(name="x", voice_id="mine", design_prompt="低沉男声")
                 )
             )
+
+
+class TestPreviewSyncToHubDB:
+    """BreezeTTS Cloud 拉清单下载试听后立即写入 hub.db，且二次刷新保留本地样例。"""
+
+    def test_refresh_downloads_preview_and_syncs_into_hub_db(
+        self, fake_http, service, tmp_path, monkeypatch
+    ):
+        from conftest import make_wav
+
+        from app.usecase.engines import refresh_voices, save_engine_settings
+
+        wav_path = tmp_path / "preview.wav"
+        make_wav(wav_path, seconds=0.6)
+        wav_bytes = wav_path.read_bytes()
+
+        fake_http.responses = [
+            _FakeResponse(
+                {
+                    "voices": [
+                        {
+                            "voice_id": "voc_p1",
+                            "name": "晓岚",
+                            "primary_category_code": "narration",
+                            "preview_url": "https://cdn.example/voc_p1.wav",
+                        }
+                    ],
+                    "has_more": False,
+                    "total": 1,
+                },
+                content_type="application/json",
+            ),
+            _FakeResponse(content=wav_bytes, content_type="audio/wav"),
+        ]
+        save_engine_settings(
+            "breeze_cloud", {"api_key": "brz_test", "download_preview": True}
+        )
+
+        result = asyncio.run(refresh_voices(service, "breeze_cloud"))
+        assert result["ok"] is True
+        assert result["previews"] == 1
+
+        # 立即落入 hub.db（list_voices 零读盘即可见 folder / main_sample / sample_count）
+        listed = service.list_voices(source="breeze_cloud")
+        assert len(listed) == 1
+        assert listed[0].folder
+        assert listed[0].sample_count == 1
+        assert listed[0].main_sample.endswith(".wav")
+
+        detail = service._db.get_voice("breeze_cloud:voc_p1", with_samples=True)
+        assert detail is not None
+        assert len(detail.samples) == 1
+        assert detail.samples[0].duration == pytest.approx(0.6, abs=0.05)
+
+        # 二次刷新仅更新元数据，保留已同步的 folder / samples 且不重复下载
+        fake_http.responses = [
+            _FakeResponse(
+                {
+                    "voices": [
+                        {
+                            "voice_id": "voc_p1",
+                            "name": "晓岚二版",
+                            "primary_category_code": "narration",
+                            "preview_url": "https://cdn.example/voc_p1.wav",
+                        }
+                    ],
+                    "has_more": False,
+                    "total": 1,
+                },
+                content_type="application/json",
+            ),
+        ]
+        again = asyncio.run(refresh_voices(service, "breeze_cloud", restart=True))
+        assert again["ok"] is True
+        assert again["previews"] == 0
+        after = service._db.get_voice("breeze_cloud:voc_p1", with_samples=True)
+        assert after is not None
+        assert after.display == "晓岚二版"
+        assert after.folder == detail.folder
+        assert [s.file for s in after.samples] == [detail.samples[0].file]

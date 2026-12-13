@@ -164,22 +164,17 @@ def register(router: APIRouter, service: LibraryService, version: str) -> None:
         """
         from app.usecase.engines import require_engine
 
-        roots = []
-        if engine.strip():
+        key = engine.strip()
+        label = ""
+        if key:
             try:
-                plugin = require_engine(engine.strip())
-                roots = [
-                    archive.engine_root(engine.strip(), plugin.label, create=False),
-                    archive.cache_root(engine.strip(), plugin.label, create=False),
-                ]
+                label = require_engine(key).label
             except Exception:  # noqa: BLE001 - 引擎不存在时退回候选根
-                roots = []
-        for root in [*roots, *archive.candidate_roots()]:
-            resolved_root = root.resolve()
-            target = (resolved_root / name).resolve()
-            if target.is_relative_to(resolved_root) and target.is_file():
-                return FileResponse(str(target))
-        raise not_found("not_found", "音频文件不存在，可能已被清理。")
+                key = ""
+        target = archive.resolve_generated(name, engine_key=key, label=label)
+        if target is None:
+            raise not_found("not_found", "音频文件不存在，可能已被清理。")
+        return FileResponse(str(target))
 
     @router.delete(
         "/generated/{name:path}",

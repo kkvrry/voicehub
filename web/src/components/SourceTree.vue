@@ -65,10 +65,11 @@
         <div v-if="!isCollapsed('platform')" class="tree-children is-group" style="--rail-x: 21px">
           <div v-for="engine in levelRows" :key="'level-' + engine.source" class="tree-branch">
             <div
-              class="tree-item engine-voices"
+              class="tree-item engine-voices has-rail"
               :class="{
                 active: isActive({ kind: 'platform', name: engine.source }),
                 'is-empty': !engine.total,
+                'is-last': engine.source === platformLastKey,
               }"
               :title="levelTitle(engine)"
               @click="
@@ -109,12 +110,13 @@
               style="--rail-x: 39px"
             >
               <CategoryNode
-                v-for="node in engineNodes(engine)"
+                v-for="(node, index) in engineNodes(engine)"
                 :key="engine.source + '/' + node.path"
                 :node="node"
                 :root="engine.source"
                 :depth="1"
                 kind="platform"
+                :is-last="index === engineNodes(engine).length - 1"
               />
             </div>
           </div>
@@ -124,10 +126,11 @@
           <div
             v-for="engine in disabledRows"
             :key="'off-' + engine.source"
-            class="tree-item orphan"
+            class="tree-item orphan has-rail"
             :class="{
               active: isActive({ kind: 'platform', name: engine.source }),
               'is-empty': !engine.total,
+              'is-last': engine.source === platformLastKey,
             }"
             :title="`已停用：${engine.total} 条音色仍在库里。点一下只看这些音色。`"
             @click="showLeftovers(engine)"
@@ -146,10 +149,11 @@
           <div
             v-for="engine in orphanRows"
             :key="engine.source"
-            class="tree-item orphan"
+            class="tree-item orphan has-rail"
             :class="{
               active: isActive({ kind: 'platform', name: engine.source }),
               'is-empty': !engine.total,
+              'is-last': engine.source === platformLastKey,
             }"
             :title="engine.kind_note"
             @click="showLeftovers(engine)"
@@ -188,12 +192,13 @@
         <div v-if="!isCollapsed('local')" class="tree-children is-group" style="--rail-x: 21px">
           <div v-for="root in store.tree.roots" :key="root.path" class="tree-branch">
             <div
-              class="tree-item tree-node tree-root"
+              class="tree-item tree-node tree-root has-rail"
               :class="{
                 active: isActive({ kind: 'local', root: root.path }),
                 missing: !root.exists,
                 'engine-dir': Boolean(root.engine),
                 'is-empty': !root.total,
+                'is-last': root.path === localLastKey,
               }"
               :title="rootTitle(root)"
               @click="
@@ -248,11 +253,12 @@
               style="--rail-x: 39px"
             >
               <CategoryNode
-                v-for="node in root.children"
+                v-for="(node, index) in root.children"
                 :key="root.path + '/' + node.path"
                 :node="node"
                 :root="root.path"
                 :depth="1"
+                :is-last="index === root.children.length - 1"
               />
             </div>
           </div>
@@ -291,8 +297,12 @@
         <div v-if="!isCollapsed('design')" class="tree-children is-group" style="--rail-x: 21px">
           <div v-for="row in designPlatforms" :key="'design-' + row.source" class="tree-branch">
             <div
-              class="tree-item sub tree-node"
-              :class="{ active: isDesignPlatform(row), 'is-empty': !row.count }"
+              class="tree-item sub tree-node has-rail"
+              :class="{
+                active: isDesignPlatform(row),
+                'is-empty': !row.count,
+                'is-last': row.source === designLastKey,
+              }"
               @click="pickDesignPlatform(row)"
             >
               <span class="tree-icon">
@@ -449,6 +459,23 @@ const disabledRows = computed(() =>
   store.tree.engines.filter(/** @param {any} row */ (row) => !row.enabled && !row.orphan)
 )
 
+/** 每组里排在最后的那一行：竖轨到它这里只画到中线，收口。
+ *  停用 / 插件已撤的行也占位，所以不能只看启用那几台。 */
+const platformLastKey = computed(() => {
+  const tail = [...disabledRows.value, ...orphanRows.value]
+  if (tail.length) return tail[tail.length - 1].source
+  const rows = levelRows.value
+  return rows.length ? rows[rows.length - 1].source : ''
+})
+const localLastKey = computed(() => {
+  const roots = store.tree.roots
+  return roots.length ? roots[roots.length - 1].path : ''
+})
+const designLastKey = computed(() => {
+  const rows = designPlatforms.value
+  return rows.length ? rows[rows.length - 1].source : ''
+})
+
 /**
  * 选中标记在哪一页都摆：这一列的选择**就是**右侧（生成页是那一列音色卡）
  * 当前筛的是哪一组，换页并不改变这件事。
@@ -466,7 +493,7 @@ function isActive(node) {
   }
   // 平台那一行：没选分类时只有它自己亮着；选了某一类时那一类亮，它不亮。
   if (node.kind === 'platform') {
-    return node.name === current.name && !(node.category || '')
+    return node.name === current.name && !(current.category || '')
   }
   return true
 }

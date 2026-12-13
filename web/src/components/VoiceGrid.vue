@@ -49,7 +49,6 @@
     <div
       v-else
       class="grid-stack"
-      :class="{ 'is-refreshing': slowLoading }"
       :aria-busy="store.loading"
     >
       <!-- 每 96 张一块：只有视口附近那一两块挂真卡，离开后整块换成骨架。
@@ -142,28 +141,12 @@ const hasAnyFilter = computed(
     store.filters.tag
 )
 
-/** 首屏才有"加载中"：列表已经有东西时，重查只是换数据，不该清空界面。 */
+/** 首屏才有"加载中"：列表已经有东西时，重查只是换数据，不该清空界面。
+ *  重查期间**整块不压暗**：几千张卡的列表一压一抬，看起来就是"页面闪了一下"，
+ *  而旧列表本来还能看、还能点。进行中的提示放在列表头的计数旁。 */
 const firstLoad = computed(() => store.loading && !store.voices.length)
 
-/** 慢请求才提示：180ms 内回来的（本机基本都这么快）连半透明都别闪，
- *  一闪一收比什么都不提示更晃眼。 */
-const slowLoading = ref(false)
-let slowTimer = 0
-watch(
-  () => store.loading,
-  (busy) => {
-    window.clearTimeout(slowTimer)
-    if (!busy) {
-      slowLoading.value = false
-      return
-    }
-    slowTimer = window.setTimeout(() => {
-      if (store.loading) slowLoading.value = true
-    }, 180)
-  }
-)
 onBeforeUnmount(() => {
-  window.clearTimeout(slowTimer)
   window.cancelAnimationFrame(measureFrame)
   resizeObserver?.disconnect()
   resizeObserver = null

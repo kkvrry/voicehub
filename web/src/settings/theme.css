@@ -2071,6 +2071,7 @@ select.sh-field {
   padding: 0 6px 0 var(--indent, 12px);
   color: var(--sh-text-3);
   font-size: 12px;
+  -webkit-tap-highlight-color: transparent;
 }
 /* 列位写死：DOM 顺序与缺项都不影响对齐（没有徽标 / 折角的行，那一列留空）。 */
 .sh-sidebar .source-tree .tree-icon {
@@ -2144,22 +2145,48 @@ select.sh-field {
   color: var(--sh-accent);
   box-shadow: inset 3px 0 0 var(--sh-accent);
 }
+.sh-sidebar .source-tree .tree-group-head.active > .tree-icon {
+  color: var(--sh-accent);
+}
 
-/* 竖轨：画在子项容器上，`--rail-x` = 父行图标中心（= 父行 `--indent` + 9）。
-   top → bottom 一线到底。组级容器同时把 `--indent` 交给来源行。 */
+/* 组级容器只负责一件事：把"来源行"那一档缩进（30px）交给行。
+   `--rail-x` 由模板按组下发（21px = 分组头图标中心），行继承它。 */
 .sh-sidebar .source-tree .tree-children {
-  position: relative;
   --indent: 30px;
 }
-.sh-sidebar .source-tree .tree-children::before {
+/* 竖轨：**每一行自己画一段**——从上一行底边画到本行底边，本组最后一行（`is-last`）
+   只画到中线就收口。画在行上而不是容器上，线的起止永远落在行的边界：不会跨过同级
+   最后一行继续往下拖，也不会在嵌套层级里出现"外层那道线被下一行的底色压掉、内层
+   那道却压在上面"的错乱（容器级 ::before 与行底色的绘制顺序就是那样）。
+   `--rail-x` = 父行图标中心（父行 `--indent` + 9），横线从那里接到本行图标列。 */
+.sh-sidebar .source-tree .tree-item.has-rail {
+  position: relative;
+}
+.sh-sidebar .source-tree .tree-item.has-rail::before,
+.sh-sidebar .source-tree .tree-item.has-rail::after {
   content: '';
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: var(--rail-x, 21px);
-  width: 1px;
   background: var(--sh-tree-line);
+  /* 竖轨只是辅助线：按行高亮垫在下面时它也从行上穿过，所以压淡一档，
+     别让人以为那是另一条边框。 */
+  opacity: 0.55;
   pointer-events: none;
+}
+.sh-sidebar .source-tree .tree-item.has-rail::before {
+  left: var(--rail-x, 21px);
+  top: -1px;
+  bottom: -1px;
+  width: 1px;
+}
+.sh-sidebar .source-tree .tree-item.has-rail.is-last::before {
+  bottom: 50%;
+}
+/* 横向那 9px：从竖轨搭到本行图标列左沿，一眼看出挂在哪一层下面。 */
+.sh-sidebar .source-tree .tree-item.has-rail::after {
+  left: var(--rail-x, 21px);
+  top: 50%;
+  width: 9px;
+  height: 1px;
 }
 .sh-sidebar .source-tree .tree-caret {
   display: inline-flex;
@@ -2193,6 +2220,11 @@ select.sh-field {
 }
 .sh-sidebar .tree-root .tree-folder {
   fill-opacity: 0.32;
+}
+/* 分类节点也是文件夹，但填得比来源行淡一档：填色是"来源行"的待遇，
+   分类只借这枚图标说"这是一个目录"。 */
+.sh-sidebar .source-tree .tree-folder.sub {
+  fill-opacity: 0.1;
 }
 .sh-sidebar .tree-item:hover .tree-folder,
 .sh-sidebar .tree-item.active .tree-folder {
@@ -2237,12 +2269,6 @@ select.sh-field {
   font-size: 13px;
   font-weight: 500;
 }
-.sh-sidebar .source-tree .tree-item.active {
-  background: var(--sh-accent-soft);
-  color: var(--sh-accent);
-  font-weight: 600;
-  box-shadow: inset 3px 0 0 var(--sh-accent);
-}
 .sh-sidebar .source-tree .tree-item.tree-all {
   height: 32px;
   color: var(--sh-text);
@@ -2252,6 +2278,15 @@ select.sh-field {
 .sh-sidebar .source-tree .tree-item.tree-hint {
   color: var(--sh-text-4);
   font-weight: 400;
+}
+.sh-sidebar .source-tree .tree-item.active {
+  background: var(--sh-accent-soft);
+  color: var(--sh-accent);
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--sh-accent);
+}
+.sh-sidebar .source-tree .tree-item.active .tree-icon {
+  color: var(--sh-accent);
 }
 .sh-sidebar .source-tree .tree-item.missing {
   color: var(--sh-warn);
