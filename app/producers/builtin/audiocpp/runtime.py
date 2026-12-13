@@ -41,7 +41,7 @@ from app.producers.builtin.audiocpp.processes import Instance, ProcessPool, url_
 __all__ = ["FAMILY_ALIASES", "MIRRORS", "RuntimeService"]
 
 #: 引擎 key 与官方 ``model_specs`` 族名不同名的那几个；其余按「去掉非字母数字后同名」匹配。
-FAMILY_ALIASES = {"indextts2": "index_tts2"}
+FAMILY_ALIASES = {"indextts2": "index_tts2", "fish_s2_pro": "fish_audio"}
 
 #: 实例模式覆盖：SenseVoice 的 offline 路径要 Silero VAD
 #: （``assets/framework/models/silero_vad``），内置运行包不带这份资产；
@@ -195,6 +195,9 @@ def _engine_instances() -> list[Instance]:
     found: list[Instance] = []
     for key, label, engine in _engines(active=True):
         with contextlib.suppress(Exception):
+            caps_fn = getattr(engine, "capabilities", None)
+            if callable(caps_fn) and getattr(caps_fn(), "kind", "local") != "local":
+                continue  # 云端引擎不跑在 audio.cpp 上，即使填了本机中转地址也不算实例
             cfg = settings_for(engine)
             base = str(getattr(cfg, "base_url", "") or "")
             host = urlparse(base).hostname if base else None
@@ -618,7 +621,7 @@ class RuntimeService:
     # 服务接入
     # ------------------------------------------------------------------ #
 
-    def connection(self) -> manager.Connection | None:
+    def connection(self, *, rows: tuple[Instance, ...] | None = None) -> manager.Connection | None:
         """当前接入的服务：填了地址就连它；否则连清单里第一台活着的实例。
 
         先看自己拉起的（pid 标记在、端口也活着），再退到外部进程——否则端口上
@@ -628,10 +631,14 @@ class RuntimeService:
         endpoint = self.endpoint
         if endpoint:
             return manager.Connection.open(endpoint, timeout=0.6)
-        rows = self.instances()
-        probes = self.pool.probe_many(item.port for item in rows)
-        for item in sorted(rows, key=lambda row: not self.pool.owned(row.port)):
+        items = rows if rows is not None else self.instances()
+        probes = self.pool.probe_many(item.port for item in items)
+        for item in sorted(items, key=lambda row: not self.pool.owned(row.port)):
             if probes.get(item.port, (False, 0))[0]:
+                # 复用刚探回来的 /health 响应，免得再发一次 HTTP。
+                cached_info = self.pool.health_info(item.port)
+                if cached_info is not None:
+                    return manager.Connection(url_of(item.port), cached_info)
                 conn = manager.Connection.open(url_of(item.port), timeout=0.5)
                 if conn is not None:
                     return conn
@@ -817,6 +824,8 @@ class RuntimeService:
                 self.pool.stop(item.port)
                 raise ProducerError("audio.cpp 服务正在关闭，无法启动实例。")
             self._sync_models_root(item.port)
+            self.pool.forget(item.port)
+            self._invalidate_live_models()
             CHANNEL.info(f"audio.cpp 实例已启动：{item.port}", source="audiocpp")
         if failures:
             raise ProducerError("；".join(failures))
@@ -835,8 +844,17 @@ class RuntimeService:
     def stop(self, port: int | None = None) -> None:
         if port is not None:
             self.pool.stop(port)
+            self._invalidate_live_models()
             return
         self.pool.stop_all()
+        self._invalidate_live_models()
+
+    @staticmethod
+    def _invalidate_live_models() -> None:
+        with contextlib.suppress(Exception):
+            from app.usecase import live_models
+
+            live_models.invalidate()
 
     def shutdown(self) -> None:
         """停机收尾：停掉所有托管实例以及运行中的 ModelScope 下载进程。"""
@@ -1333,7 +1351,11 @@ class RuntimeService:
         return rows
 
     def _instances_view(
-        self, conn: manager.Connection | None, families: set[str]
+        self,
+        conn: manager.Connection | None,
+        families: set[str],
+        *,
+        items: tuple[Instance, ...] | None = None,
     ) -> list[dict[str, Any]]:
         endpoint = self.endpoint
         if endpoint:
@@ -1358,9 +1380,9 @@ class RuntimeService:
                 }
             ]
         rows: list[dict[str, Any]] = []
-        items = self.instances()
-        probes = self.pool.probe_many(item.port for item in items)
-        for item in items:
+        listed = items if items is not None else self.instances()
+        probes = self.pool.probe_many(item.port for item in listed)
+        for item in listed:
             alive, count = probes.get(item.port, (False, 0))
             owned = self.pool.owned(item.port)
             family_row = catalog.family(item.family, self.root) if item.family else {}
@@ -1559,7 +1581,10 @@ class RuntimeService:
 
     def state(self) -> dict[str, Any]:
         self.pool.reap()
-        conn = self.connection()
+        # 一次状态请求只算一次实例清单：里面要读全部已启用引擎配置并扫已装模型族，
+        # 重复调 3 次会白烧几百毫秒。
+        instance_rows = () if self.endpoint else self.instances()
+        conn = self.connection(rows=instance_rows)
         scan_root = self._scan_root(conn)
         installed = catalog.installed_packages(scan_root, self.root)
         families = catalog.installed_families(scan_root, self.root)
@@ -1621,7 +1646,7 @@ class RuntimeService:
         mirror = str(self._cfg.get("mirror") or "")
         model_manager = self._model_manager()
         # 自动拉起只认已装模型的实例：清单里没有的东西不该出现在这里（从前是全部平铺 + 灰掉）。
-        ready = {item.model for item in self.instances() if item.family in families}
+        ready = {item.model for item in instance_rows if item.family in families}
         auto_start = [model for model in saved_auto if model in ready]
         server_install = bool(conn is not None and conn.management) or (
             exe is not None and not self.endpoint and not outdated
@@ -1670,7 +1695,7 @@ class RuntimeService:
                 "runtime_id": str(self._cfg.get("runtime_id") or ""),
                 "download": download,
             },
-            "instances": self._instances_view(conn, families),
+            "instances": self._instances_view(conn, families, items=instance_rows),
             "auto_start": auto_start,
             "models": self._models_view(installed, jobs),
             "loaded": loaded,

@@ -27,11 +27,12 @@ from app.producers.builtin.audiocpp import manager
 
 __all__ = ["Instance", "ProcessPool", "url_of"]
 
-#: 端口探测结果的复用窗口（秒）：几处请求同时轮询不必重复打端口。
-_PROBE_TTL = 1.5
+#: 端口探测结果的复用窗口（秒）：切页与轮询复用同一份健康结果，启停时主动 forget。
+_PROBE_TTL = 5.0
 
-#: 探测超时（秒）；端口上有人 listen 却读不到健康信息时按后一个值复测一次。
-_PROBE_TIMEOUT = 0.25
+#: 探测超时（秒）；回环活端口通常在 5ms 内应答，缩短首探超时可显著降低 Windows
+#: 死端口重传导致的切页等待。端口 listen 却读不到健康信息时按后一个值复测一次。
+_PROBE_TIMEOUT = 0.12
 _PROBE_RETRY_TIMEOUT = 1.0
 
 
@@ -80,6 +81,7 @@ class ProcessPool:
         self._procs: dict[int, subprocess.Popen] = {}
         self._handles: dict[int, Any] = {}
         self._probe_cache: dict[int, tuple[float, tuple[bool, int]]] = {}
+        self._probe_info: dict[int, tuple[float, dict[str, Any]]] = {}
         self._job_warned = False
 
     # ------------------------------------------------------------------ #
@@ -190,19 +192,32 @@ class ProcessPool:
         result = (alive, count)
         with self._lock:
             self._probe_cache[port] = (now, result)
+            if alive:
+                self._probe_info[port] = (now, dict(info))
+            else:
+                self._probe_info.pop(port, None)
         return result
+
+    def health_info(self, port: int) -> dict[str, Any] | None:
+        """最近一次有效探测返回的 ``/health`` 详情（缓存期内免重复发 HTTP）。"""
+        now = time.monotonic()
+        with self._lock:
+            hit = self._probe_info.get(port)
+        if hit and now - hit[0] < _PROBE_TTL:
+            return dict(hit[1])
+        return None
 
     def probe_many(self, ports: Iterable[int]) -> dict[int, tuple[bool, int]]:
         """一次探完所有端口：死端口各要等一个超时，串行会拖成好几秒。"""
         wanted = list(dict.fromkeys(int(port) for port in ports))
         if not wanted:
             return {}
-        with ThreadPoolExecutor(max_workers=min(8, len(wanted))) as pool:
+        with ThreadPoolExecutor(max_workers=min(16, len(wanted))) as pool:
             results = list(pool.map(self.probe, wanted))
         return dict(zip(wanted, results))
 
     @staticmethod
-    def port_open(port: int, timeout: float = 0.15) -> bool:
+    def port_open(port: int, timeout: float = 0.05) -> bool:
         """端口上有没有东西在 listen：健康接口还没就绪时也不能再起第二份。"""
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             sock.settimeout(timeout)
@@ -211,6 +226,7 @@ class ProcessPool:
     def forget(self, port: int) -> None:
         with self._lock:
             self._probe_cache.pop(port, None)
+            self._probe_info.pop(port, None)
 
     def wait_ready(self, port: int, timeout: float = 10.0) -> bool:
         deadline = time.monotonic() + timeout

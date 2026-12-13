@@ -12,15 +12,23 @@ import time
 from collections.abc import Iterable
 from typing import Any
 
+from app.engines.base import KIND_LOCAL
 from app.engines.registry import list_asr_engines, list_engines
 from app.producers.builtin.audiocpp.runtime import FAMILY_ALIASES
 
-__all__ = ["live_engine_keys", "running_models"]
+__all__ = ["invalidate", "live_engine_keys", "running_models"]
 
-#: audio.cpp 自己的探测已有 1.5s 缓存；这里再压一层，避免每个接口各打一遍实例。
-_TTL = 3.0
+#: audio.cpp 自己的探测已有 5s 缓存；这里对齐同一窗口，避免每个接口各打一遍实例。
+_TTL = 5.0
 _guard = threading.Lock()
 _cached: tuple[float, list[dict[str, Any]]] | None = None
+
+
+def invalidate() -> None:
+    """丢掉运行中模型短缓存（实例启停后立即刷新可用性）。"""
+    global _cached
+    with _guard:
+        _cached = None
 
 
 def _norm(text: str) -> str:
@@ -61,13 +69,19 @@ def live_engine_keys(
     ``keys`` 限定只关心哪几台；默认合成与识别全量。别名表只有一份，取自 audio.cpp
     的 ``FAMILY_ALIASES``，不在这里另写一份 key ↔ 族名对照。
     """
+    known_tts = list_engines()
     wanted = (
         set(keys)
         if keys is not None
-        else set(list_engines()) | set(list_asr_engines())
+        else set(known_tts) | set(list_asr_engines())
     )
+    # 只有本机引擎跑在 audio.cpp 上；云端引擎（如与本机家族同名的 ``fish_audio``）
+    # 不参与家族名归位，避免抢占本机引擎（``fish_s2_pro``）的运行态。
     by_family: dict[str, str] = {}
-    for key in wanted:
+    for key in sorted(wanted):
+        plugin = known_tts.get(key)
+        if plugin is not None and plugin.capabilities().kind != KIND_LOCAL:
+            continue
         for name in (FAMILY_ALIASES.get(key, ""), key):
             norm = _norm(name)
             if norm:

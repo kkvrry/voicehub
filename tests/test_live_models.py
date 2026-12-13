@@ -28,6 +28,23 @@ def test_family_alias_maps_to_engine_key(monkeypatch: pytest.MonkeyPatch) -> Non
     assert out["indextts2"]["url"] == "http://127.0.0.1:18101"
 
 
+def test_cloud_engine_does_not_steal_local_audiocpp_family(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """云端 ``fish_audio`` 不抢占本机 ``fish_s2_pro`` 对 audio.cpp ``fish_audio`` 家族的归位。"""
+    monkeypatch.setattr(
+        live_models,
+        "running_models",
+        lambda **_: [
+            {"id": "fish_audio", "family": "fish_audio", "url": "http://127.0.0.1:18101"},
+        ],
+    )
+    out = live_models.live_engine_keys(["fish_audio", "fish_s2_pro"])
+    assert list(out) == ["fish_s2_pro"]
+    assert out["fish_s2_pro"]["family"] == "fish_audio"
+    assert out["fish_s2_pro"]["url"] == "http://127.0.0.1:18101"
+
+
 def test_unreadable_runtime_is_empty_not_an_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
