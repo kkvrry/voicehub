@@ -988,6 +988,34 @@ class TestModels:
                 [{"key": "denoise", "enabled": True, "model": "sidon_f32", "options": {}}],
             )
 
+    def test_state_queries_runtime_once_for_all_steps(self, tmp_path: Path):
+        """state() 只问一次运行时 download_jobs / installed_packages，不在候选循环里重复探测。"""
+        calls = {"jobs": 0, "installed": 0}
+
+        class _CountingRuntime:
+            root = tmp_path
+
+            def running_models(self):
+                return []
+
+            def installed_packages(self):
+                calls["installed"] += 1
+                return set()
+
+            def download_jobs(self):
+                calls["jobs"] += 1
+                return {}
+
+        runtime = _CountingRuntime()
+        service = VoiceCleanService(
+            tmp_path / "vc",
+            VoiceCleanSettings,
+            running_models=runtime.running_models,
+            runtime_reader=lambda: runtime,
+        )
+        service.state()
+        assert calls == {"jobs": 1, "installed": 1}
+
 
 class TestPipeline:
     def test_run_processes_and_is_replaceable(self, scanned, tmp_path: Path):

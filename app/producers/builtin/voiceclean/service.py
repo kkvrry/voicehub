@@ -451,17 +451,23 @@ class VoiceCleanService:
             "message": str(row.get("message") or ""),
         }
 
-    def _model_jobs_view(self, runtime: Any | None) -> dict[str, dict[str, Any]]:
+    def _model_jobs_view(
+        self,
+        runtime: Any | None,
+        *,
+        download_jobs: dict[str, dict[str, Any]] | None = None,
+    ) -> dict[str, dict[str, Any]]:
         """候选模型 key → 下载/加载状态；官方下载与内置下载合在一张表。"""
         rows: dict[str, dict[str, Any]] = {}
-        if runtime is not None:
+        if download_jobs is None and runtime is not None:
             try:
-                for package_id, job in runtime.download_jobs().items():
-                    view = self._job_view(job)
-                    if view is not None:
-                        rows[f"pkg:{package_id}"] = view
-            except Exception:  # noqa: BLE001, S110 - 实例忙或退出时不影响页面
-                pass
+                download_jobs = runtime.download_jobs()
+            except Exception:  # noqa: BLE001 - 实例忙或退出时不影响页面
+                download_jobs = {}
+        for package_id, job in (download_jobs or {}).items():
+            view = self._job_view(job)
+            if view is not None:
+                rows[f"pkg:{package_id}"] = view
         with self._lock:
             rows.update({key: dict(job) for key, job in self._model_jobs.items()})
         return rows
@@ -486,7 +492,15 @@ class VoiceCleanService:
         }
 
     def _steps_view(self, running: list[dict[str, Any]], runtime: Any | None) -> list[dict[str, Any]]:
+        # 一次状态请求只问一次运行时：download_jobs / installed 都要走实例连接与目录扫描，
+        # 放在步骤或候选循环里会把十几个未就绪模型串行拖成 3–4 秒。
         installed = self._installed(runtime)
+        download_jobs: dict[str, dict[str, Any]] = {}
+        if runtime is not None:
+            try:
+                download_jobs = runtime.download_jobs()
+            except Exception:  # noqa: BLE001 - 实例忙或退出时不影响页面
+                download_jobs = {}
         catalog_root = getattr(runtime, "root", None) if runtime is not None else None
         rows: list[dict[str, Any]] = []
         for step in models.STEPS:
@@ -497,8 +511,13 @@ class VoiceCleanService:
                 # 官方包的进度来自 runtime；页面轮询到「下载完成」时在这里补一次加载，
                 # 不再为每个下载常驻一条两小时的监视线程。
                 if candidate.get("source") == "package" and not candidate.get("ready"):
-                    self._reconcile_package(candidate, runtime)
-            jobs = self._model_jobs_view(runtime)
+                    self._reconcile_package(
+                        candidate,
+                        runtime,
+                        installed=installed,
+                        download_jobs=download_jobs,
+                    )
+            jobs = self._model_jobs_view(runtime, download_jobs=download_jobs)
             for candidate in candidates:
                 job = jobs.get(models.candidate_key(candidate))
                 if job is not None:
@@ -601,7 +620,14 @@ class VoiceCleanService:
             daemon=True,
         ).start()
 
-    def _reconcile_package(self, candidate: dict[str, Any], runtime: Any | None) -> None:
+    def _reconcile_package(
+        self,
+        candidate: dict[str, Any],
+        runtime: Any | None,
+        *,
+        installed: set[str] | None = None,
+        download_jobs: dict[str, dict[str, Any]] | None = None,
+    ) -> None:
         """官方包下载完成后补加载；不再为每个下载常驻一条监视线程。"""
         if runtime is None:
             return
@@ -609,10 +635,13 @@ class VoiceCleanService:
         if not package:
             return
         key = models.candidate_key(candidate)
-        try:
-            job = runtime.download_jobs().get(package)
-        except Exception:  # noqa: BLE001 - 实例切换时下一次轮询再读
-            return
+        if download_jobs is None:
+            try:
+                job = runtime.download_jobs().get(package)
+            except Exception:  # noqa: BLE001 - 实例切换时下一次轮询再读
+                return
+        else:
+            job = download_jobs.get(package)
         view = self._job_view(job) or {}
         state = str(view.get("state") or "")
         if state in _ACTIVE_JOB_STATES:
@@ -625,7 +654,8 @@ class VoiceCleanService:
                 message=str(view.get("message") or "下载失败"),
             )
             return
-        if package in self._installed(runtime):
+        known_installed = self._installed(runtime) if installed is None else installed
+        if package in known_installed:
             self._package_done_at.pop(key, None)
             self._start_load(candidate, runtime)
             return

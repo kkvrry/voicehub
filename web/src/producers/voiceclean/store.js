@@ -7,6 +7,12 @@
 import { computed, reactive } from 'vue'
 import { actions, say, store } from '../../store'
 import { invalidateWaveform } from '../../composables/waveform'
+import {
+  ensureAudioSinkReady,
+  isAudioSinkWarm,
+  trackAudioElement,
+  wakeAudioSink,
+} from '../../utils/audioSink'
 import * as api from './api'
 
 /** 裁剪后至少保留的时长（秒），与服务端的 MIN_TRIM_SECONDS 一致。 */
@@ -70,6 +76,8 @@ let modelDelay = MODEL_POLL_START
 const pendingModels = new Set()
 /** @type {HTMLAudioElement|null} */
 let previewAudio = null
+/** @type {(() => void)|null} */
+let untrackPreview = null
 let previewTimer = 0
 
 /** 一行在序列里按「音色 + 文件名」认：不同音色同名样例不会互相顶掉。 */
@@ -1083,7 +1091,7 @@ function previewRanges(sample, mode, ranges) {
     state.preview === sample.key &&
     state.previewMode === mode &&
     previewAudio &&
-    !previewAudio.paused
+    (!previewAudio.paused || state.previewing)
   ) {
     stopPreview()
     return
@@ -1092,8 +1100,11 @@ function previewRanges(sample, mode, ranges) {
   // 两路声音同时出来听不出差别：壳上的播放条正在放整段时，先暂停它。
   if (store.player.playing) actions.togglePlay()
   const element = new Audio(sample.audio_url)
+  element.preload = 'auto'
+  untrackPreview = trackAudioElement(element)
   let index = 0
   const playNext = () => {
+    if (previewAudio !== element) return
     const range = ranges[index]
     if (!range) {
       stopPreview()
@@ -1113,19 +1124,32 @@ function previewRanges(sample, mode, ranges) {
       Math.max(0, range.end - range.start) * 1000 + 40
     )
   }
-  if (element.readyState >= 1) playNext()
-  else element.addEventListener('loadedmetadata', playNext, { once: true })
+  const begin = () => {
+    if (previewAudio !== element) return
+    if (element.readyState >= 1) playNext()
+    else element.addEventListener('loadedmetadata', playNext, { once: true })
+  }
   element.onended = () => stopPreview()
   previewAudio = element
   state.preview = sample.key
   state.previewMode = mode
   state.previewing = true
+  if (isAudioSinkWarm()) {
+    void wakeAudioSink()
+    begin()
+  } else {
+    void ensureAudioSinkReady().then(begin)
+  }
 }
 
 export function stopPreview() {
   if (previewTimer) {
     window.clearTimeout(previewTimer)
     previewTimer = 0
+  }
+  if (untrackPreview) {
+    untrackPreview()
+    untrackPreview = null
   }
   if (previewAudio) {
     previewAudio.pause()
