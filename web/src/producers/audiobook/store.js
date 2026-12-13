@@ -36,6 +36,9 @@ export const state = reactive({
   mergeProgress: /** @type {any} */ (null), // 当前章节处理阶段：{ stage, message, done, total }
   mergeStopping: false, // 已请求停止合并，等待当前进程退出
   job: /** @type {any} */ (null), // 后台任务：analysis / audio / qc
+  autoJob: /** @type {any} */ (null), // 一键执行父任务（权威状态来自 GET .../auto）
+  autoPlan: /** @type {any} */ (null), // 一键执行预检结果
+  policy: /** @type {any} */ (null), // 当前项目的书级方针
   projectOpen: false, // 项目管理卡片：导入栏 + 已有项目的改名 / 作者 / 删除
   importing: false,
   // 分章与文本处理：原文只在打开面板时取一次，章节是它的派生物。
@@ -150,6 +153,13 @@ export async function loadMarks() {
 }
 
 function resumeJob() {
+  const autoJob = state.detail?.auto_job
+  if (autoJob && ACTIVE.has(autoJob.state)) {
+    state.autoJob = autoJob
+    state.job = { ...autoJob, kind: 'auto', exclusive: 0 }
+    startPoll()
+    return
+  }
   const job = state.detail?.job
   if (job && ACTIVE.has(job.state)) {
     state.job = job
@@ -158,6 +168,7 @@ function resumeJob() {
 }
 
 export function runningJob() {
+  if (state.autoJob && ACTIVE.has(state.autoJob.state)) return state.autoJob
   const job = state.job
   if (!job || !ACTIVE.has(job.state)) return null
   // 预检是旁路任务：只读行音频，不参与「同时只跑一个任务」的判定。
@@ -199,6 +210,7 @@ export async function openProject(projectId) {
   stopPoll()
   state.projectOpen = false
   state.job = null
+  state.autoJob = null
   // 原文与规则属于「上一本书」：真的换了项目才清。新建项目后 refresh() 会再进
   // 这里一次，若不分青红皂白地清空，分章面板刚取回的原文会被这一下抹掉。
   if (state.detail?.id !== projectId) {
@@ -208,6 +220,8 @@ export async function openProject(projectId) {
     state.textPreview = null
     state.splitOpen = false
     state.splitPattern = ''
+    state.autoPlan = null
+    state.policy = null
     // 换了书角色名单就换了，旧角色留着会让整列章都标成「没有该角色」。
     state.speakerFilter = ''
   }
@@ -216,7 +230,11 @@ export async function openProject(projectId) {
     state.detail = detail
     rememberProject(projectId)
     void loadMarks()
-    if (detail.job && ACTIVE.has(detail.job.state)) {
+    if (detail.auto_job && ACTIVE.has(detail.auto_job.state)) {
+      state.autoJob = detail.auto_job
+      state.job = { ...detail.auto_job, kind: 'auto', exclusive: 0 }
+      startPoll()
+    } else if (detail.job && ACTIVE.has(detail.job.state)) {
       state.job = detail.job
       startPoll()
     }
@@ -782,6 +800,37 @@ function startPoll() {
     const current = state.job
     if (!current?.id) return
     try {
+      if (current.kind === 'auto') {
+        const detail = state.detail
+        if (!detail) return
+        const payload = await api.autoStatus(key(), detail.id)
+        const autoJob = payload?.job
+        if (!autoJob) {
+          state.autoJob = null
+          state.job = null
+          return
+        }
+        state.autoJob = autoJob
+        state.job = autoJob
+        if (ACTIVE.has(autoJob.state)) {
+          pollTimer = window.setTimeout(tick, Date.now() - startedAt > 30_000 ? 3000 : 1000)
+          return
+        }
+        await refresh()
+        const planStatus = autoJob.plan?.status || autoJob.state
+        if (planStatus === 'done') {
+          say(autoJob.message || '整本一键执行已完成。', { kind: 'success' })
+        } else if (planStatus === 'cancelled') {
+          say('一键执行已停止。')
+        } else if (planStatus === 'blocked') {
+          say(autoJob.plan?.blocked?.reason || autoJob.message || '一键执行遇到卡点，请处理后继续。', {
+            kind: 'warn',
+          })
+        } else {
+          say(autoJob.message || '一键执行失败。', { kind: 'error' })
+        }
+        return
+      }
       const job = await api.job(key(), current.id)
       state.job = job
       if (ACTIVE.has(job.state)) {
@@ -806,6 +855,89 @@ function startPoll() {
     }
   }
   pollTimer = window.setTimeout(tick, 500)
+}
+
+/** 加载一键执行方针与只读预检结果。 */
+export async function loadAutoPlan() {
+  const detail = state.detail
+  if (!detail) return null
+  try {
+    const [policyRes, planRes] = await Promise.all([
+      api.policy(key(), detail.id),
+      api.autoPlan(key(), detail.id),
+    ])
+    state.policy = policyRes
+    state.autoPlan = planRes
+    return planRes
+  } catch (error) {
+    fail(error)
+    return null
+  }
+}
+
+/**
+ * 只读预检草稿方针（不落库，弹窗调整选项时用于实时刷新预检摘要）。
+ *
+ * @param {any} body
+ */
+export async function previewAutoPlan(body) {
+  const detail = state.detail
+  if (!detail) return null
+  const planRes = await api.previewAutoPlan(key(), detail.id, body)
+  state.autoPlan = planRes
+  return planRes
+}
+
+/**
+ * 保存书级方针并立即刷新预检。
+ *
+ * @param {any} body
+ */
+export async function savePolicy(body) {
+  const detail = state.detail
+  if (!detail) return null
+  const policyRes = await api.savePolicy(key(), detail.id, body)
+  state.policy = policyRes
+  const planRes = await api.autoPlan(key(), detail.id)
+  state.autoPlan = planRes
+  return planRes
+}
+
+/**
+ * 启动一键执行父任务；带幂等键防双击重入。
+ */
+export async function runAuto() {
+  const detail = state.detail
+  if (!detail) return null
+  const idempotencyKey =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `auto-${crypto.randomUUID()}`
+      : `auto-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  try {
+    const job = await api.runAuto(key(), detail.id, { idempotencyKey })
+    state.autoJob = job
+    state.job = job
+    if (ACTIVE.has(job.state)) startPoll()
+    else await refresh()
+    return job
+  } catch (error) {
+    fail(error)
+    return null
+  }
+}
+
+/** 停止正在运行的一键执行父任务（后端同步取消在跑子任务与合并）。 */
+export async function cancelAuto() {
+  const target = state.autoJob?.id ? state.autoJob : state.job?.kind === 'auto' ? state.job : null
+  if (!target?.id) return
+  try {
+    const updated = await api.cancelJob(key(), target.id)
+    state.autoJob = updated
+    state.job = updated
+    startPoll()
+  } catch (error) {
+    fail(error)
+  }
 }
 
 function stopPoll() {

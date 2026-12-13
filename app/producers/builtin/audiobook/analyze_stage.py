@@ -196,7 +196,7 @@ class AnalyzeStage:
             changed = self.store.set_row_annotations(pending)
         return changed, skipped, names
 
-    def start(self, project_id: str) -> dict[str, Any]:
+    def start(self, project_id: str, *, parent_id: str = "") -> dict[str, Any]:
         """建分析任务：先校验有没有可分析的句子，再把慢活放进后台。"""
         self.svc._ensure_idle(project_id)
         rows = self.store.all_rows(project_id)
@@ -221,6 +221,7 @@ class AnalyzeStage:
             "analysis",
             total,
             lambda job_id: self.run(project_id, job_id),
+            parent_id=parent_id,
         )
 
     async def run(self, project_id: str, job_id: str = "") -> dict[str, Any]:

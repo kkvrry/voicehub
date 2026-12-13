@@ -3,15 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
 from typing import Any
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse
 
-from app.domain.models import platform_voice_id
-from app.engines.base import CloneRequest
-from app.infra.loghub import CHANNEL
 from app.infra.media import audio_mime
 from app.infra.uploads import UploadTooLarge, read_limited
 from app.producers.base import ProducerError
@@ -19,10 +15,7 @@ from app.producers.builtin.audiobook import ai_prompts
 from app.producers.builtin.audiobook.assist import voice_assign as voice_assign_task
 from app.producers.builtin.audiobook.assist.registry import TASKS
 from app.producers.builtin.audiobook.pipeline import AudiobookService
-from app.producers.builtin.audiobook.rules import NARRATOR
 from app.usecase import assist as assist_uc
-from app.usecase import engines as engines_uc
-from app.usecase.library import LibraryError
 
 __all__ = ["build_router"]
 
@@ -123,13 +116,39 @@ def build_router(service: AudiobookService) -> APIRouter:
 
     @router.delete("/projects/{project_id}", summary="删除项目")
     def remove(project_id: str) -> dict[str, Any]:
-        if service.running_job(project_id):
-            raise ProducerError("任务运行中，先取消再删项目。")
-        folder = service.project_folder(project_id)
-        service.store.delete_project(project_id)
-        if folder.is_dir():
-            shutil.rmtree(folder, ignore_errors=True)
-        return {"deleted": project_id}
+        return service.delete_project(project_id)
+
+    @router.get("/projects/{project_id}/policy", summary="读取一键执行方针")
+    def get_policy(project_id: str) -> dict[str, Any]:
+        return service.get_policy(project_id)
+
+    @router.put("/projects/{project_id}/policy", summary="保存一键执行方针")
+    def save_policy(project_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        return service.save_policy(project_id, body)
+
+    @router.get("/projects/{project_id}/auto/plan", summary="一键执行预检")
+    def auto_plan(project_id: str) -> dict[str, Any]:
+        return service.auto_plan(project_id)
+
+    @router.post("/projects/{project_id}/auto/plan", summary="草稿方针只读预检")
+    def preview_auto_plan(project_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        return service.auto_plan(project_id, draft_policy=body)
+
+    @router.post("/projects/{project_id}/auto", summary="启动一键执行", status_code=202)
+    async def start_auto(
+        project_id: str, request: Request, body: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        key = str(request.headers.get("Idempotency-Key") or "").strip()
+        return service.start_auto(
+            project_id,
+            library=request.app.state.library,
+            idempotency_key=key,
+            body=body,
+        )
+
+    @router.get("/projects/{project_id}/auto", summary="查询一键执行状态")
+    def latest_auto(project_id: str) -> dict[str, Any]:
+        return service.latest_auto(project_id)
 
     @router.get("/projects/{project_id}/marks", summary="语气词标记")
     def marks(project_id: str) -> dict[str, Any]:
@@ -269,10 +288,7 @@ def build_router(service: AudiobookService) -> APIRouter:
 
     @router.post("/jobs/{job_id}/cancel", summary="取消任务")
     def cancel(job_id: str) -> dict[str, Any]:
-        found = service.store.request_cancel(job_id)
-        if not found:
-            raise ProducerError("任务不存在。")
-        return found
+        return service.cancel_job(job_id)
 
     @router.post("/projects/{project_id}/chapters/{chapter_id}/merge", summary="合并章节")
     def merge(
@@ -316,261 +332,21 @@ def build_router(service: AudiobookService) -> APIRouter:
     def set_voice(
         project_id: str, body: dict[str, Any], request: Request
     ) -> dict[str, Any]:
-        speaker = str(body.get("speaker") or "").strip()
-        if not speaker:
-            raise ProducerError("缺少角色名。")
-        if service.running_job(project_id):
-            raise ProducerError("任务运行中，等它结束或取消后再换音色。")
-        mode = str(body.get("sample_mode") or "emotion")
-        if mode not in {"emotion", "fixed"}:
-            raise ProducerError("样例策略只能是「按情绪匹配」或「固定样例」。")
-        sample_file = str(body.get("sample_file") or "").strip()
-        if mode == "fixed" and not sample_file:
-            raise ProducerError("固定样例模式下要指定一条样例。")
-        voice_id = str(body.get("voice_id") or "")
-        service.store.set_voice(
-            project_id,
-            speaker,
-            str(body.get("engine") or ""),
-            voice_id,
-            str(body.get("voice_name") or ""),
-            sample_mode=mode,
-            sample_file=sample_file if mode == "fixed" else "",
-            # 设计音色的描述进指纹：写入时把当前版本一起记下。
-            design_rev=voice_assign_task.design_revision(
-                request.app.state.library, voice_id
-            ),
-        )
-        service.store.invalidate_speaker(project_id, speaker)
-        return service.detail(project_id)
+        return service.set_voice(project_id, body, library=request.app.state.library)
 
     @router.put("/projects/{project_id}/voices/batch", summary="批量分配角色音色")
     async def set_voices(
         project_id: str, body: dict[str, Any], request: Request
     ) -> dict[str, Any]:
-        """应用 AI 建议或其它批量分配：只写选中项，只作废真正变化的角色。
-
-        应用前重新核对角色仍在、音色仍在库里且能落到这台引擎上；
-        预览到应用之间被改过的项跳过，不覆盖用户后来的选择。
-        ``overwrite`` 为真时允许改写已指定音色的角色（弹窗里的「调整」）。
-        ``mode=design`` 的项先按描述创建设计音色，再走同一条分配路径。
-        """
-        if service.running_job(project_id):
-            raise ProducerError("任务运行中，等它结束或取消后再换音色。")
-        items = body.get("assignments")
-        if not isinstance(items, list) or not items:
-            raise ProducerError("没有要应用的角色。")
-        if len(items) > 200:
-            raise ProducerError("一次最多应用 200 个角色。")
-        overwrite = bool(body.get("overwrite"))
-        speakers = service.store.speakers(project_id)
-        known = {str(item["speaker"]) for item in speakers}
-        unassigned = {
-            str(item["speaker"])
-            for item in speakers
-            if not str(item.get("voice_id") or "").strip()
-        }
-        # 旁白不在 ``speakers`` 里（它没有名字，是 narration 行），但合成时按
-        # ``row["speaker"] or 旁白`` 取音色，所以它同样是一条可指定的映射。
-        if service.store.narration_rows(project_id):
-            known.add(NARRATOR)
-            narrator = service.store.voice_map(project_id).get(NARRATOR) or {}
-            if not str(narrator.get("voice_id") or "").strip():
-                unassigned.add(NARRATOR)
-        info = voice_assign_task.engine_caps()
-        rows: list[dict[str, Any]] = []
-        skipped: list[dict[str, str]] = []
-        for item in items:
-            if not isinstance(item, dict):
-                skipped.append({"speaker": "", "reason": "格式不对。"})
-                continue
-            speaker = str(item.get("speaker") or "").strip()
-            engine = str(item.get("engine") or "").strip()
-            voice_id = str(item.get("voice_id") or "").strip()
-            mode = str(item.get("mode") or "").strip()
-            design_prompt = str(item.get("design_prompt") or "").strip()
-            sample_mode = str(item.get("sample_mode") or "emotion").strip()
-            sample_file = str(item.get("sample_file") or "").strip()
-            if sample_mode not in {"emotion", "fixed"}:
-                skipped.append({"speaker": speaker, "reason": "样例策略不合法。"})
-                continue
-            if sample_mode == "fixed" and not sample_file:
-                skipped.append({"speaker": speaker, "reason": "固定样例缺少文件。"})
-                continue
-            if not speaker or not engine:
-                skipped.append({"speaker": speaker, "reason": "缺少角色或引擎。"})
-                continue
-            if speaker not in known:
-                skipped.append({"speaker": speaker, "reason": "角色不在这本书里。"})
-                continue
-            if speaker not in unassigned and not overwrite:
-                skipped.append({"speaker": speaker, "reason": "角色已被指定，未覆盖。"})
-                continue
-            if mode == "design":
-                if not design_prompt:
-                    skipped.append({"speaker": speaker, "reason": "音色设计缺少描述。"})
-                    continue
-                try:
-                    meta = await engines_uc.clone_voice(
-                        request.app.state.library,
-                        engine,
-                        CloneRequest(name=f"{speaker} 设计", design_prompt=design_prompt),
-                    )
-                except Exception as exc:  # noqa: BLE001 - 单个角色失败不拖垮整批
-                    skipped.append({"speaker": speaker, "reason": f"音色设计失败：{exc}"})
-                    continue
-                voice_id = platform_voice_id(engine, meta.id)
-            elif not voice_id:
-                skipped.append({"speaker": speaker, "reason": "缺少音色。"})
-                continue
-            try:
-                voice = voice_assign_task.resolve_voice(
-                    request.app.state.library, voice_id, engine, info=info
-                )
-            except (LibraryError, assist_uc.AssistError) as exc:
-                skipped.append({"speaker": speaker, "reason": str(exc)})
-                continue
-            # 设计音色没有样可选：描述本身就是凭据，固定按情绪走。
-            pinned = mode != "design" and sample_mode == "fixed"
-            rows.append(
-                {
-                    "speaker": speaker,
-                    "engine": engine,
-                    "voice_id": voice.id,
-                    "voice_name": voice.shown_name,
-                    "sample_mode": "fixed" if pinned else "emotion",
-                    "sample_file": sample_file if pinned else "",
-                    # 设计音色的描述版本：描述变了这颗音色就变了，指纹跟着变。
-                    "design_rev": voice_assign_task.design_revision(
-                        request.app.state.library, voice.id
-                    ),
-                    # AI 的判断依据随分配一起存：下次打开分配表还看得到。
-                    "reason": str(item.get("reason") or "").strip()[:300],
-                }
-            )
-        if not rows:
-            raise ProducerError("没有可应用的分配：角色可能已被指定，或音色已不在库中。")
-        changed = service.store.set_voices(project_id, rows)
-        service.store.invalidate_speakers(project_id, changed)
-        CHANNEL.info(
-            f"AI 音色分配已应用：{len(rows)} 个角色，{len(changed)} 个变化",
-            source="audiobook",
-            project=project_id,
-        )
-        return {
-            "object": "voice_assign",
-            "detail": service.detail(project_id),
-            "applied": len(rows),
-            "changed": len(changed),
-            "skipped": skipped,
-        }
+        return await service.apply_voices(project_id, body, library=request.app.state.library)
 
     @router.put("/projects/{project_id}/chapter-voices", summary="按章分配音色")
     async def set_chapter_voices(
         project_id: str, body: dict[str, Any], request: Request
     ) -> dict[str, Any]:
-        """拆分没识别出对白时，分配表按章列行：一颗音色只落在指定章。
-
-        第一次只为某一章指定时，其余章由存储层沿用这颗音色；之后改一章只改这一章。
-        应用前与角色分配走同一条复核：音色还在库里、确实能落到这台引擎上。
-        """
-        if service.running_job(project_id):
-            raise ProducerError("任务运行中，等它结束或取消后再换音色。")
-        if service.store.has_dialogue(project_id):
-            raise ProducerError("这本书有对白，按角色分配音色。")
-        items = body.get("assignments")
-        if not isinstance(items, list) or not items:
-            raise ProducerError("没有要应用的章节。")
-        if len(items) > 500:
-            raise ProducerError("一次最多应用 500 章。")
-        chapters = {
-            str(item["id"]): item for item in service.store.chapters(project_id)
-        }
-        info = voice_assign_task.engine_caps()
-        rows: list[dict[str, Any]] = []
-        skipped: list[dict[str, str]] = []
-        for item in items:
-            if not isinstance(item, dict):
-                skipped.append({"chapter_id": "", "reason": "格式不对。"})
-                continue
-            chapter_id = str(item.get("chapter_id") or "").strip()
-            engine = str(item.get("engine") or "").strip()
-            voice_id = str(item.get("voice_id") or "").strip()
-            mode = str(item.get("mode") or "").strip()
-            design_prompt = str(item.get("design_prompt") or "").strip()
-            sample_mode = str(item.get("sample_mode") or "emotion").strip()
-            sample_file = str(item.get("sample_file") or "").strip()
-            chapter = chapters.get(chapter_id)
-            if chapter is None:
-                skipped.append({"chapter_id": chapter_id, "reason": "章节不在这本书里。"})
-                continue
-            if not engine:
-                skipped.append({"chapter_id": chapter_id, "reason": "缺少引擎。"})
-                continue
-            if sample_mode not in {"emotion", "fixed"}:
-                skipped.append({"chapter_id": chapter_id, "reason": "样例策略不合法。"})
-                continue
-            if sample_mode == "fixed" and not sample_file:
-                skipped.append({"chapter_id": chapter_id, "reason": "固定样例缺少文件。"})
-                continue
-            if mode == "design":
-                if not design_prompt:
-                    skipped.append({"chapter_id": chapter_id, "reason": "音色设计缺少描述。"})
-                    continue
-                try:
-                    meta = await engines_uc.clone_voice(
-                        request.app.state.library,
-                        engine,
-                        CloneRequest(
-                            name=f"{chapter['title']} 设计", design_prompt=design_prompt
-                        ),
-                    )
-                except Exception as exc:  # noqa: BLE001 - 单章失败不拖垮整批
-                    skipped.append(
-                        {"chapter_id": chapter_id, "reason": f"音色设计失败：{exc}"}
-                    )
-                    continue
-                voice_id = platform_voice_id(engine, meta.id)
-            elif not voice_id:
-                skipped.append({"chapter_id": chapter_id, "reason": "缺少音色。"})
-                continue
-            try:
-                voice = voice_assign_task.resolve_voice(
-                    request.app.state.library, voice_id, engine, info=info
-                )
-            except (LibraryError, assist_uc.AssistError) as exc:
-                skipped.append({"chapter_id": chapter_id, "reason": str(exc)})
-                continue
-            pinned = mode != "design" and sample_mode == "fixed"
-            rows.append(
-                {
-                    "chapter_id": chapter_id,
-                    "engine": engine,
-                    "voice_id": voice.id,
-                    "voice_name": voice.shown_name,
-                    "sample_mode": "fixed" if pinned else "emotion",
-                    "sample_file": sample_file if pinned else "",
-                    "design_rev": voice_assign_task.design_revision(
-                        request.app.state.library, voice.id
-                    ),
-                }
-            )
-        if not rows:
-            raise ProducerError("没有可应用的分配：章节可能已不存在，或音色已不在库中。")
-        changed = service.store.set_chapter_voices(project_id, rows)
-        service.store.invalidate_chapters(project_id, changed)
-        CHANNEL.info(
-            f"按章音色已应用：{len(rows)} 章，{len(changed)} 章变化",
-            source="audiobook",
-            project=project_id,
+        return await service.apply_chapter_voices(
+            project_id, body, library=request.app.state.library
         )
-        return {
-            "object": "chapter_voice_assign",
-            "detail": service.detail(project_id),
-            "applied": len(rows),
-            "changed": len(changed),
-            "skipped": skipped,
-        }
 
     @router.post("/projects/{project_id}/speakers/merge", summary="合并角色")
     def merge_speakers(project_id: str, body: dict[str, Any]) -> dict[str, Any]:

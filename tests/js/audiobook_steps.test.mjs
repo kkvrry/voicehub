@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { stepCard } from '../../web/src/producers/audiobook/steps.js'
+import { autoButtonLabel, defaultDialogueChoice, stepCard } from '../../web/src/producers/audiobook/steps.js'
 
 test('running step reads 进行中 and keeps the backend detail', () => {
   const card = stepCard(
@@ -60,4 +60,79 @@ test('a step without detail falls back to its note', () => {
   })
   assert.equal(card.label, '分章')
   assert.equal(card.detail, '按选定模式把原文切成章节，可先预览。')
+})
+
+test('autoButtonLabel reflects idle, resumable, and running states', () => {
+  assert.equal(
+    autoButtonLabel({
+      autoRunning: false,
+      detail: {
+        steps: [
+          { key: 'chapters', state: 'todo' },
+          { key: 'sentences', state: 'blocked' },
+        ],
+      },
+    }),
+    '执行'
+  )
+  assert.equal(
+    autoButtonLabel({
+      autoRunning: false,
+      detail: {
+        steps: [
+          { key: 'chapters', state: 'done' },
+          { key: 'sentences', state: 'todo' },
+        ],
+      },
+    }),
+    '继续'
+  )
+  assert.equal(
+    autoButtonLabel({
+      autoRunning: false,
+      detail: {
+        steps: [{ key: 'chapters', state: 'todo' }],
+        auto_job: { id: 'j1', state: 'interrupted' },
+      },
+    }),
+    '继续'
+  )
+  assert.equal(
+    autoButtonLabel({
+      autoRunning: true,
+      detail: { steps: [{ key: 'chapters', state: 'done' }] },
+    }),
+    '停止'
+  )
+})
+
+test('defaultDialogueChoice follows prior project state when policy is unconfirmed', () => {
+  assert.equal(
+    defaultDialogueChoice({
+      policy: { dialogue: null },
+      needs: { dialogue: false },
+    }),
+    'no'
+  )
+  assert.equal(
+    defaultDialogueChoice({
+      policy: { dialogue: null },
+      needs: { dialogue: true },
+    }),
+    'yes'
+  )
+  assert.equal(
+    defaultDialogueChoice({
+      policy: { dialogue: false },
+      needs: { dialogue: true },
+    }),
+    'no'
+  )
+  assert.equal(
+    defaultDialogueChoice({
+      policy: { dialogue: true },
+      needs: { dialogue: false },
+    }),
+    'yes'
+  )
 })

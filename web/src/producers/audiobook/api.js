@@ -446,3 +446,62 @@ export const autoMergeAllRows = (key, id, maxChars) =>
  */
 export const batchUpdateRows = (key, id, body) =>
   request(`${base(key)}/projects/${id}/rows/batch`, { method: 'PUT', body })
+
+/**
+ * 读取书级一键执行方针。
+ *
+ * @param {string} key
+ * @param {string} id
+ */
+export const policy = (key, id) => request(`${base(key)}/projects/${id}/policy`)
+
+/**
+ * 保存书级一键执行方针（只校验，不改生效设置）。
+ *
+ * @param {string} key
+ * @param {string} id
+ * @param {any} body
+ */
+export const savePolicy = (key, id, body) =>
+  request(`${base(key)}/projects/${id}/policy`, { method: 'PUT', body })
+
+/**
+ * 一键执行预检（只读）。
+ *
+ * @param {string} key
+ * @param {string} id
+ */
+export const autoPlan = (key, id) => request(`${base(key)}/projects/${id}/auto/plan`)
+
+/**
+ * 草稿方针只读预检（不落库，用于弹窗内实时预览）。
+ *
+ * @param {string} key
+ * @param {string} id
+ * @param {any} body
+ */
+export const previewAutoPlan = (key, id, body) =>
+  request(`${base(key)}/projects/${id}/auto/plan`, { method: 'POST', body })
+
+/**
+ * 启动一键执行父任务（202）。
+ *
+ * @param {string} key
+ * @param {string} id
+ * @param {{ body?: any, idempotencyKey?: string }} [options]
+ */
+export const runAuto = (key, id, options = {}) =>
+  request(`${base(key)}/projects/${id}/auto`, {
+    method: 'POST',
+    body: options.body || {},
+    headers: options.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : undefined,
+    timeout: 60_000,
+  })
+
+/**
+ * 读取当前在跑或最近一次一键执行父任务与计划快照。
+ *
+ * @param {string} key
+ * @param {string} id
+ */
+export const autoStatus = (key, id) => request(`${base(key)}/projects/${id}/auto`)

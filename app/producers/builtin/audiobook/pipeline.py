@@ -16,6 +16,7 @@ from typing import Any
 
 from app.infra.loghub import CHANNEL
 from app.producers.base import ProducerError
+from app.producers.builtin.audiobook import voice_ops
 from app.producers.builtin.audiobook.analyze_stage import AnalyzeStage
 from app.producers.builtin.audiobook.audio_stage import (
     AudioPlan,
@@ -23,6 +24,7 @@ from app.producers.builtin.audiobook.audio_stage import (
     row_key,
     voice_identity,
 )
+from app.producers.builtin.audiobook.auto_stage import AutoStage, in_auto_context
 from app.producers.builtin.audiobook.loudness_stage import LoudnessStage
 from app.producers.builtin.audiobook.merge_stage import MergeStage
 from app.producers.builtin.audiobook.naming import folder_name, safe_name
@@ -104,6 +106,7 @@ class AudiobookService:
         self.output = MergeStage(self)
         self.loudness = LoudnessStage(self)
         self.qc = QcStage(self)
+        self.auto = AutoStage(self)
         #: 旧项目补目录（一次查询；迁移过的项目不会重复写）。
         self._migrate_layout()
 
@@ -288,6 +291,7 @@ class AudiobookService:
             voices = self.store.voice_map(project_id, conn)
             chapter_voices = self.store.chapter_voice_map(project_id, conn)
             job = self.store.latest_job(project_id, conn)
+            auto_job_row = self.store.latest_auto_job(project_id, conn)
             # 合并状态判据用的轻量行清单：与章节聚合同一次连接取齐，不逐章查库。
             signature_rows = self.store.signature_rows(project_id, conn)
         for chapter in chapters:
@@ -319,8 +323,26 @@ class AudiobookService:
                 label = "需重做"
             chapter["stage_label"] = label
         running_kind = ""
-        if job and job["state"] in ("running", "cancelling"):
+        if job and job["state"] in ("running", "cancelling") and job["kind"] != "auto":
             running_kind = str(job["kind"] or "")
+        auto_job_summary: dict[str, Any] | None = None
+        if auto_job_row:
+            try:
+                auto_plan_snap = json.loads(str(auto_job_row.get("plan") or "{}"))
+            except ValueError:
+                auto_plan_snap = {}
+            auto_job_summary = {
+                "id": auto_job_row["id"],
+                "state": auto_job_row["state"],
+                "status": str(
+                    (auto_plan_snap if isinstance(auto_plan_snap, dict) else {}).get("status")
+                    or auto_job_row["state"]
+                ),
+                "done": int(auto_job_row.get("done") or 0),
+                "total": int(auto_job_row.get("total") or 0),
+                "message": str(auto_job_row.get("message") or ""),
+                "updated_at": str(auto_job_row.get("updated_at") or ""),
+            }
         source_text = str(project.get("source") or "")
         source_chars = count_chars(source_text)
         analysis_status = {"ready": True, "note": ""}
@@ -349,7 +371,7 @@ class AudiobookService:
             **{
                 key: value
                 for key, value in project.items()
-                if key not in ("source", "book_audio", "book_key")
+                if key not in ("source", "book_audio", "book_key", "policy")
             },
             # 原文只给统计；正文本身由「分章」面板单独取一次。
             "source": {
@@ -368,6 +390,8 @@ class AudiobookService:
             "split_options": self._split_options_payload(project),
             # 最近一次任务：刷新页面后据此继续显示进度。
             "job": job,
+            # 一键执行父任务摘要：避免子任务刚落 done 时刷新页面丢掉编排轮询。
+            "auto_job": auto_job_summary,
             "stats": {
                 "chapters": len(chapters),
                 "merged": done,
@@ -390,6 +414,22 @@ class AudiobookService:
             },
         }
 
+    def active_auto_job(self, project_id: str) -> dict[str, Any] | None:
+        self.store.reclaim_jobs()
+        return self.store.active_auto_job(project_id)
+
+    def _ensure_no_auto(self, project_id: str) -> None:
+        """一键执行写闸门：编排进行中拒绝外部并发修改与手动单步触发。"""
+        if in_auto_context(project_id):
+            return
+        if self.active_auto_job(project_id):
+            raise ProducerError(
+                "一键执行正在运行中，先停止或等待完成后再操作。",
+                code="auto_in_progress",
+                status=409,
+                error_type="invalid_request_error",
+            )
+
     def running_job(self, project_id: str) -> dict[str, Any] | None:
         # 上一个进程崩溃时来不及写终态：先把"确实没人推进"的那批收掉，再回答。
         # 另一个实例正在跑时心跳新鲜、进程也在，这里不会动它。
@@ -400,9 +440,112 @@ class AudiobookService:
         return None
 
     def _ensure_idle(self, project_id: str) -> None:
+        self._ensure_no_auto(project_id)
         job = self.running_job(project_id)
         if job:
             raise ProducerError(f"已有任务在运行（{job['kind']}），等它结束或取消后再试。")
+
+    def cancel_job(self, job_id: str) -> dict[str, Any]:
+        """取消任务：若是一键执行父任务，立即联带取消在跑子任务与同步合并。"""
+        found = self.store.request_cancel(job_id)
+        if not found:
+            raise ProducerError("任务不存在。")
+        if found.get("kind") == "auto":
+            for child in self.store.active_child_jobs(job_id):
+                self.store.request_cancel(child["id"])
+            project_id = str(found.get("project_id") or "")
+            if project_id and self.output.in_progress(project_id):
+                self.output.cancel(project_id)
+        return found
+
+    def delete_project(self, project_id: str) -> dict[str, Any]:
+        self._ensure_no_auto(project_id)
+        if self.running_job(project_id):
+            raise ProducerError("任务运行中，先取消再删项目。")
+        folder = self.project_folder(project_id)
+        self.store.delete_project(project_id)
+        if folder.is_dir():
+            shutil.rmtree(folder, ignore_errors=True)
+        return {"deleted": project_id}
+
+    # ---- 音色分配（服务层统一入口，HTTP 与一键执行共用）------------------
+
+    def set_voice(
+        self,
+        project_id: str,
+        body: dict[str, Any],
+        *,
+        library: Any = None,
+        allow_auto: bool = False,
+        verify: bool = False,
+    ) -> dict[str, Any]:
+        return voice_ops.set_voice(
+            self, project_id, body, library=library, allow_auto=allow_auto, verify=verify
+        )
+
+    async def apply_voices(
+        self,
+        project_id: str,
+        body: dict[str, Any],
+        *,
+        library: Any = None,
+        allow_auto: bool = False,
+        include_detail: bool = True,
+    ) -> dict[str, Any]:
+        return await voice_ops.apply_voices(
+            self,
+            project_id,
+            body,
+            library=library,
+            allow_auto=allow_auto,
+            include_detail=include_detail,
+        )
+
+    async def apply_chapter_voices(
+        self,
+        project_id: str,
+        body: dict[str, Any],
+        *,
+        library: Any = None,
+        allow_auto: bool = False,
+        include_detail: bool = True,
+    ) -> dict[str, Any]:
+        return await voice_ops.apply_chapter_voices(
+            self,
+            project_id,
+            body,
+            library=library,
+            allow_auto=allow_auto,
+            include_detail=include_detail,
+        )
+
+    # ---- 一键执行（实现见 auto_stage）------------------------------------
+
+    def get_policy(self, project_id: str) -> dict[str, Any]:
+        return self.auto.get_policy(project_id)
+
+    def save_policy(self, project_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        return self.auto.save_policy(project_id, body)
+
+    def auto_plan(
+        self, project_id: str, *, draft_policy: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        return self.auto.plan(project_id, draft_policy=draft_policy)
+
+    def start_auto(
+        self,
+        project_id: str,
+        *,
+        library: Any = None,
+        idempotency_key: str = "",
+        body: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return self.auto.start(
+            project_id, library=library, idempotency_key=idempotency_key, body=body
+        )
+
+    def latest_auto(self, project_id: str) -> dict[str, Any]:
+        return self.auto.latest(project_id)
 
     def marks(self, project_id: str) -> dict[str, Any]:
         """本项目的语气词分组：通用标签、各引擎多出来的，以及角色→引擎。"""
@@ -671,6 +814,7 @@ class AudiobookService:
             raise ProducerError("没有切出章节：正文是空的。")
         self.store.replace_chapters(project_id, list(result.chapters))
         self.store.set_project_pattern(project_id, result.pattern_key)
+        self.auto.sync_policy_chapters(project_id)
         self._clear_derived(project_id)
         self._rewrite_chapter_files(project_id)
         CHANNEL.info(
@@ -749,14 +893,17 @@ class AudiobookService:
         return self.text.preview_text(project_id=project_id, body=body)
 
     def apply_text(self, project_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self._ensure_no_auto(project_id)
         return self.text.apply_text(project_id=project_id, body=body)
 
     def clear_chapter_rows(self, project_id: str, chapter_id: str) -> dict[str, Any]:
+        self._ensure_no_auto(project_id)
         return self.text.clear_chapter_rows(project_id=project_id, chapter_id=chapter_id)
 
     def save_chapter_text(
         self, project_id: str, chapter_id: str, text: str
     ) -> dict[str, Any]:
+        self._ensure_no_auto(project_id)
         return self.text.save_chapter_text(project_id=project_id, chapter_id=chapter_id, text=text)
 
     def edit_row(
@@ -768,6 +915,7 @@ class AudiobookService:
         emotion: str | None = None,
         text: str | None = None,
     ) -> dict[str, Any]:
+        self._ensure_no_auto(project_id)
         return self.text.edit_row(project_id=project_id, row_id=row_id, speaker=speaker, emotion=emotion, text=text)
 
     def row_params(self, project_id: str, row_id: str) -> dict[str, Any]:
@@ -776,6 +924,7 @@ class AudiobookService:
     def save_row_params(
         self, project_id: str, row_id: str, params: Any
     ) -> dict[str, Any]:
+        self._ensure_no_auto(project_id)
         return self.text.save_row_params(project_id=project_id, row_id=row_id, params=params)
 
     def _split_options_payload(self, project: dict[str, Any]) -> dict[str, Any]:
@@ -785,31 +934,39 @@ class AudiobookService:
         return self.text.split_options_meta()
 
     def save_split_options(self, project_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self._ensure_no_auto(project_id)
         return self.text.save_split_options(project_id=project_id, body=body)
 
     def split_sentences(self, project_id: str, scope: str = "all") -> dict[str, Any]:
+        self._ensure_no_auto(project_id)
         return self.text.split_sentences(project_id=project_id, scope=scope)
 
     def resplit_chapter(self, project_id: str, chapter_id: str) -> dict[str, Any]:
+        self._ensure_no_auto(project_id)
         return self.text.resplit_chapter(project_id=project_id, chapter_id=chapter_id)
 
     def delete_row(self, project_id: str, row_id: str) -> dict[str, Any]:
+        self._ensure_no_auto(project_id)
         return self.text.delete_row(project_id=project_id, row_id=row_id)
 
     def split_row(self, project_id: str, row_id: str, at: int | None = None) -> dict[str, Any]:
+        self._ensure_no_auto(project_id)
         return self.text.split_row(project_id=project_id, row_id=row_id, at=at)
 
     def merge_rows(self, project_id: str, row_ids: list[str]) -> dict[str, Any]:
+        self._ensure_no_auto(project_id)
         return self.text.merge_rows(project_id=project_id, row_ids=row_ids)
 
     def auto_merge_rows(
         self, project_id: str, chapter_id: str, max_chars: int | None
     ) -> dict[str, Any]:
+        self._ensure_no_auto(project_id)
         return self.text.auto_merge_rows(
             project_id=project_id, chapter_id=chapter_id, max_chars=max_chars
         )
 
     def auto_merge_all(self, project_id: str, max_chars: int | None) -> dict[str, Any]:
+        self._ensure_no_auto(project_id)
         return self.text.auto_merge_all(project_id=project_id, max_chars=max_chars)
 
     def batch_update_rows(
@@ -820,9 +977,11 @@ class AudiobookService:
         speaker: str | None = None,
         emotion: str | None = None,
     ) -> dict[str, Any]:
+        self._ensure_no_auto(project_id)
         return self.text.batch_update_rows(project_id=project_id, row_ids=row_ids, speaker=speaker, emotion=emotion)
 
     def merge_speakers(self, project_id: str, names: list[str], target: str) -> dict[str, Any]:
+        self._ensure_no_auto(project_id)
         return self.text.merge_speakers(project_id=project_id, names=names, target=target)
 
     # ---- 生成 -------------------------------------------------------------
@@ -922,8 +1081,13 @@ class AudiobookService:
         runner: Callable[[str], Any],
         exclusive: bool = True,
         after: Callable[[str], Any] | None = None,
+        *,
+        parent_id: str = "",
+        plan: str = "",
     ) -> dict[str, Any]:
-        job = self.store.create_job(project_id, kind, total, exclusive=exclusive)
+        job = self.store.create_job(
+            project_id, kind, total, exclusive=exclusive, parent_id=parent_id, plan=plan
+        )
         job_id = job["id"]
 
         async def guard() -> None:
@@ -1028,6 +1192,7 @@ class AudiobookService:
         return await self.audio.synthesize(project_id=project_id, library=library, job_id=job_id, plan=plan)
 
     async def retry_row(self, project_id: str, row_id: str, library: Any) -> dict[str, Any]:
+        self._ensure_no_auto(project_id)
         return await self.audio.retry_row(project_id=project_id, row_id=row_id, library=library)
 
     def prepare_audio(self, project_id: str) -> AudioPlan:
@@ -1035,19 +1200,23 @@ class AudiobookService:
         self._refresh_design_revisions(project_id)
         return self.audio.prepare_audio(project_id=project_id)
 
-    def start_audio(self, project_id: str, library: Any) -> dict[str, Any]:
-        return self.audio.start_audio(project_id=project_id, library=library)
+    def start_audio(
+        self, project_id: str, library: Any, *, parent_id: str = ""
+    ) -> dict[str, Any]:
+        return self.audio.start_audio(project_id=project_id, library=library, parent_id=parent_id)
 
     def start_audio_planned(
-        self, project_id: str, library: Any, plan: AudioPlan
+        self, project_id: str, library: Any, plan: AudioPlan, *, parent_id: str = ""
     ) -> dict[str, Any]:
-        return self.audio.start_audio_planned(project_id=project_id, library=library, plan=plan)
+        return self.audio.start_audio_planned(
+            project_id=project_id, library=library, plan=plan, parent_id=parent_id
+        )
 
     # ---- 分析 -------------------------------------------------------------
 
-    def start_analysis(self, project_id: str) -> dict[str, Any]:
+    def start_analysis(self, project_id: str, *, parent_id: str = "") -> dict[str, Any]:
         """按章分析：建任务前先校验有没有可分析的对白行。"""
-        return self.analysis.start(project_id)
+        return self.analysis.start(project_id, parent_id=parent_id)
 
     async def analyze(self, project_id: str, job_id: str = "") -> dict[str, Any]:
         """执行一次分析（后台任务里跑的就是它）。"""

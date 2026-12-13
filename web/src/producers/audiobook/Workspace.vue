@@ -45,7 +45,18 @@
       <section class="producer-flow" aria-label="制作流程">
         <header class="producer-flow-head">
           <span class="producer-flow-title">制作流程</span>
-          <span class="producer-flow-note">按顺序完成；任何一步都可以从这里重新打开</span>
+          <button
+            type="button"
+            class="sh-btn is-sm auto-run-btn"
+            :class="autoRunning ? 'is-danger' : 'is-soft'"
+            :disabled="!autoRunning && busy"
+            :title="autoRunning ? '停止当前自动执行；已完成步骤保留' : '按书级方针串行补全至合并完成'"
+            @click="onAutoButtonClick"
+          >
+            <Square v-if="autoRunning" :size="12" :stroke-width="1.8" />
+            <Play v-else :size="12" :stroke-width="1.8" />
+            <span>{{ autoBtnLabel }}</span>
+          </button>
         </header>
         <div class="producer-steps" :style="{ '--producer-step-count': stepCards.length }">
           <button
@@ -570,6 +581,11 @@
       @close="analysisOpen = false"
       @run="startAnalysis"
     />
+    <AutoPolicyDialog
+      :open="autoDialogOpen"
+      :start-label="autoBtnLabel"
+      @close="autoDialogOpen = false"
+    />
 
     <Teleport :to="overlayTarget">
       <Transition name="vh-modal">
@@ -608,6 +624,7 @@ import {
   Scissors,
   SlidersHorizontal,
   Sparkles,
+  Square,
   Table2,
   Trash2,
   TriangleAlert,
@@ -618,6 +635,7 @@ import { actions, say, store } from '../../store'
 import ActionButton from '../../components/ui/ActionButton.vue'
 import { hasMarks, markSegments } from '../../components/marks'
 import AnalysisDialog from './AnalysisDialog.vue'
+import AutoPolicyDialog from './AutoPolicyDialog.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import EmotionField from './EmotionField.vue'
 import Rail from './Rail.vue'
@@ -632,7 +650,7 @@ import SplitPanel from './SplitPanel.vue'
 import SpeakerField from './SpeakerField.vue'
 import VoiceToolsDialog from './VoiceToolsDialog.vue'
 import { confirmAction } from './confirm'
-import { stepCard } from './steps'
+import { autoButtonLabel, stepCard } from './steps'
 import { useSettingsStore } from '../../store/settings'
 import { chapterScopeOf, rolesOf } from './assign'
 import { chapterVisible, filterRows, isBroken, UNASSIGNED_SPEAKER } from './visible'
@@ -640,6 +658,7 @@ import {
   autoMergeAllRows,
   autoMergeRows,
   batchUpdateRows,
+  cancelAuto,
   cancelJob,
   closeProjectManager,
   closeSplit,
@@ -673,6 +692,7 @@ const mergeOpen = ref(false)
 const qcOpen = ref(false)
 const analysisOpen = ref(false)
 const generateOpen = ref(false)
+const autoDialogOpen = ref(false)
 const panelEl = ref(/** @type {any} */ (null))
 useModalA11y({ open: () => state.splitOpen, panel: panelEl, onClose: () => closeSplit() })
 const voiceToolsOpen = ref(false)
@@ -934,16 +954,34 @@ const chapter = computed(
   () => detail.value?.chapters.find(/** @param {any} item */ (item) => item.id === state.chapterId) || null
 )
 /** 有任务在跑（含预检）。任务条读它，预检的进度才看得见。 */
+const autoRunning = computed(() =>
+  Boolean(state.autoJob && ['running', 'cancelling'].includes(state.autoJob.state))
+)
+const autoBtnLabel = computed(() =>
+  autoButtonLabel({ autoRunning: autoRunning.value, detail: detail.value })
+)
+
+function onAutoButtonClick() {
+  if (autoRunning.value) {
+    void cancelAuto()
+    return
+  }
+  autoDialogOpen.value = true
+}
+
 const activeJob = computed(
   () => Boolean(state.job && ['running', 'cancelling'].includes(state.job.state))
 )
-/** 独占任务在跑：预检只读音频，不挡生成与合并。 */
-const running = computed(() => Boolean(activeJob.value && state.job.exclusive !== 0))
+/** 独占任务或一键执行父任务在跑：预检只读音频，不挡生成与合并。 */
+const running = computed(
+  () => autoRunning.value || Boolean(activeJob.value && state.job.exclusive !== 0)
+)
 const busy = computed(() => Boolean(state.busy) || running.value)
 const jobLabel = computed(() => {
   const kind = state.job?.kind
   return (
     (/** @type {Record<string, string>} */ ({
+      auto: '一键执行',
       audio: '生成',
       analysis: '分析',
       qc: '预检',

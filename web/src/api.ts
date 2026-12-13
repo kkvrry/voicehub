@@ -64,6 +64,8 @@ export interface RequestOptions {
   /** 毫秒；0 = 不设上限 */
   timeout?: number
   signal?: AbortSignal
+  /** 附加请求头（如 Idempotency-Key） */
+  headers?: Record<string, string>
 }
 
 export interface DownloadBlobOptions {
@@ -107,12 +109,16 @@ export async function request<T = any>(
 ): Promise<T> {
   // `timeout: 0` = 不设上限（合并、导出这类按分钟计的请求）；
   // 调用方自己带的 signal 优先，超时不再叠加。
-  const { timeout = DEFAULT_TIMEOUT, ...rest } = options
+  const { timeout = DEFAULT_TIMEOUT, headers: extraHeaders, ...rest } = options
   const signal = rest.signal || (timeout > 0 ? AbortSignal.timeout(timeout) : undefined)
+  const headers: Record<string, string> = {
+    ...(rest.body ? { 'Content-Type': 'application/json' } : {}),
+    ...(extraHeaders || {}),
+  }
   let resp: Response
   try {
     resp = await fetch(path, {
-      headers: rest.body ? { 'Content-Type': 'application/json' } : undefined,
+      headers: Object.keys(headers).length ? headers : undefined,
       ...rest,
       signal,
       body: rest.body ? JSON.stringify(rest.body) : undefined,

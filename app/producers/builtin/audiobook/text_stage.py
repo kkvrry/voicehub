@@ -489,13 +489,15 @@ class TextStage:
             raise ProducerError("单行字数上限必须是整数。") from None
         if not 50 <= max_chars <= 2000:
             raise ProducerError("单行字数上限要在 50–2000 之间。")
+        effective_dialogue = False if mode == "none" else bool(body.get("dialogue", True))
         self.svc.store.set_split_options(
             project_id,
             mode=mode,
-            dialogue=bool(body.get("dialogue", True)),
+            dialogue=effective_dialogue,
             quote=quote,
             max_chars=max_chars,
         )
+        self.svc.auto.sync_policy_split(project_id, dialogue=effective_dialogue)
         return self.svc.detail(project_id)
 
     def split_sentences(self, project_id: str, scope: str = "all") -> dict[str, Any]:

@@ -44,6 +44,7 @@ __all__ = [
     "design_revision",
     "engine_caps",
     "random_assignment",
+    "random_narrator",
     "resolve_voice",
     "voice_options",
 ]
@@ -1297,3 +1298,46 @@ def random_assignment(
         "warnings": list(warnings),
     }
     return {"preview": VoiceAssignTask().preview(prepared, proposal), "scope": tokens}
+
+
+def random_narrator(
+    service: Any, library: Any, project_id: str, body: Mapping[str, Any]
+) -> dict[str, Any]:
+    """为单颗「旁白」随机挑一颗音色：复用与角色分配同一套范围池与挑选逻辑。"""
+    from app.producers.builtin.audiobook.rules import NARRATOR
+
+    info, voices, tokens = _random_pool(library, body)
+    warnings: list[str] = []
+    raw_choices = body.get("choices")
+    choices = raw_choices if isinstance(raw_choices, Mapping) else {}
+    raw_pref = choices.get(NARRATOR)
+    prefs = {
+        NARRATOR: _normalize_pref(
+            NARRATOR, raw_pref if isinstance(raw_pref, Mapping) else {}, info, warnings
+        )
+    }
+    existing = service.store.voice_map(project_id)
+    taken = {
+        str(item.get("voice_id") or "")
+        for speaker, item in existing.items()
+        if speaker != NARRATOR
+    } - {""}
+    picks, unmatched = _random_picks(
+        prefs, {NARRATOR: NARRATOR}, voices, info, taken, warnings
+    )
+    if not picks:
+        reason = unmatched[0][1] if unmatched else ("；".join(warnings) or "范围内没有可用的音色。")
+        raise AssistError(reason)
+    pick = picks[0]
+    return {
+        "assignment": {
+            "speaker": NARRATOR,
+            "engine": pick["engine"],
+            "voice_id": pick["voice"].id,
+            "voice_name": pick["voice"].shown_name,
+            "mode": pick["mode"],
+            "reason": "随机分配",
+        },
+        "scope": tokens,
+        "warnings": warnings,
+    }

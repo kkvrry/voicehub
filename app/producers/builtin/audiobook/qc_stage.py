@@ -259,7 +259,7 @@ class QcStage:
             "block_merge": bool(getattr(settings, "qc_block_merge", False)),
         }
 
-    def start(self, project_id: str) -> dict[str, Any]:
+    def start(self, project_id: str, *, parent_id: str = "") -> dict[str, Any]:
         if not self.svc.store.project_meta(project_id):
             raise ProducerError("项目不存在。")
         self.svc._ensure_idle(project_id)
@@ -267,7 +267,9 @@ class QcStage:
         async def run(job_id: str) -> None:
             await asyncio.to_thread(self._run_job, project_id, job_id)
 
-        return self.svc._start_job(project_id, "qc", 0, run, exclusive=False)
+        return self.svc._start_job(
+            project_id, "qc", 0, run, exclusive=False, parent_id=parent_id
+        )
 
     def _run_job(self, project_id: str, job_id: str) -> None:
         def progress(done: int, total: int, message: str) -> None:

@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS projects (
     split_dialogue INTEGER NOT NULL DEFAULT 1,
     split_quote TEXT NOT NULL DEFAULT 'cn_double',
     split_max_chars INTEGER NOT NULL DEFAULT 200,
+    policy TEXT NOT NULL DEFAULT '',
     layout_version INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -137,13 +138,28 @@ CREATE TABLE IF NOT EXISTS jobs (
     owner TEXT NOT NULL DEFAULT '',
     -- 心跳（秒级时间戳）。任务活着就每几秒写一次，停了会被判成中断。
     heartbeat_at INTEGER NOT NULL DEFAULT 0,
-    -- 0 = 旁路任务（当前只有预检）：只读行音频、只写自己的结果表，
-    -- 不参与「同一项目同时只跑一个任务」的判定，合并与生成不必等它。
+    -- 0 = 旁路任务（预检 / 一键执行父任务）：不参与「同一项目同时只跑一个独占任务」
+    -- 的判定，父任务不会挡住自己起的子任务。
     exclusive INTEGER NOT NULL DEFAULT 1,
+    -- 子任务指向一键执行父任务 id；普通独立任务为空串。
+    parent_id TEXT NOT NULL DEFAULT '',
+    -- 父任务的计划与进度快照（JSON 文本）；普通任务为空串。
+    plan TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_project ON jobs(project_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_auto_active
+    ON jobs(project_id) WHERE kind = 'auto' AND state IN ('running', 'cancelling');
+-- 一键执行幂等通道：与宿主 idempotent_begin 同语义，落在插件自己的库里。
+CREATE TABLE IF NOT EXISTS auto_requests (
+    key TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    job_id TEXT NOT NULL DEFAULT '',
+    pending INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL
+);
 -- 行级占位：一次合成只让一个 worker 写这一行。单独一张表，行表的形状与
 -- 接口响应不受影响；进程崩了就靠 ``claimed_at`` 过期自动放开。
 CREATE TABLE IF NOT EXISTS row_claims (
@@ -176,7 +192,7 @@ CREATE INDEX IF NOT EXISTS idx_row_qc_project ON row_qc(project_id, verdict);
 #: ``projects`` 里除 ``source`` 之外的全部列：详情与路径解析只需要这些。
 _PROJECT_META = (
     "id, name, author, folder, kind, pattern_key, split_mode, split_dialogue,"
-    " split_quote, split_max_chars, layout_version, created_at, updated_at"
+    " split_quote, split_max_chars, policy, layout_version, created_at, updated_at"
 )
 
 
@@ -246,7 +262,17 @@ class AudiobookStore(_RowsStoreMixin, _VoicesStoreMixin):
         job_columns = {row["name"] for row in conn.execute("PRAGMA table_info(jobs)")}
         if "exclusive" not in job_columns:
             conn.execute("ALTER TABLE jobs ADD COLUMN exclusive INTEGER NOT NULL DEFAULT 1")
+        if "parent_id" not in job_columns:
+            conn.execute("ALTER TABLE jobs ADD COLUMN parent_id TEXT NOT NULL DEFAULT ''")
+        if "plan" not in job_columns:
+            conn.execute("ALTER TABLE jobs ADD COLUMN plan TEXT NOT NULL DEFAULT ''")
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_auto_active"
+            " ON jobs(project_id) WHERE kind = 'auto' AND state IN ('running', 'cancelling')"
+        )
         project_columns = {row["name"] for row in conn.execute("PRAGMA table_info(projects)")}
+        if "policy" not in project_columns:
+            conn.execute("ALTER TABLE projects ADD COLUMN policy TEXT NOT NULL DEFAULT ''")
         if "author" not in project_columns:
             # 作者只进书目信息与成品标签，不参与任何路径。
             conn.execute("ALTER TABLE projects ADD COLUMN author TEXT NOT NULL DEFAULT ''")
@@ -947,21 +973,153 @@ class AudiobookStore(_RowsStoreMixin, _VoicesStoreMixin):
             row = conn.execute("SELECT COUNT(*) AS total FROM analysis_cache").fetchone()
         return int(row["total"]) if row else 0
 
+    # ---- 方针与一键执行幂等 -----------------------------------------------
+
+    def project_policy(
+        self, project_id: str, conn: sqlite3.Connection | None = None
+    ) -> str:
+        rows = self._query("SELECT policy FROM projects WHERE id = ?", (project_id,), conn)
+        return str(rows[0]["policy"] or "") if rows else ""
+
+    def set_project_policy(self, project_id: str, raw_json: str) -> None:
+        with self._conn() as conn:
+            conn.execute(
+                "UPDATE projects SET policy = ?, updated_at = ? WHERE id = ?",
+                (raw_json, _now(), project_id),
+            )
+
+    def auto_idempotent_begin(
+        self,
+        key: str,
+        project_id: str,
+        fingerprint: str,
+        *,
+        ttl_s: int = 86400,
+    ) -> tuple[str, str]:
+        """抢占一条一键执行幂等键：返回 ``(状态, job_id)``。
+
+        四态与宿主 ``idempotent_begin`` 一致：``new`` / ``replay`` / ``pending`` / ``conflict``。
+        """
+        now = _stamp()
+        cutoff = now - max(60, int(ttl_s))
+        with self._conn() as conn:
+            conn.execute("DELETE FROM auto_requests WHERE created_at < ?", (cutoff,))
+            row = conn.execute(
+                "SELECT project_id, fingerprint, job_id, pending FROM auto_requests WHERE key = ?",
+                (key,),
+            ).fetchone()
+            if row is not None:
+                if (
+                    str(row["project_id"] or "") != project_id
+                    or str(row["fingerprint"] or "") != fingerprint
+                ):
+                    return ("conflict", "")
+                if int(row["pending"] or 0):
+                    return ("pending", str(row["job_id"] or ""))
+                return ("replay", str(row["job_id"] or ""))
+            try:
+                conn.execute(
+                    "INSERT INTO auto_requests(key, project_id, fingerprint, job_id, pending,"
+                    " created_at) VALUES(?,?,?,'',1,?)",
+                    (key, project_id, fingerprint, now),
+                )
+                return ("new", "")
+            except sqlite3.IntegrityError:
+                row = conn.execute(
+                    "SELECT project_id, fingerprint, job_id, pending"
+                    " FROM auto_requests WHERE key = ?",
+                    (key,),
+                ).fetchone()
+                if row is None:
+                    return ("pending", "")
+                if (
+                    str(row["project_id"] or "") != project_id
+                    or str(row["fingerprint"] or "") != fingerprint
+                ):
+                    return ("conflict", "")
+                if int(row["pending"] or 0):
+                    return ("pending", str(row["job_id"] or ""))
+                return ("replay", str(row["job_id"] or ""))
+
+    def auto_idempotent_finish(self, key: str, job_id: str) -> None:
+        with self._conn() as conn:
+            conn.execute(
+                "UPDATE auto_requests SET job_id = ?, pending = 0 WHERE key = ?",
+                (job_id, key),
+            )
+
+    def auto_idempotent_abandon(self, key: str) -> None:
+        with self._conn() as conn:
+            conn.execute("DELETE FROM auto_requests WHERE key = ? AND pending = 1", (key,))
+
     # ---- 任务 -------------------------------------------------------------
 
     def create_job(
-        self, project_id: str, kind: str, total: int = 0, exclusive: bool = True
+        self,
+        project_id: str,
+        kind: str,
+        total: int = 0,
+        exclusive: bool = True,
+        *,
+        parent_id: str = "",
+        plan: str = "",
     ) -> dict[str, Any]:
         job_id = _new_id()
         now = _now()
         with self._conn() as conn:
             conn.execute(
                 "INSERT INTO jobs(id, project_id, kind, state, total, owner, heartbeat_at,"
-                " exclusive, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                (job_id, project_id, kind, "running", total, self.owner, _stamp(),
-                 1 if exclusive else 0, now, now),
+                " exclusive, parent_id, plan, created_at, updated_at)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    job_id,
+                    project_id,
+                    kind,
+                    "running",
+                    total,
+                    self.owner,
+                    _stamp(),
+                    1 if exclusive else 0,
+                    parent_id,
+                    plan,
+                    now,
+                    now,
+                ),
             )
         return self.job(job_id) or {}
+
+    def active_auto_job(
+        self, project_id: str, conn: sqlite3.Connection | None = None
+    ) -> dict[str, Any] | None:
+        rows = self._query(
+            "SELECT * FROM jobs WHERE project_id = ? AND kind = 'auto'"
+            " AND state IN ('running', 'cancelling') ORDER BY rowid DESC LIMIT 1",
+            (project_id,),
+            conn,
+        )
+        return dict(rows[0]) if rows else None
+
+    def latest_auto_job(
+        self, project_id: str, conn: sqlite3.Connection | None = None
+    ) -> dict[str, Any] | None:
+        rows = self._query(
+            "SELECT * FROM jobs WHERE project_id = ? AND kind = 'auto'"
+            " ORDER BY rowid DESC LIMIT 1",
+            (project_id,),
+            conn,
+        )
+        return dict(rows[0]) if rows else None
+
+    def active_child_jobs(
+        self, parent_id: str, conn: sqlite3.Connection | None = None
+    ) -> list[dict[str, Any]]:
+        rows = self._query(
+            "SELECT * FROM jobs WHERE parent_id = ? AND state IN ('running', 'cancelling')"
+            " ORDER BY rowid DESC",
+            (parent_id,),
+            conn,
+        )
+        return [dict(row) for row in rows]
 
     def job(self, job_id: str) -> dict[str, Any] | None:
         with self._conn() as conn:
@@ -1022,6 +1180,7 @@ class AudiobookStore(_RowsStoreMixin, _VoicesStoreMixin):
         total: int | None = None,
         done: int | None = None,
         failed: int | None = None,
+        plan: str | None = None,
     ) -> None:
         fields = {
             "state": state,
@@ -1029,6 +1188,7 @@ class AudiobookStore(_RowsStoreMixin, _VoicesStoreMixin):
             "total": total,
             "done": done,
             "failed": failed,
+            "plan": plan,
         }
         pairs = [(name, value) for name, value in fields.items() if value is not None]
         if not pairs:

@@ -28,11 +28,26 @@ __all__ = ["ProducerError", "ProducerPlugin", "ProducerStep"]
 class ProducerError(RuntimeError):
     """生产方业务错误：面向用户的失败（源文本为空、章节未拆、音色未分配）。
 
-    宿主把它翻成 400 + 一句话，不是 500——这类失败是用户下一步要处理的事，
-    不是程序坏了。
+    宿主默认把它翻成 400 + 一句话，不是 500——这类失败是用户下一步要处理的事，
+    不是程序坏了。需要表达 409 或特定错误码时通过关键字参数指定。
     """
 
-    code = "producer_error"
+    code: str = "producer_error"
+    status: int = 400
+    error_type: str = ""
+
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        code: str = "producer_error",
+        status: int = 400,
+        error_type: str = "",
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.status = status
+        self.error_type = error_type
 
 
 @dataclass(frozen=True, slots=True)

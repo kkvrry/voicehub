@@ -112,6 +112,11 @@ CODES: dict[str, str] = {
     "avatar_source_invalid": "请选择头像来源",
     # 生产方与 TTS 直连
     "producer_error": "生产方业务错误",
+    "auto_policy_incomplete": "一键执行方针未确认",
+    "auto_policy_unsupported": "一键执行方针不合法",
+    "auto_blocked": "当前条件不满足一键执行",
+    "auto_destructive": "操作会重建已有产物，需要放行",
+    "auto_in_progress": "一键执行正在运行中",
     "trash_failed": "移入回收站失败",
     "storage_missing": "存储目录不存在",
     "storage_open_failed": "打开存储目录失败",
@@ -430,11 +435,15 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(ProducerError)
     async def _producer_error(request: Request, exc: ProducerError) -> JSONResponse:
+        status = int(getattr(exc, "status", 400) or 400)
+        err_type = str(getattr(exc, "error_type", "") or "")
+        if not err_type:
+            err_type = "invalid_request_error" if status == 409 else "engine_error"
         return JSONResponse(
-            status_code=400,
+            status_code=status,
             content=_body(
                 str(exc),
-                type="engine_error",
+                type=err_type,
                 code=getattr(exc, "code", "producer_error"),
                 param=None,
                 request_id=_request_id(request),

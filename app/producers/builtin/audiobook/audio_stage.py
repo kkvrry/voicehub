@@ -709,8 +709,13 @@ class AudioStage:
         return self._audio_plan(project_id, rows)
 
     def _after_audio(self, project_id: str, job_id: str) -> None:
-        """生成任务收尾：开关开着就接一趟预检。独占任务已经标完终态，不会撞锁。"""
+        """生成任务收尾：开关开着就接一趟预检。独占任务已经标完终态，不会撞锁。
+
+        一键执行编排进行中由编排器统一负责预检步，这里主动让路避免跑两趟。
+        """
         if not self.settings.qc_enabled:
+            return
+        if self.svc.active_auto_job(project_id):
             return
         self.svc.qc.start(project_id)
         current = (self.svc.store.job(job_id) or {}).get("message") or ""
@@ -718,15 +723,21 @@ class AudioStage:
             job_id, message=f"{current}；已启动预检" if current else "已启动预检"
         )
 
-    def start_audio(self, project_id: str, library: Any) -> dict[str, Any]:
+    def start_audio(
+        self, project_id: str, library: Any, *, parent_id: str = ""
+    ) -> dict[str, Any]:
         """同步入口：准备 + 建任务。API 那边拆成两步，好把准备放进线程。"""
-        return self.start_audio_planned(project_id, library, self.prepare_audio(project_id))
+        return self.start_audio_planned(
+            project_id, library, self.prepare_audio(project_id), parent_id=parent_id
+        )
 
     def start_audio_planned(
         self,
         project_id: str,
         library: Any,
         plan: AudioPlan,
+        *,
+        parent_id: str = "",
     ) -> dict[str, Any]:
         """建任务并开跑。**必须在事件循环线程里调用**：``create_task`` 认当前循环。"""
         # 准备到建任务之间可能被另一个请求抢先，这里再挡一次（只查一次库）。
@@ -736,7 +747,7 @@ class AudioStage:
         if not plan.tasks:
             if not skipped and not note:
                 raise ProducerError("没有可合成的行。")
-            job = self.svc.store.create_job(project_id, "audio", 0)
+            job = self.svc.store.create_job(project_id, "audio", 0, parent_id=parent_id)
             latest = f"{skipped} 行已是最新。" if skipped else ""
             self.svc.store.update_job(job["id"], state="done", message=f"{latest}{note}")
             return self.svc.store.job(job["id"]) or job
@@ -747,6 +758,7 @@ class AudioStage:
             # 计划直接带进任务：同一份东西算两遍，用户就多等一遍。
             lambda job_id: self.synthesize(project_id, library, job_id, plan),
             after=lambda job_id: self._after_audio(project_id, job_id),
+            parent_id=parent_id,
         )
         if note:
             # 启动时就说清楚跳过了谁：任务跑起来后，这句话会被进度说明顶掉。

@@ -669,3 +669,155 @@ def test_analysis_is_skipped_when_the_book_has_no_dialogue(tmp_path: Path) -> No
     # 分析不参与编排：下一步直接是生成。
     assert detail["auto"]["next"] == "audio"
     assert "analysis" not in [item["key"] for item in detail["auto"]["actions"]]
+
+
+# --------------------------------------------------------------------------- #
+# 有声书一键执行契约
+# --------------------------------------------------------------------------- #
+
+
+def test_audiobook_auto_policy_plan_errors_and_write_gate(client) -> None:
+    """一键执行端点形状、方针校验、预检错误码、幂等异常释放与写闸门。"""
+    from app.api.errors import CODES
+
+    for code in (
+        "auto_policy_incomplete",
+        "auto_policy_unsupported",
+        "auto_blocked",
+        "auto_destructive",
+        "auto_in_progress",
+    ):
+        assert code in CODES
+
+    base = "/api/v1/producers/audiobook"
+    created = client.post(
+        f"{base}/projects",
+        json={"name": "契约书稿", "text": "第一章 开始\n这是一段正文。"},
+    )
+    assert created.status_code == 200
+    project_id = created.json()["id"]
+
+    # 未确认方针：GET policy / GET auto/plan / POST auto
+    pol = client.get(f"{base}/projects/{project_id}/policy")
+    assert pol.status_code == 200
+    assert pol.json()["confirmed"] is False
+
+    plan = client.get(f"{base}/projects/{project_id}/auto/plan")
+    assert plan.status_code == 200
+    plan_body = plan.json()
+    assert plan_body["policy_confirmed"] is False
+    assert plan_body["ready"] is False
+    assert "_block_code" not in plan_body
+    for field in (
+        "policy",
+        "policy_confirmed",
+        "needs",
+        "steps",
+        "next",
+        "remaining",
+        "blocked",
+        "actions",
+        "destructive",
+        "environment",
+        "estimate",
+        "ready",
+        "reasons",
+    ):
+        assert field in plan_body
+
+    # 预检未通过带幂等键 → 400 auto_policy_incomplete，且释放占位不卡死同一键
+    resp = client.post(
+        f"{base}/projects/{project_id}/auto",
+        headers={"Idempotency-Key": "k-abandon-1"},
+        json={},
+    )
+    assert resp.status_code == 400
+    err = resp.json()["error"]
+    assert err["code"] == "auto_policy_incomplete"
+    assert err["type"] == "invalid_request_error"
+
+    # 同一键再次提交仍返回 400（未被卡在 409 pending）
+    resp2 = client.post(
+        f"{base}/projects/{project_id}/auto",
+        headers={"Idempotency-Key": "k-abandon-1"},
+        json={},
+    )
+    assert resp2.status_code == 400
+    assert resp2.json()["error"]["code"] == "auto_policy_incomplete"
+
+    # 草稿方针只读预检：不写库、不改变 policy_confirmed
+    draft_ok = client.post(
+        f"{base}/projects/{project_id}/auto/plan",
+        json={"version": 1, "dialogue": False, "narrator": {"strategy": "keep"}},
+    )
+    assert draft_ok.status_code == 200
+    assert draft_ok.json()["policy_confirmed"] is True
+    assert draft_ok.json()["needs"]["dialogue"] is False
+    assert client.get(f"{base}/projects/{project_id}/policy").json()["confirmed"] is False
+
+    draft_bad = client.post(
+        f"{base}/projects/{project_id}/auto/plan",
+        json={"version": 99},
+    )
+    assert draft_bad.status_code == 400
+    assert draft_bad.json()["error"]["code"] == "auto_policy_unsupported"
+
+    # 非法方针版本/取值 → 400 auto_policy_unsupported
+    bad_ver = client.put(f"{base}/projects/{project_id}/policy", json={"version": 99})
+    assert bad_ver.status_code == 400
+    assert bad_ver.json()["error"]["code"] == "auto_policy_unsupported"
+    assert bad_ver.json()["error"]["type"] == "invalid_request_error"
+
+    bad_strat = client.put(
+        f"{base}/projects/{project_id}/policy",
+        json={"version": 1, "dialogue": False, "narrator": {"strategy": "magic"}},
+    )
+    assert bad_strat.status_code == 400
+    assert bad_strat.json()["error"]["code"] == "auto_policy_unsupported"
+
+    # 合法方针写入 + 已有行后改拆句选项触发 409 auto_destructive
+    client.post(f"{base}/projects/{project_id}/split", json={"pattern_key": ""})
+    client.post(f"{base}/projects/{project_id}/steps/sentences", json={"scope": "all"})
+    saved = client.put(
+        f"{base}/projects/{project_id}/policy",
+        json={
+            "version": 1,
+            "dialogue": False,
+            "split": {"mode": "paragraph", "max_chars": 120},
+            "narrator": {"strategy": "keep"},
+            "allow_destructive": False,
+        },
+    )
+    assert saved.status_code == 200
+    assert saved.json()["confirmed"] is True
+
+    destr = client.post(f"{base}/projects/{project_id}/auto", json={})
+    assert destr.status_code == 409
+    assert destr.json()["error"]["code"] == "auto_destructive"
+    assert destr.json()["error"]["type"] == "invalid_request_error"
+
+    # 模拟一个活跃父任务验证写闸门（409 auto_in_progress）
+    from app.usecase.producers import _RUNTIMES
+
+    runtime = _RUNTIMES.get("audiobook")
+    assert runtime is not None
+    svc = runtime.get()
+    active_parent = svc.store.create_job(project_id, "auto", 3, exclusive=False)
+    try:
+        gate = client.put(
+            f"{base}/projects/{project_id}/policy",
+            json={"version": 1, "dialogue": False},
+        )
+        assert gate.status_code == 409
+        assert gate.json()["error"]["code"] == "auto_in_progress"
+
+        dup = client.post(f"{base}/projects/{project_id}/auto", json={})
+        assert dup.status_code == 409
+        assert dup.json()["error"]["code"] == "auto_in_progress"
+
+        latest = client.get(f"{base}/projects/{project_id}/auto")
+        assert latest.status_code == 200
+        assert latest.json()["job"]["id"] == active_parent["id"]
+    finally:
+        svc.store.update_job(active_parent["id"], state="done")
+

@@ -85,8 +85,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  margin-bottom: 8px;
+  gap: 6px 10px;
+  margin-bottom: 10px;
 }
 /* 音色管理挂在行表上方的最右侧：全书一次的事，不占任何一步的位置。 */
 .voice-tools-btn {
@@ -100,14 +100,22 @@
   color: var(--sh-accent);
 }
 .producer-flow-title {
-  font-size: 11.5px;
+  font-size: 14px;
   font-weight: 650;
-  letter-spacing: 0.02em;
-  color: var(--sh-text-3);
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  color: var(--sh-text);
 }
-.producer-flow-note {
-  font-size: 10.6px;
-  color: var(--sh-text-4);
+.auto-run-btn {
+  height: 26px;
+  padding: 0 10px;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  border-color: color-mix(in srgb, var(--sh-accent) 24%, transparent);
+}
+.auto-run-btn.is-danger {
+  border-color: color-mix(in srgb, var(--sh-danger) 24%, transparent);
 }
 .producer-steps {
   display: grid;
