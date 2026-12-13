@@ -193,18 +193,20 @@ class TestBuildBody:
     def test_without_expression_the_text_is_untouched(self):
         assert self._body()["text"] == "你好"
 
-    @pytest.mark.parametrize(("mark", "native"), [("笑", "[laughing]"), ("咳嗽", "[coughs]")])
+    @pytest.mark.parametrize(("mark", "native"), [("笑", "[laughing]"), ("咳嗽", "[coughing]")])
     def test_a_mark_in_the_text_becomes_the_platform_tag(self, mark: str, native: str):
-        assert self._body(text=f"你好[[{mark}]]啊")["text"] == f"你好{native}啊"
+        assert self._body(text=f"你好[[{mark}]]啊")["text"] == f"你好{native} 啊"
 
     def test_an_unknown_mark_is_passed_through(self):
         """官方接受自由文本标签，所以表外的标签不删，原样带方括号。"""
-        assert self._body(text="你好[[口哨]]啊")["text"] == "你好[口哨]啊"
+        assert self._body(text="你好[[口哨]]啊")["text"] == "你好[口哨] 啊"
 
-    def test_a_pause_loses_its_seconds_here(self):
-        """平台不接受秒数——这是能力边界，写在 cautions 里，不假装支持。"""
-        assert self._body(text="你好[[停顿:0.4]]啊")["text"] == "你好[pause]啊"
-        assert any("0.4 秒" in line for line in MAPPING.cautions)
+    def test_a_pause_maps_by_duration_tier(self):
+        """平台不接受精确秒数，按时长分三档映射并写在 cautions 里。"""
+        assert self._body(text="你好[[停顿:0.4]]啊")["text"] == "你好[short pause] 啊"
+        assert self._body(text="你好[[停顿:0.8]]啊")["text"] == "你好[pause] 啊"
+        assert self._body(text="你好[[停顿:1.5]]啊")["text"] == "你好[long pause] 啊"
+        assert any("[short pause]" in line for line in MAPPING.cautions)
 
     def test_speed_out_of_range_is_blocked_before_sending(self):
         with pytest.raises(EngineError, match="没有发出去"):

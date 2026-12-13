@@ -27,8 +27,15 @@ from __future__ import annotations
 
 import math
 
-from app.domain.emotions import EMOTION_SYNONYMS as _EMOTION_SYNONYMS
 from app.engines.base import EngineError
+from app.engines.fish_tags import (
+    EMOTION_SYNONYMS,
+    EMOTION_TAGS,
+    MARK_MAP,
+    MARK_PASSTHROUGH,
+    emotion_tag,
+    instruction_tag,
+)
 from app.engines.mapping import EngineMapping, ParamMapping, register_transform
 
 __all__ = [
@@ -49,101 +56,10 @@ AUDIO_FORMATS: tuple[str, ...] = ("mp3", "wav", "pcm", "opus")
 #: Mp3 码率的三档（官方只收这三个整数，单位 kbps）。
 MP3_BITRATES: tuple[int, ...] = (64, 128, 192)
 
-#: 规范情绪词 → 标签内容（方括号里那一段英文）。
-#:
-#: 平台没有情绪枚举，标签是自由文本；用英文是因为官方示例与标签训练素材都是英文，
-#: 中文词留着不保证被当成"表演指令"而不是台词。
-#:
-#: **认不出的词原样放进去**（``[恍惚]``），像 MiMo 那样交给模型自己理解：这一家明确
-#: 接受不在列表里的标签，替用户删掉才是丢信息。因此这张表没有"落不下"的分支。
-EMOTION_TAGS: dict[str, str] = {
-    # 基础情绪
-    "开心": "happy",
-    "悲伤": "sad",
-    "愤怒": "angry",
-    "恐惧": "fearful",
-    "惊讶": "surprised",
-    "兴奋": "excited",
-    "委屈": "aggrieved",
-    "平静": "calm",
-    "冷漠": "indifferent",
-    # 复合情绪
-    "怅然": "wistful",
-    "欣慰": "gratified",
-    "无奈": "resigned",
-    "愧疚": "guilty",
-    "释然": "relieved",
-    "嫉妒": "jealous",
-    "厌倦": "weary",
-    "忐忑": "anxious",
-    "动情": "moved to tears",
-    "害羞": "shy",
-    "疑惑": "puzzled",
-    "失望": "disappointed",
-    "担忧": "worried",
-    # 态度
-    "严肃": "serious",
-    "轻蔑": "contemptuous",
-    "恳求": "pleading",
-    "得意": "smug",
-    "撒娇": "coquettish",
-    # 旧词直通：候选里已经没有，已有行还写着
-    "中性": "neutral",
-    "厌恶": "disgusted",
-}
-
-#: **同义词 → 规范词**。与别家共用 :mod:`app.domain.emotions` 那一张表：
-#: 上游写的「高兴」与「开心」是同一个意思，落点不该是两个。
-EMOTION_SYNONYMS: dict[str, str] = dict(_EMOTION_SYNONYMS)
-
-#: 正文里的语气词标签（统一写法 → 这一家的原生写法）。
-#:
-#: 方括号是 S2 的文档语法（``[happy]``、``[whispers sweetly]``），且官方明说接受
-#: 自由文本的标签，所以表里只登记常见项，其余由 ``MARK_PASSTHROUGH`` 兜住。
-#:
-#: ``停顿`` 落 ``[pause]``：平台不接受秒数，``[[停顿:0.4]]`` 的 0.4 秒在这里被丢弃，
-#: 写进 ``cautions`` 而不是假装支持精确停顿时长。
-MARK_MAP: dict[str, str] = {
-    "停顿": "[pause]",
-    "笑": "[laughing]",
-    "轻笑": "[chuckle]",
-    "叹气": "[sigh]",
-    "换气": "[breath]",
-    "喘气": "[panting]",
-    "吸气": "[inhale]",
-    "清嗓": "[clears throat]",
-    "咳嗽": "[coughs]",
-    "喷嚏": "[sneezes]",
-    "哼唱": "[humming]",
-    "嗯": "[hmm]",
-}
-
-#: 表外标签按什么写。官方原话是接受自由文本标签，所以原样带方括号转过去。
-MARK_PASSTHROUGH = "[{name}]"
-
 #: 平台各参数的接受区间（官方）。超范围在发之前拦下。
 NUMERIC_RANGES: dict[str, tuple[float, float]] = {
     "prosody.speed": (0.5, 2.0),
 }
-
-
-def _strip_brackets(value: str) -> str:
-    """标签内容里不能有方括号：它会提前结束这条标签。"""
-    return value.replace("[", "").replace("]", "").strip()
-
-
-def emotion_tag(word: str) -> str:
-    """规范情绪词 → 标签内容（不含方括号）。认不出返回原词。"""
-    text = _strip_brackets(str(word))
-    if not text:
-        return ""
-    canonical = EMOTION_SYNONYMS.get(text, text)
-    return _strip_brackets(EMOTION_TAGS.get(canonical, canonical))
-
-
-def instruction_tag(text: str) -> str:
-    """引导指令 → 标签内容（不含方括号）；空串表示"没要求"。"""
-    return _strip_brackets(str(text))
 
 
 # --------------------------------------------------------------------------- #
@@ -224,6 +140,7 @@ MAPPING = EngineMapping(
         "模型由请求头 model 指定，不写在请求体里。",
         "平台只收 64/128/192 kbps 三档码率，其余值按最接近的一档发送。",
         "情绪与引导指令都写成正文开头的 [标签]，没有独立字段。",
-        "停顿不接受秒数：[[停顿:0.4]] 只发 [pause]，0.4 秒被忽略。",
+        "停顿按时长映射为 [short pause]（≤0.4s）/ [pause]（≤1.0s）/ [long pause]（>1.0s），不保证精确秒数。",
+        "S2 的 [标签] 属自然语言表演提示而非固定音效槽，句中音效建议配合语义或拟声词（如「哈哈」「嗯」「叹气」语境）更易触发。",
     ),
 )

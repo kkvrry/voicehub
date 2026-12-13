@@ -35,10 +35,9 @@ from app.engines.builtin.fish_audio.mapping import (
     MARK_MAP,
     MARK_PASSTHROUGH,
     NUMERIC_RANGES,
-    emotion_tag,
-    instruction_tag,
 )
 from app.engines.builtin.fish_audio.settings import FishAudioSettings
+from app.engines.fish_tags import prepare_fish_text, with_expression_tags
 from app.engines.mapping import EngineMapping, apply_mapping
 from app.engines.presets import load_presets
 
@@ -54,22 +53,6 @@ def _as_settings(cfg: BaseModel) -> FishAudioSettings:
     """把框架递来的配置收窄成本引擎模型；类型不对即实现错误，立即炸掉。"""
     assert isinstance(cfg, FishAudioSettings)
     return cfg
-
-
-def _with_tags(text: str, emotion: str, instruction: str) -> str:
-    """把情绪与引导指令写成正文开头的 ``[标签]``。
-
-    平台没有这两个字段：S2 的表达控制就是正文里的方括号标签。顺序固定为
-    情绪在前、指令在后，便于对照日志。
-    """
-    tags: list[str] = []
-    emo = emotion_tag(emotion) if emotion else ""
-    if emo:
-        tags.append(f"[{emo}]")
-    ins = instruction_tag(instruction) if instruction else ""
-    if ins:
-        tags.append(f"[{ins}]")
-    return f"{' '.join(tags)} {text}" if tags else text
 
 
 class FishAudioEngine(EnginePlugin):
@@ -157,6 +140,10 @@ class FishAudioEngine(EnginePlugin):
         """官方接受自由文本标签，表外的标签原样带方括号转过去。"""
         return MARK_PASSTHROUGH
 
+    def prepare_text(self, text: str) -> str:
+        """按 Fish S2 规则翻译语气词标签：停顿按秒数分档，并在标签边界补齐空格。"""
+        return prepare_fish_text(text)
+
     def field_presets(self) -> dict[str, tuple[tuple[str, str], ...]]:
         return {"instruction": load_presets(PRESETS_PATH)}
 
@@ -187,7 +174,7 @@ class FishAudioEngine(EnginePlugin):
         values = req.as_values()
         text = str(values.get("text") or "")
         if text:
-            values["text"] = _with_tags(
+            values["text"] = with_expression_tags(
                 text,
                 str(values.get("emotion") or ""),
                 str(values.get("instruction") or ""),
