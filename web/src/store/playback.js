@@ -4,15 +4,22 @@
 // 「全部试听」需要队列；底栏要的标题/进度/时长是同一份状态的几面。
 // 谁想放点什么就递一条曲目进来（`play` / `playAll`），界面上只读 `store.player`。
 import { store } from './state'
+import {
+  ensureAudioSinkReady,
+  isAudioSinkWarm,
+  trackAudioElement,
+  wakeAudioSink,
+} from '../utils/audioSink'
 
 /** 唯一的 <audio>，挂在 body 上：自检要读它、要确认"它没被重画掉"。
  *  它没有 controls，页面上看不见。 */
 export const el = document.createElement('audio')
 el.id = 'vh-player'
-el.preload = 'metadata'
+el.preload = 'auto'
 // 挂进 body 之前关掉 controls，免得某些浏览器自己冒出一个迷你播放器。
 el.controls = false
 document.body.appendChild(el)
+trackAudioElement(el)
 
 /** 曲目形状：`{ url, label, sub, voice }`。都不给时退回 URL 最后一段。
  *  `voice` 是这条音频属于哪个音色（可空）：带上它，播放条上的「收藏」「指定」
@@ -96,6 +103,7 @@ function watchRange() {
  *  `timeupdate` 只有约 4Hz，直接拿它画整块底色会一段一段往前跳；
  *  这里直接读隐藏 `<audio>` 的当前时间，由组件在每帧取一次。 */
 export function liveFraction() {
+  if (pendingStart) return 0
   const start = rangeStart
   const duration = rangeEnd > start ? rangeEnd - start : Number(el.duration)
   if (!Number.isFinite(duration) || duration <= 0) return 0
@@ -105,6 +113,10 @@ export function liveFraction() {
 /** 起播点（0–1 的比例）：换源那一瞬 `duration` 还是 NaN，换算不成秒，只能挂着
  *  等元数据到了再落。同一时刻最多挂一个。 */
 let pendingFrac = 0
+/** 起播代次：冷启动预热期间若切曲、暂停或停播，旧回调按代次作废。 */
+let playSeq = 0
+/** 正处于音频输出通道冷启动预热窗口内（已响应用户点击，尚未真正出声）。 */
+let pendingStart = false
 
 /** 把第 `index` 条装进 `<audio>` 并开始放。`frac` 是起播点（点波形哪一格就从哪起）。 */
 /**
@@ -117,6 +129,8 @@ function load(index, frac = 0) {
     stop()
     return
   }
+  const seq = ++playSeq
+  pendingStart = false
   unwatchRange()
   rangeStart = Number(item.start) || 0
   rangeEnd = Number(item.end) > rangeStart ? Number(item.end) : 0
@@ -131,11 +145,29 @@ function load(index, frac = 0) {
     error: '',
   })
   pendingFrac = frac > 0 && frac < 1 ? frac : 0
-  el.src = item.url
-  // 被自动播放策略挡下时会 reject，不接住就是一条未捕获异常。
-  el.play().catch((error) => {
-    set({ playing: false, error: playError(error) })
-  })
+
+  const startPlayback = () => {
+    if (seq !== playSeq) return
+    pendingStart = false
+    el.src = item.url
+    // 被自动播放策略挡下时会 reject，不接住就是一条未捕获异常。
+    el.play().catch((error) => {
+      if (seq !== playSeq) return
+      set({ playing: false, error: playError(error) })
+    })
+  }
+
+  if (isAudioSinkWarm()) {
+    void wakeAudioSink()
+    startPlayback()
+    return
+  }
+
+  // 音频输出通道冷启动：先停旧声，等硬件/WASAPI 唤醒后再起播，避免开头零点几秒被吞。
+  if (!el.paused) el.pause()
+  pendingStart = true
+  set({ playing: true })
+  void ensureAudioSinkReady().then(startPlayback)
 }
 
 /** 自动播放被挡时说人话（其余照原样——那些是解码/网络问题）。 */
@@ -271,10 +303,37 @@ export function playVoices(voices, start = 0) {
 
 export function togglePlay() {
   if (!store.player.url) return
+  if (pendingStart) {
+    playSeq += 1
+    pendingStart = false
+    set({ playing: false })
+    return
+  }
   if (el.paused) {
+    const seq = ++playSeq
     set({ error: '' })
-    el.play().catch((error) => set({ playing: false, error: playError(error) }))
+    const resume = () => {
+      if (seq !== playSeq) return
+      pendingStart = false
+      if (rangeEnd > rangeStart && el.currentTime >= rangeEnd - 0.05) {
+        el.currentTime = rangeStart
+        rangeGuard = false
+      }
+      el.play().catch((error) => {
+        if (seq !== playSeq) return
+        set({ playing: false, error: playError(error) })
+      })
+    }
+    if (isAudioSinkWarm()) {
+      void wakeAudioSink()
+      resume()
+      return
+    }
+    pendingStart = true
+    set({ playing: true })
+    void ensureAudioSinkReady().then(resume)
   } else {
+    playSeq += 1
     el.pause()
   }
 }
@@ -282,6 +341,7 @@ export function togglePlay() {
 /** 拖进度条，只在拖动结束/输入时调——每次都 seek 会把音频拽得一顿一顿的。 */
 /** @param {number} seconds */
 export function seek(seconds) {
+  if (pendingStart) return
   const target = Number(seconds)
   if (!Number.isFinite(target)) return
   if (rangeEnd > rangeStart) {
@@ -300,6 +360,10 @@ export function seek(seconds) {
 export function seekFraction(frac) {
   if (!store.player.url) return
   const ratio = Math.min(Math.max(Number(frac) || 0, 0), 1)
+  if (pendingStart) {
+    pendingFrac = ratio
+    return
+  }
   const duration = rangeEnd > rangeStart ? rangeEnd - rangeStart : Number(el.duration)
   if (Number.isFinite(duration) && duration > 0) {
     seek(ratio * duration)
@@ -333,6 +397,8 @@ function advance() {
 /** 关掉播放条：停声、清空队列与标题。不重置 `<audio>.src`——清 src 会触发一次
  *  error 事件，那句"加载失败"会挂在已被关掉的播放条上。 */
 export function stop() {
+  playSeq += 1
+  pendingStart = false
   el.pause()
   unwatchRange()
   rangeStart = 0
@@ -349,7 +415,7 @@ el.addEventListener('play', () => {
   watchRange()
 })
 el.addEventListener('pause', () => {
-  set({ playing: false })
+  if (!pendingStart) set({ playing: false })
   unwatchRange()
 })
 el.addEventListener('timeupdate', () => {
