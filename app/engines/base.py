@@ -204,6 +204,7 @@ CAPABILITY_LABELS: dict[str, tuple[str, str]] = {
     "voice_listing": ("内置音色", "平台自带或内置的音色，可直接选用"),
     "voice_cloning": ("音色克隆", "上传音频并注册为可复用的音色"),
     "voice_design": ("音色设计", "用文字描述生成音色并入库"),
+    "voice_conversion": ("声音转换", "保留源音频语调与节奏，替换为目标音色"),
     "instruction_control": ("引导指令", "支持用自然语言描述语气、风格与演法"),
     "emotion_control": ("情绪控制", "支持情绪参数"),
 }
@@ -990,6 +991,8 @@ class EnginePlugin(ABC):
             )
         if caps.voice_design:
             add("voice_design")
+        if caps.voice_conversion:
+            add("voice_conversion")
         if caps.instruction_control:
             add("instruction_control")
         if caps.emotion_control:

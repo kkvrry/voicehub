@@ -10,6 +10,9 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+import contextlib
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -23,19 +26,25 @@ from app.infra.loghub import CHANNEL
 __all__ = [
     "AUDIO_SPEECH_PATH",
     "MIN_AUDIO_BYTES",
+    "TASK_RUN_PATH",
     "SpeechEndpoint",
     "audio_bytes",
+    "decode_task_audio",
     "ensure_audio_size",
     "error_detail",
     "error_text",
     "loggable_body",
     "net_error",
     "open_client",
+    "run_task",
     "speak",
 ]
 
 #: audio.cpp 与 OpenAI 兼容实现的音频端点。
 AUDIO_SPEECH_PATH = "/v1/audio/speech"
+
+#: audio.cpp 通用任务端点（声音转换 ``vc`` 等非 TTS 推理任务）。
+TASK_RUN_PATH = "/v1/tasks/run"
 
 #: 低于这个字节数当"只有文件头"（wav 头 44 字节）。
 MIN_AUDIO_BYTES = 200
@@ -242,3 +251,113 @@ async def speak(
 
     # 本机推理没有计费，也没有别的格式：这一路回的就是 wav。
     return SynthesisResult(audio=audio, format="wav")
+
+
+def _decode_b64(raw: Any) -> bytes:
+    text = str(raw or "").strip()
+    if not text:
+        return b""
+    if text.startswith("data:") and "," in text:
+        text = text.split(",", 1)[1]
+    with contextlib.suppress(binascii.Error, ValueError):
+        return base64.b64decode(text, validate=True)
+    return b""
+
+
+def decode_task_audio(payload: Any) -> bytes:
+    """从 ``/v1/tasks/run`` JSON 响应里提取 base64 WAV 字节；认不出返回空串。"""
+    if not isinstance(payload, dict):
+        return b""
+    for key in ("audio", "audio_base64", "wav", "data"):
+        found = _decode_b64(payload.get(key))
+        if found:
+            return found
+    for key in ("named_audio_outputs", "outputs", "artifacts", "files"):
+        rows = payload.get(key)
+        if isinstance(rows, list):
+            for row in rows:
+                if isinstance(row, dict):
+                    found = decode_task_audio(row)
+                    if found:
+                        return found
+    for key in ("result", "response", "output"):
+        if key in payload:
+            found = decode_task_audio(payload.get(key))
+            if found:
+                return found
+    return b""
+
+
+def _compact_task_body(body: dict[str, Any]) -> dict[str, Any]:
+    """任务请求体日志裁剪：``request`` 内的本机路径只保留文件名。"""
+    compact = dict(body)
+    req = compact.get("request")
+    if isinstance(req, dict):
+        compact["request"] = loggable_body(req, path_keys=("audio", "voice_ref"))
+    return compact
+
+
+async def run_task(
+    cfg: Any,
+    body: dict[str, Any],
+    endpoint: SpeechEndpoint,
+    *,
+    action: str = "变声",
+) -> SynthesisResult:
+    """``POST /v1/tasks/run``：audio.cpp 通用任务端点（声音转换等），返回 WAV。"""
+    import httpx
+
+    label = endpoint.label
+    CHANNEL.info(
+        f"{label} {action}请求："
+        + json.dumps(_compact_task_body(body), ensure_ascii=False),
+        source="engine",
+        engine=endpoint.engine,
+    )
+    try:
+        async with open_client(cfg) as client:
+            response = await post_within(
+                client, TASK_RUN_PATH, seconds=float(cfg.timeout), json=body
+            )
+    except httpx.HTTPError as exc:
+        raise net_error(exc, cfg, label=label, code=CODE_UNREACHABLE) from exc
+
+    if response.status_code == 503:
+        raise EngineError(f"{label} 暂时无法{action}：{error_detail(response)}", retryable=True)
+    if response.status_code >= 500:
+        raise EngineError(f"{label} {action}失败：{error_detail(response)}")
+    if response.status_code >= 400:
+        detail = error_detail(response)
+        message = f"{label} 拒绝了这次{action}：{detail}"
+        if endpoint.unknown_model_hint and "unknown model" in detail.lower():
+            message += (
+                f"「模型」需与服务端注册的 id 一致（当前 {cfg.model}），"
+                "可用 GET /v1/models 查看。"
+            )
+        raise EngineError(message)
+
+    content_type = (response.headers.get("content-type") or "").split(";")[0].strip()
+    if content_type.startswith("audio/"):
+        audio = ensure_audio_size(response.content, label)
+        CHANNEL.info(
+            f"{label} {action}响应：{response.status_code} / {len(audio)} 字节",
+            source="engine",
+            engine=endpoint.engine,
+        )
+        return SynthesisResult(audio=audio, format="wav")
+
+    with contextlib.suppress(ValueError):
+        payload = response.json()
+        result = decode_task_audio(payload)
+        if len(result) >= MIN_AUDIO_BYTES:
+            CHANNEL.info(
+                f"{label} {action}响应：{response.status_code} / {len(result)} 字节",
+                source="engine",
+                engine=endpoint.engine,
+            )
+            return SynthesisResult(audio=result, format="wav")
+
+    raise EngineError(
+        f"{label} 返回 {response.status_code} 但没有可用的音频"
+        f"（响应开头 {response.content[:60].decode('utf-8', 'replace')!r}）。"
+    )

@@ -106,6 +106,7 @@ MAPPING = EngineMapping(
     cautions=(
         "模板由插件按输入选：有引导指令走 instruct、开了跨语种走 cross_lingual、否则 zero_shot。",
         "种子省略时引擎用定值 1986；要每次不同必须由插件抽样发送。",
+        "提供 source_audio 时走 /v1/tasks/run（task=vc）零样本声音转换（需 audio.cpp 0.9.8+），忽略文本与指令。",
     ),
 )
 
@@ -387,7 +388,7 @@ class CosyVoice3Engine(EnginePlugin):
     label = "CosyVoice3"
     version = "1.0.0"
     homepage = "https://github.com/FunAudioLLM/CosyVoice"
-    intro = "多语种零样本克隆，跨语种与指令控制语气。"
+    intro = "多语种零样本克隆与声音转换，跨语种与指令控制语气。"
 
     @classmethod
     def settings_schema(cls) -> type[BaseModel]:
@@ -402,6 +403,8 @@ class CosyVoice3Engine(EnginePlugin):
             voice_cloning=False,
             # 指令只能调语气，不能凭一句描述造出一个音色（参考音频必填）。
             voice_design=False,
+            # audio.cpp 0.9.8 起支持零样本声音转换（POST /v1/tasks/run，task=vc）。
+            voice_conversion=True,
             # 语气由自由文本指令控制（动态映射到它的 instruct 落点）。
             instruction_control=True,
             reference_audio=True,
@@ -435,12 +438,22 @@ class CosyVoice3Engine(EnginePlugin):
 
     def synthesis_spec(self) -> SynthesisSpec:
         return SynthesisSpec(
-            # 三条模板都以参考音频为前提（instruct 也是"带参考音频的命令式克隆"）。
+            # 三条 TTS 模板与 VC 都以参考音频为前提。
             requires=("reference_audio",),
             formats=("wav",),
             reference_formats=("wav",),
-            # zero_shot / instruct 都要逐字稿；跨语种模板不用，但补上只多一次识别。
+            # zero_shot / instruct 都要逐字稿；VC 路径核心自动跳过识别（见 reference.prepare）。
             needs_transcript=True,
+            extra_schema={
+                "type": "object",
+                "properties": {
+                    "source_audio": {
+                        "type": "string",
+                        "title": "变声源音频",
+                        "description": "要转换的源音频本机路径；提供时走 /v1/tasks/run（task=vc）。",
+                    },
+                },
+            },
         )
 
     def mapping(self) -> EngineMapping:
@@ -465,6 +478,10 @@ class CosyVoice3Engine(EnginePlugin):
                 "方言翻成「用四川话说这句话」；与明确指令可以同时发。",
             ),
             "seed": ("seed", "固定种子；-1 表示由插件抽样（引擎省略时用定值 1986）。"),
+            "source_audio": (
+                "request.audio",
+                "变声源音频（本机 WAV 路径）；提供时走 /v1/tasks/run（task=vc）零样本声音转换。",
+            ),
         }
 
     def mark_map(self) -> dict[str, str]:
@@ -484,12 +501,15 @@ class CosyVoice3Engine(EnginePlugin):
     ) -> tuple[dict[str, Any], tuple[str, ...]]:
         """统一参数 → ``/v1/audio/speech`` 请求体 + 要对用户说的话。"""
         values = dict(req.as_values())
+        # 声明 voice_conversion 后网关放行空正文；TTS 路径仍必须有可念的字。
+        raw_text = str(values.get("text") or "")
+        if not raw_text.strip():
+            raise EngineError("正文不能为空。", code="empty_text")
         body = apply_mapping(MAPPING, values, None)
         body["model"] = cfg.model
 
         # 包裹式标签（<surprised>…</surprised>、<fast>…</fast>）先拆掉：这一家
         # 不认这种标签，留着会被当英文单词念出来。拆出来的情绪和情绪那一格同权。
-        raw_text = str(values.get("text") or "")
         text, wrapper_emotion, wrapper_direction, extra_directions = _unwrap_directions(
             raw_text
         )
@@ -612,14 +632,77 @@ class CosyVoice3Engine(EnginePlugin):
             notes.append("未发送：" + "、".join(ignored) + "。")
         return body, tuple(notes)
 
+    def build_vc_body_with_notes(
+        self, cfg: CosyVoice3Settings, req: SynthesisRequest
+    ) -> tuple[dict[str, Any], tuple[str, ...]]:
+        """统一参数 → ``/v1/tasks/run``（``task=vc``）零样本声音转换请求体 + 说明。"""
+        values = dict(req.as_values())
+        source_raw = str(values.get("source_audio") or "").strip()
+        if not source_raw:
+            raise EngineError("CosyVoice3 声音转换需要源音频（source_audio）。")
+        source = Path(source_raw).expanduser()
+        if not source.is_file():
+            raise EngineError(
+                f"CosyVoice3 读不到源音频：{source_raw}（文件不存在或已被移动）。"
+            )
+
+        reference = str(values.get("reference_audio") or "").strip()
+        if not reference:
+            raise EngineError(
+                "CosyVoice3 声音转换需要目标参考音频（音色样例）：请先选一条带本地样例的音色。"
+            )
+        target = Path(reference).expanduser()
+        if not target.is_file():
+            raise EngineError(
+                f"CosyVoice3 读不到参考音频：{reference}（文件不存在或已被移动）。"
+            )
+
+        options: dict[str, Any] = {"num_inference_steps": int(cfg.num_inference_steps)}
+        raw_speed = values.get("speed")
+        if _provided(raw_speed):
+            try:
+                speed = float(raw_speed)
+            except (TypeError, ValueError) as exc:
+                raise EngineError(f"语速必须是数字，收到 {raw_speed!r}。") from exc
+            if speed <= 0:
+                raise EngineError(f"语速必须大于 0，收到 {speed}。")
+            options["speed"] = speed
+
+        raw_seed = values.get("seed")
+        seed, seed_note = resolve_seed(raw_seed if _provided(raw_seed) else cfg.seed)
+
+        body: dict[str, Any] = {
+            "model": cfg.model,
+            "task": "vc",
+            "request": {
+                "audio": str(source),
+                "voice_ref": str(target),
+                "seed": seed,
+                "options": options,
+            },
+        }
+        notes: list[str] = [seed_note]
+        vc_ignored = [
+            param_label(key)
+            for key in (*_UNSUPPORTED, "instruction", "emotion", "language")
+            if _provided(values.get(key))
+        ]
+        if vc_ignored:
+            notes.append("未发送：" + "、".join(vc_ignored) + "。")
+        return body, tuple(notes)
+
     # ------------------------------------------------------------------ #
     # 能力
     # ------------------------------------------------------------------ #
 
     async def synthesize(self, cfg: BaseModel, req: SynthesisRequest) -> SynthesisResult:
         assert isinstance(cfg, CosyVoice3Settings)
-        body, notes = self.build_body_with_notes(cfg, req)
-        result = await client.synthesize(cfg, body)
+        if str(req.extra.get("source_audio") or "").strip():
+            body, notes = self.build_vc_body_with_notes(cfg, req)
+            result = await client.convert(cfg, body, label=self.label)
+        else:
+            body, notes = self.build_body_with_notes(cfg, req)
+            result = await client.synthesize(cfg, body, label=self.label)
         return SynthesisResult(
             audio=result.audio,
             format=result.format,

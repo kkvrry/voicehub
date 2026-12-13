@@ -181,6 +181,12 @@ import {
   menuState,
   openObjectMenu,
 } from '../../../composables/contextMenu'
+import {
+  ensureAudioSinkReady,
+  isAudioSinkWarm,
+  trackAudioElement,
+  wakeAudioSink,
+} from '../../../utils/audioSink'
 
 const ROW_H = 52
 const OVERSCAN = 6
@@ -191,6 +197,7 @@ const viewHeight = ref(320)
 /** 正在放的那一段配音（一次只放一条）。 */
 const voicePlaying = ref('')
 let voiceEl = /** @type {HTMLAudioElement | null} */ (null)
+let untrackVoice = /** @type {(() => void) | null} */ (null)
 /** 正在放的那一版音频的地址要素：文件被重配或被移除时先停下。 */
 let playingVersion = ''
 
@@ -475,6 +482,10 @@ function roleOf(cue) {
 // ---- 试听 ----------------------------------------------------------------
 
 function stopVoice() {
+  if (untrackVoice) {
+    untrackVoice()
+    untrackVoice = null
+  }
   if (voiceEl) {
     voiceEl.pause()
     voiceEl = null
@@ -517,7 +528,9 @@ function audition(cue, kind) {
   const version = cue.audio_version || (cue.audio_key || '').slice(0, 10)
   const url = api.mediaUrl(state.currentId, 'cue', cue.id, version)
   const el = new Audio(url)
+  el.preload = 'auto'
   voiceEl = el
+  untrackVoice = trackAudioElement(el)
   voicePlaying.value = cue.id
   playingVersion = `${cue.audio || ''}|${version}`
   el.onended = () => {
@@ -528,11 +541,20 @@ function audition(cue, kind) {
     stopVoice()
     state.error = '这一段的音频读不出来：重配一次；如果换过音色，确认旧音频文件还在。'
   }
-  void el.play().catch((error) => {
+  const startVoice = () => {
     if (voiceEl !== el) return
-    stopVoice()
-    state.error = `这一段的音频没法播放：${error?.message || '浏览器拒绝了播放'}。`
-  })
+    void el.play().catch((error) => {
+      if (voiceEl !== el) return
+      stopVoice()
+      state.error = `这一段的音频没法播放：${error?.message || '浏览器拒绝了播放'}。`
+    })
+  }
+  if (isAudioSinkWarm()) {
+    void wakeAudioSink()
+    startVoice()
+  } else {
+    void ensureAudioSinkReady().then(startVoice)
+  }
 }
 
 // 预览开始播（用户按了播放/拖了进度）：逐段配音让位，不能两个一起响。

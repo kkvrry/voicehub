@@ -548,3 +548,108 @@ class TestClient:
         fake_http.raise_error = httpx.ConnectError("refused")
         with pytest.raises(EngineError, match=r"CosyVoice3（.*）无法连接"):
             asyncio.run(_engine().synthesize(_cfg(), _req()))
+
+
+# --------------------------------------------------------------------------- #
+# 零样本声音转换（audio.cpp 0.9.8+，POST /v1/tasks/run，task=vc）
+# --------------------------------------------------------------------------- #
+
+
+class TestVoiceConversion:
+    def test_declares_voice_conversion_and_accepts_source_audio(self) -> None:
+        engine = _engine()
+        assert engine.capabilities().voice_conversion is True
+        assert "source_audio" in engine.accepted_extra_keys()
+        keys = [row["key"] for row in engine.describe()["capability_notes"]]
+        assert "voice_conversion" in keys
+
+    def test_tts_path_still_rejects_empty_text(self) -> None:
+        """声明 voice_conversion 后网关放行空正文，但没给 source_audio 的 TTS 仍须拦截。"""
+        with pytest.raises(EngineError) as exc:
+            _engine().build_body(_cfg(), _req(text="   "))
+        assert exc.value.code == "empty_text"
+
+    def test_vc_posts_to_tasks_run_and_decodes_base64_wav(
+        self, fake_http, tmp_path: pathlib.Path
+    ) -> None:
+        import base64
+
+        src = tmp_path / "source.wav"
+        src.write_bytes(_wav(1024))
+        out_wav = _wav(2048)
+        fake_http.response = _FakeResponse(
+            content_type="application/json",
+            json_body={"audio": base64.b64encode(out_wav).decode("ascii")},
+        )
+        req = SynthesisRequest(
+            text="",
+            voice_id="叶奈法",
+            reference_audio=_REF,
+            reference_text="",
+            extra={"source_audio": str(src), "speed": 1.15, "seed": 42, "emotion": "开心"},
+        )
+        result = asyncio.run(_engine().synthesize(_cfg(num_inference_steps=12), req))
+
+        assert result.format == "wav"
+        assert result.audio == out_wav
+        call = fake_http.calls[0]
+        assert call["path"] == "/v1/tasks/run"
+        assert call["json"] == {
+            "model": "cosyvoice3",
+            "task": "vc",
+            "request": {
+                "audio": str(src),
+                "voice_ref": _REF,
+                "seed": 42,
+                "options": {"num_inference_steps": 12, "speed": 1.15},
+            },
+        }
+        joined = " ".join(result.notes)
+        assert "seed=42" in joined
+        assert "情绪" in joined
+
+    def test_vc_missing_source_or_reference_is_refused(self, tmp_path: pathlib.Path) -> None:
+        ghost = str(tmp_path / "missing.wav")
+        with pytest.raises(EngineError, match="读不到源音频"):
+            _engine().build_vc_body_with_notes(
+                _cfg(),
+                SynthesisRequest(
+                    text="", voice_id="v1", reference_audio=_REF, extra={"source_audio": ghost}
+                ),
+            )
+        src = tmp_path / "source.wav"
+        src.write_bytes(_wav(512))
+        with pytest.raises(EngineError, match="目标参考音频"):
+            _engine().build_vc_body_with_notes(
+                _cfg(),
+                SynthesisRequest(
+                    text="", voice_id="v1", reference_audio="", extra={"source_audio": str(src)}
+                ),
+            )
+
+    def test_reference_prepare_skips_asr_for_vc_requests(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """VC 不消费逐字稿：样例缺逐字稿时不应触发或因 ASR 未启动而报错。"""
+        from app.usecase import asr as asr_use
+        from app.usecase import reference as ref_mod
+
+        def boom(*_args: object, **_kwargs: object):
+            raise AssertionError("VC 不应调用 ASR 补逐字稿")
+
+        monkeypatch.setattr(asr_use, "transcribe_for_reference", boom)
+        monkeypatch.setattr(asr_use, "unavailable_reason", lambda: "未配置识别引擎")
+
+        src = tmp_path / "source.wav"
+        src.write_bytes(_wav(512))
+        req = SynthesisRequest(
+            text="",
+            voice_id="v1",
+            reference_audio=_REF,
+            reference_text="",
+            extra={"source_audio": str(src)},
+        )
+        prepared, notes = ref_mod.prepare(None, _engine(), req)  # type: ignore[arg-type]
+        assert prepared.reference_audio == _REF
+        assert prepared.reference_text == ""
+        assert notes == ()

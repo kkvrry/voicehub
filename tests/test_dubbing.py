@@ -1746,6 +1746,63 @@ class TestVoiceConversion:
         assert back_to_tts["voice_id"] == ""
         assert back_to_tts["voice_name"] == ""
 
+    def test_zero_shot_vc_engine_preserves_library_voice_and_sample_strategy(
+        self, tmp_path: Path, ffmpeg_ready: None
+    ) -> None:
+        """零样本变声引擎（如 CosyVoice3）可保留音色库绑定与样例策略，切回 RVC 时清空。"""
+        service = self._service(tmp_path)
+        source = make_tone(tmp_path / "source.wav", 1.0)
+        detail = service.create(name="零样本变声", upload=source, suffix=".wav")
+        project_id = detail["project"]["id"]
+        role = detail["roles"][0]
+
+        # CosyVoice3 在配音下绑定了本地音色 + 固定样例
+        tts_role = service.update_role(
+            project_id,
+            role["id"],
+            {
+                "mode": "tts",
+                "engine": "cosyvoice3",
+                "voice_id": "v-local-1",
+                "voice_name": "胡桃",
+                "sample_mode": "fixed",
+                "sample_file": "happy.wav",
+            },
+        )
+        assert tts_role["sample_mode"] == "fixed"
+        assert tts_role["sample_file"] == "happy.wav"
+
+        # 同引擎切到变声：保留引擎、音色与样例策略
+        vc_role = service.update_role(project_id, role["id"], {"mode": "rvc"})
+        assert vc_role["mode"] == "rvc"
+        assert vc_role["engine"] == "cosyvoice3"
+        assert vc_role["voice_id"] == "v-local-1"
+        assert vc_role["sample_mode"] == "fixed"
+        assert vc_role["sample_file"] == "happy.wav"
+
+        # 改选 RVC（内置/.pth 体系）：清空本地音色与样例策略
+        switched = service.update_role(project_id, role["id"], {"engine": "rvc"})
+        assert switched["engine"] == "rvc"
+        assert switched["voice_id"] == ""
+        assert switched["sample_mode"] == ""
+        assert switched["sample_file"] == ""
+
+        # 再切回 CosyVoice3 并绑定本地音色
+        rebound = service.update_role(
+            project_id,
+            role["id"],
+            {
+                "engine": "cosyvoice3",
+                "voice_id": "v-local-2",
+                "voice_name": "派蒙",
+                "sample_mode": "emotion",
+            },
+        )
+        assert rebound["mode"] == "rvc"
+        assert rebound["engine"] == "cosyvoice3"
+        assert rebound["voice_id"] == "v-local-2"
+        assert rebound["sample_mode"] == "emotion"
+
 
 def make_video(path: Path, seconds: float) -> Path:
     """用 ffmpeg 生成一条带画面与正弦波音轨的测试 MP4。"""

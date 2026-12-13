@@ -201,6 +201,12 @@ import {
   togglePanelMax,
 } from '../store'
 import { mediaUrl } from '../api'
+import {
+  ensureAudioSinkReady,
+  isAudioSinkWarm,
+  trackAudioElement,
+  wakeAudioSink,
+} from '../../../utils/audioSink'
 
 const VIEWS = [
   { value: 'timeline', label: '时间轴' },
@@ -219,6 +225,9 @@ const stageEl = ref(null)
 const previewEl = ref(null)
 const frameEl = ref(null)
 const mediaEl = ref(null)
+let untrackMedia = null
+let stagePlaySeq = 0
+let stagePendingStart = false
 /** 下区高度（px）。0 = 还没量过；拖动与键盘调整都改它，松手写回 store。 */
 const panelH = ref(0)
 const scrubbing = ref(false)
@@ -379,7 +388,11 @@ onMounted(() => {
 onBeforeUnmount(() => {
   observer?.disconnect()
   stopClock()
-  mediaEl.value?.pause()
+  pauseStageMedia()
+  if (untrackMedia) {
+    untrackMedia()
+    untrackMedia = null
+  }
 })
 
 // ---- 播放 ----------------------------------------------------------------
@@ -508,9 +521,35 @@ function syncTime() {
   if (!scrubbing.value) scrubValue.value = at
 }
 
+function playStageMedia(media) {
+  const seq = ++stagePlaySeq
+  const go = () => {
+    if (seq !== stagePlaySeq || mediaEl.value !== media) return
+    stagePendingStart = false
+    void media.play()
+  }
+  if (isAudioSinkWarm()) {
+    void wakeAudioSink()
+    go()
+    return
+  }
+  stagePendingStart = true
+  void ensureAudioSinkReady().then(go)
+}
+
+function pauseStageMedia() {
+  stagePlaySeq += 1
+  stagePendingStart = false
+  mediaEl.value?.pause()
+}
+
 function toggle() {
   const media = mediaEl.value
   if (!media) return
+  if (stagePendingStart) {
+    pauseStageMedia()
+    return
+  }
   if (media.paused) {
     auditionEnd = 0
     lastJumpToMs = -1
@@ -533,9 +572,9 @@ function toggle() {
         scrubValue.value = targetSec
       }
     }
-    void media.play()
+    playStageMedia(media)
   } else {
-    media.pause()
+    pauseStageMedia()
   }
 }
 
@@ -578,7 +617,7 @@ watch(
     auditionEnd = end
     media.currentTime = start
     scrubValue.value = start
-    void media.play()
+    playStageMedia(media)
   }
 )
 
@@ -587,7 +626,7 @@ watch(
   () => state.pause.n,
   () => {
     auditionEnd = 0
-    mediaEl.value?.pause()
+    pauseStageMedia()
   }
 )
 
@@ -597,8 +636,20 @@ watch(
   (playing) => {
     if (!playing) return
     auditionEnd = 0
-    mediaEl.value?.pause()
+    pauseStageMedia()
   }
+)
+
+watch(
+  mediaEl,
+  (media) => {
+    if (untrackMedia) {
+      untrackMedia()
+      untrackMedia = null
+    }
+    if (media) untrackMedia = trackAudioElement(media)
+  },
+  { immediate: true }
 )
 
 watch(

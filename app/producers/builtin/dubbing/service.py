@@ -1720,6 +1720,18 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
             return False
         return bool(engine is not None and engine.capabilities().voice_conversion)
 
+    def _engine_uses_reference(self, key: str) -> bool:
+        """这台引擎是否以参考音频（音色库本地样例）代表音色。"""
+        if not key:
+            return False
+        try:
+            from app.engines.registry import list_engines
+
+            engine = list_engines().get(key)
+        except Exception:  # noqa: BLE001
+            return False
+        return bool(engine is not None and engine.capabilities().reference_audio)
+
     def _refresh_auto_roles(
         self, project_id: str, library: LibraryService | None
     ) -> None:
@@ -1773,6 +1785,7 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
             # 变声不念文本，也不挑朗读引擎：引擎不是变声那台就换过去。
             engine_auto = False
             engine = engine if self._is_vc_engine(engine) else self._vc_engine_key()
+        vc_listing_only = mode == "rvc" and not self._engine_uses_reference(engine)
         role = self.store.add_role(
             project_id,
             name=name,
@@ -1781,8 +1794,8 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
             engine_auto=engine_auto,
             voice_id=str(payload.get("voice_id") or ""),
             voice_name=str(payload.get("voice_name") or ""),
-            sample_mode="" if mode == "rvc" else str(payload.get("sample_mode") or ""),
-            sample_file="" if mode == "rvc" else str(payload.get("sample_file") or ""),
+            sample_mode="" if vc_listing_only else str(payload.get("sample_mode") or ""),
+            sample_file="" if vc_listing_only else str(payload.get("sample_file") or ""),
             params=payload.get("params") or {},
         )
         if engine_auto and not engine:
@@ -1855,29 +1868,53 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
             )
         prev_mode = str(role.get("mode") or "")
         next_role_mode = str(fields.get("mode", prev_mode) or "")
+        prev_engine = str(role.get("engine") or "")
+        candidate_engine = str(fields.get("engine", prev_engine) or "")
         if prev_mode != next_role_mode and (
             prev_mode == "rvc" or next_role_mode == "rvc"
         ):
-            # 跨过变声与配音/原声边界时，旧音色属于另一套体系，未显式指定则一并清空。
-            if "voice_id" not in fields:
-                fields["voice_id"] = ""
-            if "voice_name" not in fields:
-                fields["voice_name"] = ""
+            # 同一台既做配音又做零样本变声的引擎（如 CosyVoice3）切模式时，
+            # 绑定的本地音色样例仍然有效，不必清空；不同体系才清空旧音色与引擎。
+            same_ref_engine = (
+                candidate_engine == prev_engine
+                and self._is_vc_engine(prev_engine)
+                and self._engine_uses_reference(prev_engine)
+            )
+            if not same_ref_engine:
+                if "voice_id" not in fields:
+                    fields["voice_id"] = ""
+                if "voice_name" not in fields:
+                    fields["voice_name"] = ""
+                if (
+                    prev_mode == "rvc"
+                    and next_role_mode != "rvc"
+                    and "engine" not in fields
+                    and self._is_vc_engine(prev_engine)
+                ):
+                    fields["engine"] = ""
+                    fields["engine_auto"] = False
+        if next_role_mode == "rvc":
+            # 变声角色：引擎必须是变声引擎；在「引擎清单式变声（RVC）」与「参考音频式
+            # 零样本变声（CosyVoice3）」之间切换引擎时，旧音色属于另一套体系，一并清空。
+            target_engine = str(fields.get("engine", prev_engine) or "")
+            if not self._is_vc_engine(target_engine):
+                target_engine = self._vc_engine_key()
+                fields["engine"] = target_engine
+                fields["engine_auto"] = False
             if (
                 prev_mode == "rvc"
-                and next_role_mode != "rvc"
-                and "engine" not in fields
-                and self._is_vc_engine(str(role.get("engine") or ""))
+                and prev_engine
+                and target_engine != prev_engine
+                and self._engine_uses_reference(prev_engine)
+                != self._engine_uses_reference(target_engine)
             ):
-                fields["engine"] = ""
-                fields["engine_auto"] = False
-        if next_role_mode == "rvc":
-            # 变声角色：引擎必须是变声引擎（原来那台念文本的不能用），样例策略也不适用。
-            if not self._is_vc_engine(str(fields.get("engine", role.get("engine")) or "")):
-                fields["engine"] = self._vc_engine_key()
-                fields["engine_auto"] = False
-            fields["sample_mode"] = ""
-            fields["sample_file"] = ""
+                if "voice_id" not in fields:
+                    fields["voice_id"] = ""
+                if "voice_name" not in fields:
+                    fields["voice_name"] = ""
+            if not self._engine_uses_reference(target_engine):
+                fields["sample_mode"] = ""
+                fields["sample_file"] = ""
         if "sample_mode" in fields:
             mode = str(fields["sample_mode"] or "")
             if mode not in {"", "emotion", "fixed"}:

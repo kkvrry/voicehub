@@ -243,8 +243,13 @@ def prepare(
     # ---- 3) 逐字稿：引擎要它而这条样例没有，就听一遍 ----
     # 两种情形要听：① 引擎强制要逐字稿（needs_transcript）；② 用户本来给了逐字稿、
     # 音频被截断后作废了——重听一句让发出去的逐字稿仍配得上截出来的那段音频。
+    # 声音转换（带 source_audio）跳过文本分词与 AR 模型，不消费参考文本，无需触发识别。
+    is_vc = bool(
+        engine.capabilities().voice_conversion
+        and str(request.extra.get("source_audio") or "").strip()
+    )
     prefs = asr_use.options()
-    if (spec.needs_transcript or (trimmed and had_transcript)) and not raw_text:
+    if not is_vc and (spec.needs_transcript or (trimmed and had_transcript)) and not raw_text:
         # "没有逐字稿"有两种来路，说法必须分开：
         #   ① 样例本来就没填——用户去填就行；
         #   ② 音频超长被截断、原逐字稿随之作废——样例里明明填着字，还按①去说

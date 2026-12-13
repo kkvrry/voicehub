@@ -46,7 +46,7 @@
                         <span class="ledger-name">
                           <span class="ledger-role">{{ item.name }}</span>
                           <span v-if="item.mode" class="ledger-mode">
-                            {{ item.mode === 'original' ? '原声' : '配音' }}
+                            {{ modeLabel(item.mode) }}
                           </span>
                           <span class="ledger-rows">{{ item.rows }} {{ unit }}</span>
                         </span>
@@ -80,7 +80,7 @@
                           <i class="ledger-dot" aria-hidden="true" />
                           <span class="ledger-role">{{ item.name }}</span>
                           <span v-if="item.mode" class="ledger-mode">
-                            {{ item.mode === 'original' ? '原声' : '配音' }}
+                            {{ modeLabel(item.mode) }}
                           </span>
                           <span class="ledger-rows">{{ item.rows }} {{ unit }}</span>
                         </span>
@@ -337,6 +337,15 @@ function toggleVoice(key) {
 }
 
 /**
+ * @param {string} value
+ */
+function modeLabel(value) {
+  if (value === 'original') return '原声'
+  if (value === 'rvc') return '变声'
+  return '配音'
+}
+
+/**
  * 每一行的说明与读屏文字：名称、行数、有没有指定，一处拼。
  *
  * @param {any} item
@@ -345,7 +354,7 @@ function roleTitle(item) {
   const voice = assignedName(item.key)
   return [
     item.name,
-    item.mode ? (item.mode === 'original' ? '原声' : '配音') : '',
+    item.mode ? modeLabel(item.mode) : '',
     item.rows ? `${item.rows} ${props.unit}` : '',
     voice ? `已指定 ${voice}` : '未指定',
   ]

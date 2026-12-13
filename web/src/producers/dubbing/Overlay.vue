@@ -65,7 +65,7 @@ const targets = computed(() => {
 const assignments = computed(() => {
   const out = /** @type {Record<string, any>} */ ({})
   for (const role of /** @type {any[]} */ (roles.value)) {
-    if (!role.voice_id) continue
+    if (!role.voice_id && !role.engine) continue
     out[role.id] = {
       voice_id: role.voice_id || '',
       voice_name: role.voice_name || '',
@@ -106,6 +106,18 @@ async function submit(payload) {
   const role = roles.value.find((/** @type {any} */ item) => item.id === payload.key)
   const picked = voice.value
   if (!role || !picked || !payload.engine) return
+  if (role.mode === 'rvc') {
+    const selectedEngine = (hostStore.engines || []).find(
+      (/** @type {any} */ item) => item.key === payload.engine
+    )
+    if (!selectedEngine?.can_vc) {
+      say(
+        `「${role.name}」当前为变声模式，${selectedEngine?.label || payload.engine} 不支持声音转换；请改选支持声音转换的引擎，或先将处理方式改回「配音」。`,
+        { kind: 'warn' }
+      )
+      return
+    }
+  }
   busy.value = true
   try {
     // 同一个声音重新指定、而且这个角色原本没选过样例策略：别顺手把"主样例"

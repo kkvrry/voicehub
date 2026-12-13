@@ -65,28 +65,48 @@
           <p class="rf-note">在左侧音色栏点「指定」绑定。</p>
         </div>
         <div v-else-if="role.mode === 'rvc'" class="rf-row is-stack">
-          <span class="rf-label">变声音色 <em>共 {{ roleCount(role) }} 段</em></span>
-          <select
-            class="sh-field rf-select"
-            :value="role.voice_id"
-            :disabled="vcLoading"
-            aria-label="变声音色"
-            @change="onVoice(role, $event)"
-          >
-            <option value="">选择音色…</option>
-            <optgroup
-              v-for="group in voiceGroups"
-              :key="group.category"
-              :label="group.category"
+          <template v-if="vcEngines.length">
+            <span class="rf-label">变声引擎</span>
+            <select
+              class="sh-field rf-select"
+              :value="role.engine"
+              aria-label="变声引擎"
+              @change="onVcEngine(role, $event)"
             >
-              <option v-for="item in group.items" :key="item.id" :value="item.id">
-                {{ item.name }}
+              <option v-for="item in vcEngines" :key="item.key" :value="item.key">
+                {{ item.label }}
               </option>
-            </optgroup>
-          </select>
-          <p v-if="vcNote" class="rf-note">
-            {{ vcNote }}
-          </p>
+            </select>
+          </template>
+          <template v-if="isRefVc">
+            <span class="rf-label">目标音色 <em>共 {{ roleCount(role) }} 段</em></span>
+            <p class="rf-voice">{{ voiceLabel(role) }}</p>
+            <p class="rf-note">在左侧音色栏点「指定」绑定本地音色样例。</p>
+          </template>
+          <template v-else>
+            <span class="rf-label">变声音色 <em>共 {{ roleCount(role) }} 段</em></span>
+            <select
+              class="sh-field rf-select"
+              :value="role.voice_id"
+              :disabled="vcLoading"
+              aria-label="变声音色"
+              @change="onVoice(role, $event)"
+            >
+              <option value="">选择音色…</option>
+              <optgroup
+                v-for="group in voiceGroups"
+                :key="group.category"
+                :label="group.category"
+              >
+                <option v-for="item in group.items" :key="item.id" :value="item.id">
+                  {{ item.name }}
+                </option>
+              </optgroup>
+            </select>
+            <p v-if="vcNote" class="rf-note">
+              {{ vcNote }}
+            </p>
+          </template>
         </div>
         <p v-else class="rf-note">保留原声，不参与合成。</p>
 
@@ -137,6 +157,7 @@ import { computed, nextTick, ref } from 'vue'
 import { Plus, Trash2 } from 'lucide-vue-next'
 import Popover from '../../../components/ui/Popover.vue'
 import SegmentedControl from '../../../components/ui/SegmentedControl.vue'
+import { store as hostStore } from '../../../store'
 import {
   activeRoleId,
   createRole,
@@ -169,6 +190,28 @@ const role = computed(
   () => roles.value.find((/** @type {any} */ item) => item.id === roleOpen.value) || null
 )
 
+/** 已启用且声明了声音转换能力的引擎（数据驱动，不写具体引擎名）。 */
+const vcEngines = computed(() =>
+  (hostStore.engines || []).filter(
+    (/** @type {any} */ item) => item.enabled && item.can_vc
+  )
+)
+
+/** @param {string} key */
+function vcEngineOf(key) {
+  return (hostStore.engines || []).find(
+    (/** @type {any} */ item) => item.key === key
+  )
+}
+
+const activeVcEngine = computed(() => {
+  const key = String(role.value?.engine || '')
+  return vcEngineOf(key) || vcEngines.value[0] || null
+})
+
+/** 零样本变声引擎（如 CosyVoice3）直接复用音色库本地样例，不走平台清单下拉。 */
+const isRefVc = computed(() => Boolean(activeVcEngine.value?.uses_reference_audio))
+
 const voiceGroups = computed(() => {
   const groups = new Map()
   for (const item of vcVoices.value) {
@@ -182,7 +225,8 @@ const voiceGroups = computed(() => {
 const vcNote = computed(() => {
   if (vcLoading.value) return '正在读取音色…'
   if (!vcVoices.value.length) {
-    return vcReason.value || '请到「引擎 → RVC 变声」配置音色目录'
+    const label = activeVcEngine.value?.label || '变声引擎'
+    return vcReason.value || `请到「引擎 → ${label}」配置音色目录`
   }
   return ''
 })
@@ -248,7 +292,9 @@ function voiceLabel(role) {
 function openRole(role, event) {
   roleAnchor.value = event.currentTarget
   roleOpen.value = roleOpen.value === role.id ? '' : role.id
-  if (role.mode === 'rvc') void loadVoices(role)
+  if (role.mode === 'rvc' && !vcEngineOf(String(role.engine || ''))?.uses_reference_audio) {
+    void loadVoices(role)
+  }
 }
 
 /** @param {any} role @param {Event} event */
@@ -265,12 +311,32 @@ function blurTarget(event) {
 }
 
 /** @param {any} role @param {any} value */
-function onMode(role, value) {
+async function onMode(role, value) {
   const mode = String(value)
   if (mode === role.mode) return
-  void patchRole(role, { mode })
-  // 切到变声就把引擎里的音色清单摆出来：音色是在引擎设置里配的，这里只挑。
-  if (mode === 'rvc') void loadVoices(role)
+  const updated = await patchRole(role, { mode })
+  // 切到变声且当前变声引擎有内置/目录音色清单时拉一份供下拉挑选。
+  if (
+    mode === 'rvc' &&
+    updated &&
+    !vcEngineOf(String(updated.engine || ''))?.uses_reference_audio
+  ) {
+    void loadVoices(updated)
+  }
+}
+
+/** @param {any} role @param {Event} event */
+async function onVcEngine(role, event) {
+  const target = /** @type {HTMLSelectElement | null} */ (event.target)
+  const engine = String(target?.value || '')
+  if (!engine || engine === role.engine) return
+  const updated = await patchRole(role, { engine })
+  if (updated && !vcEngineOf(engine)?.uses_reference_audio) {
+    void loadVoices(updated)
+  } else {
+    vcVoices.value = []
+    vcReason.value = ''
+  }
 }
 
 /** @param {any} role @param {Event} event */
