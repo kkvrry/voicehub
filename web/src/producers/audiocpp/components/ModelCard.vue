@@ -3,7 +3,8 @@
   <PanelCard title="模型">
     <template #head>
       <span class="sh-chip is-quiet">{{ data.catalog.count }} 个模型</span>
-      <span v-if="data.catalog.refreshed" class="sh-chip is-ok">已刷新</span>
+      <span v-if="data.catalog.bundled" class="sh-chip is-ok">跟随运行包</span>
+      <span v-else-if="data.catalog.refreshed" class="sh-chip is-ok">已刷新</span>
       <ActionButton size="sm" variant="ghost" :loading="state.busy === 'catalog'" @click="refreshCatalog">
         刷新清单
       </ActionButton>
@@ -220,7 +221,7 @@ const mirrorNote = computed(() => {
   if (!data.value?.runtime?.model_manager) {
     return 'ModelScope 下载需要官方 tools/model_manager_v2.py：当前可执行文件旁边没有这份工具，请切回 HF 镜像，或把可执行文件指向完整运行目录。'
   }
-  return 'ModelScope 走官方 Python 管理器，只覆盖镜像仓库（HereIsMark/audio.cpp-gguf）里已有的包；没有镜像的模型（如 SenseVoice）请切回 HF。'
+  return 'ModelScope 走官方 Python 管理器，仅下载已发布到 ModelScope 的仓库；清单里的仓库不存在时请切回 HF 镜像。'
 })
 
 const blockedNote = computed(() => {

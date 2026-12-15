@@ -17,6 +17,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from app.infra.atomic import write_json
+
 __all__ = [
     "CATEGORY_LABELS",
     "STATUS_LABELS",
@@ -30,9 +32,14 @@ __all__ = [
     "package_files",
     "refresh",
     "source_note",
+    "sync_from_dir",
 ]
 
 _SNAPSHOT = Path(__file__).with_name("catalog.snapshot.json")
+_REMOTE_NAME = "catalog.remote.json"
+_BUNDLED_NAME = "catalog.bundled.json"
+#: 裁剪规则版本：规则改了要让旧的本地 bundled 清单失效重算（stamp 里带着它）。
+_TRIM_VERSION = 2
 
 #: 分类与状态的界面说法只在这里改一次；前端不写第二份词表。
 CATEGORY_LABELS = {
@@ -78,13 +85,35 @@ def _read(path: Path) -> dict[str, Any]:
         return {}
 
 
-def _pick(root: Path | None) -> dict[str, Any]:
-    """刷新过的清单优先；没有或读坏了退回随插件分发的快照。"""
+def _mtime(path: Path) -> int:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+def _pick_with_kind(root: Path | None) -> tuple[dict[str, Any], str]:
+    """远程刷新与运行包自带清单并存时取更新的一份；都没有或读坏了退回内置快照。"""
     if root is not None:
-        remote = _read(root / "catalog.remote.json")
-        if remote.get("families"):
-            return remote
-    return _read(_SNAPSHOT)
+        remote_path = root / _REMOTE_NAME
+        bundled_path = root / _BUNDLED_NAME
+        remote = _read(remote_path)
+        bundled = _read(bundled_path)
+        has_remote = bool(remote.get("families"))
+        has_bundled = bool(bundled.get("families"))
+        if has_remote and has_bundled:
+            if _mtime(bundled_path) >= _mtime(remote_path):
+                return bundled, "bundled"
+            return remote, "remote"
+        if has_remote:
+            return remote, "remote"
+        if has_bundled:
+            return bundled, "bundled"
+    return _read(_SNAPSHOT), "snapshot"
+
+
+def _pick(root: Path | None) -> dict[str, Any]:
+    return _pick_with_kind(root)[0]
 
 
 def families(root: Path | None = None) -> list[dict[str, Any]]:
@@ -122,13 +151,51 @@ def categories(root: Path | None = None) -> list[dict[str, Any]]:
 
 
 def source_note(root: Path | None = None) -> dict[str, Any]:
-    payload = _pick(root)
-    refreshed = (root / "catalog.remote.json").is_file() if root is not None else False
+    payload, kind = _pick_with_kind(root)
     return {
         "source": str(payload.get("source") or "0xShug0/audio.cpp@main/model_specs"),
         "count": len(families(root)),
-        "refreshed": refreshed,
+        "refreshed": kind == "remote",
+        "bundled": kind == "bundled",
     }
+
+
+def sync_from_dir(root: Path, specs_dir: Path, *, force: bool = False) -> dict[str, Any] | None:
+    """从运行包自带的 ``model_specs/*.json`` 生成本地模型清单；目录无变化时跳过。"""
+    folder = Path(specs_dir)
+    if not folder.is_dir():
+        return None
+    files = sorted(path for path in folder.glob("*.json") if path.is_file())
+    if not files:
+        return None
+    max_mtime = max((_mtime(path) for path in files), default=0)
+    stamp = [str(folder.resolve()), len(files), max_mtime, _TRIM_VERSION]
+    target = Path(root) / _BUNDLED_NAME
+    if not force:
+        existing = _read(target)
+        if existing.get("stamp") == stamp and existing.get("families"):
+            return {"count": len(existing["families"]), "specs": len(files)}
+    rows: list[dict[str, Any]] = []
+    for path in files:
+        try:
+            spec = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        trimmed = _trim(path.name, spec)
+        if trimmed is not None:
+            rows.append(trimmed)
+    if not rows:
+        return None
+    rows.sort(key=lambda row: (str(row.get("category")), str(row.get("family"))))
+    payload = {
+        "source": f"bundled:{folder}",
+        "stamp": stamp,
+        "specs": len(files),
+        "families": rows,
+    }
+    target.parent.mkdir(parents=True, exist_ok=True)
+    write_json(target, payload)
+    return {"count": len(rows), "specs": len(files)}
 
 
 def package_dir(models_root: Path | None, item: dict[str, Any]) -> Path | None:
@@ -207,8 +274,9 @@ def refresh(root: Path) -> dict[str, Any]:
         "specs": len(names),
         "families": rows,
     }
-    target = root / "catalog.remote.json"
-    target.write_text(json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    target = root / _REMOTE_NAME
+    target.parent.mkdir(parents=True, exist_ok=True)
+    write_json(target, payload)
     return {"count": len(rows), "specs": len(names)}
 
 
@@ -235,6 +303,10 @@ def _trim(name: str, spec: Any) -> dict[str, Any] | None:
         return None
     caps = spec.get("capabilities") if isinstance(spec.get("capabilities"), dict) else {}
     ui = spec.get("ui") if isinstance(spec.get("ui"), dict) else {}
+    defaults = spec.get("package_defaults") if isinstance(spec.get("package_defaults"), dict) else {}
+    download_defaults = (
+        defaults.get("download") if isinstance(defaults.get("download"), dict) else {}
+    )
     packages = []
     for item in spec.get("packages") or []:
         if not isinstance(item, dict) or not item.get("id"):
@@ -250,14 +322,17 @@ def _trim(name: str, spec: Any) -> dict[str, Any] | None:
             row["strip_prefix"] = str(item["strip_prefix"])
         if isinstance(item.get("files"), list):
             row["files"] = [str(path) for path in item["files"]]
-        download = item.get("download") if isinstance(item.get("download"), dict) else {}
-        if download.get("repo"):
+        own = item.get("download") if isinstance(item.get("download"), dict) else {}
+        download = {**download_defaults, **own}
+        if download.get("repo") or download.get("kind"):
             row["download"] = {
                 "kind": str(download.get("kind") or ""),
-                "repo": str(download["repo"]),
-                "revision": str(download.get("revision") or "main"),
+                "repo": str(download.get("repo") or ""),
+                "revision": str(download.get("revision") or ""),
                 "gated": bool(download.get("gated")),
             }
+            if download.get("reason"):
+                row["download"]["reason"] = str(download["reason"])
         packages.append(row)
     if not packages:
         return None

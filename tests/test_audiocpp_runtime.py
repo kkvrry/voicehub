@@ -528,11 +528,13 @@ def test_spawn_env_follows_mirror(service: rt.RuntimeService) -> None:
 
 
 _FAKE_MANAGER = '''
+import json
 import pathlib
 import sys
 
 args = sys.argv[1:]
 root = pathlib.Path(args[args.index("--models-root") + 1])
+(root / "manager_args.json").write_text(json.dumps(args), encoding="utf-8")
 print("selected pulsevad_2_1k_f32 (pulsevad)")
 print("AUDIOCPP_PROGRESS downloaded=0 total=100", flush=True)
 target = root / "PulseVAD-GGUF"
@@ -572,7 +574,14 @@ def test_modelscope_installs_through_the_official_python_manager(
         time.sleep(0.05)
     assert row["installed"]
     assert (service.models_dir / "PulseVAD-GGUF" / "pulsevad-2.1k-f32.gguf").is_file()
-    assert (service.root / "model_specs" / "pulsevad.json").is_file()
+    spec_path = service.root / "model_specs" / "pulsevad.json"
+    assert spec_path.is_file()
+    # 仓库取清单里包自己声明的 repo，不强行改写成某个镜像仓库。
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    assert spec["packages"][0]["download"]["repo"] == "audio-cpp/audio.cpp-gguf"
+    argv = json.loads((service.models_dir / "manager_args.json").read_text(encoding="utf-8"))
+    assert "--source-repo" not in argv
+    assert argv[argv.index("--source") + 1] == "modelscope"
 
 
 def test_modelscope_requires_the_python_manager(service: rt.RuntimeService) -> None:
@@ -931,3 +940,149 @@ def test_runtime_catalog_falls_back_to_snapshot(service: rt.RuntimeService) -> N
     (service.root / "runtimes.remote.json").write_text("{broken", encoding="utf-8")
     assert runtimes.synced(service.root) is False
     assert runtimes.version(service.root) == runtimes.version()
+
+
+def test_hyphenated_release_tag_assets_and_version_comparison() -> None:
+    """带连字符后缀的 Release（如 v0.9.8-mr3-acemusic）必须正常解析与配对 cudart。"""
+    assets = [
+        _release_asset("audio-v0.9.8-mr3-acemusic-bin-windows-x64-cpu.zip", "1" * 64, 30),
+        _release_asset("audio-v0.9.8-mr3-acemusic-bin-windows-x64-cpu-portable.zip", "2" * 64, 32),
+        _release_asset("audio-v0.9.8-mr3-acemusic-bin-windows-x64-cuda13.3.zip", "3" * 64, 280),
+        _release_asset("audio-v0.9.8-mr3-acemusic-cudart-windows-x64-cuda13.3.zip", "4" * 64, 575),
+        _release_asset("audio-v0.9.8-mr3-acemusic-bin-windows-x64-rocm10.0.0-rocblas-test.zip", "5" * 64, 290),
+    ]
+    rows = {row["id"]: row for row in runtimes._build_packages(assets, "0.9.8-mr3-acemusic")}
+    assert set(rows) == {"windows-x64-cpu", "windows-x64-cuda13.3", "windows-x64-hip"}
+    # 同后端同时存在普通包与 portable 包时优先 portable。
+    assert rows["windows-x64-cpu"]["url"].endswith("-cpu-portable.zip")
+    assert len(rows["windows-x64-cuda13.3"]["extras"]) == 1
+    assert rows["windows-x64-cuda13.3"]["extras"][0]["size"] == 575
+
+    assert runtimes.version_tuple("v0.9.8-mr3-acemusic") == (0, 9, 8)
+    assert runtimes.is_newer("0.9.8-mr3-acemusic", "v0.9.6") is True
+    assert runtimes.is_newer("0.9.8-mr3-acemusic", "v0.9.8") is False
+    assert runtimes.is_newer("0.9.8-mr3-acemusic", "v0.9.8-mr2") is True
+
+
+def test_detect_package_id_prefers_installed_cuda_major(tmp_path: Path) -> None:
+    folder = tmp_path / "audiocpp"
+    folder.mkdir()
+    exe = folder / "audiocpp_server.exe"
+    exe.write_bytes(b"exe")
+    (folder / "cudart64_13.dll").write_bytes(b"dll")
+    packages = [
+        {"id": "windows-x64-cpu", "backend": "cpu", "experimental": False},
+        {"id": "windows-x64-cuda12.4", "backend": "cuda", "experimental": False},
+        {"id": "windows-x64-cuda13.3", "backend": "cuda", "experimental": False},
+    ]
+    assert runtimes.detect_package_id(exe, packages, ["cpu", "cuda"]) == "windows-x64-cuda13.3"
+
+
+def test_custom_install_overlay_update_preserves_user_files_and_syncs_model_specs(
+    service: rt.RuntimeService, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """用户指定的安装目录原地更新：保留 models/ 等原有文件，并跟随包内自带 model_specs/。"""
+    import hashlib
+    import zipfile
+
+    custom_dir = tmp_path / "my-audiocpp"
+    custom_dir.mkdir()
+    exe = custom_dir / "audiocpp_server.exe"
+    exe.write_bytes(b"old-exe")
+    keep_model = custom_dir / "models" / "keep.gguf"
+    keep_model.parent.mkdir(parents=True)
+    keep_model.write_bytes(b"user-model")
+    service.settings(exe=str(exe))
+
+    # 造一个带顶层目录、model_specs 与 cudart 的假安装包。
+    main_zip = tmp_path / "main.zip"
+    spec = {
+        "family": "acemusic_test",
+        "display_name": "ACE Music Test",
+        "description": "Bundled spec from 0.9.8",
+        "category": "audio_generation",
+        "status": "supported",
+        "tasks": ["tts"],
+        "packages": [{"id": "acemusic_test_q8", "target_directory": "acemusic_test", "files": ["a.gguf"]}],
+    }
+    with zipfile.ZipFile(main_zip, "w") as bundle:
+        bundle.writestr("audio-v0.9.8-mr3-acemusic/audiocpp_server.exe", b"new-exe")
+        bundle.writestr("audio-v0.9.8-mr3-acemusic/model_specs/acemusic_test.json", json.dumps(spec))
+    extra_zip = tmp_path / "cudart.zip"
+    with zipfile.ZipFile(extra_zip, "w") as bundle:
+        bundle.writestr("cudart64_13.dll", b"new-cudart")
+
+    main_sha = hashlib.sha256(main_zip.read_bytes()).hexdigest()
+    extra_sha = hashlib.sha256(extra_zip.read_bytes()).hexdigest()
+    files = {"https://example.com/main.zip": main_zip, "https://example.com/cudart.zip": extra_zip}
+
+    def fake_fetch(url: str, dest: Path, **_kwargs: Any) -> Path:
+        dest.write_bytes(files[url].read_bytes())
+        return dest
+
+    monkeypatch.setattr(runtimes.download, "fetch_with_mirrors", fake_fetch)
+    stopped: list[bool] = []
+    monkeypatch.setattr(service.pool, "stop_all", lambda: stopped.append(True))
+
+    row = {
+        "id": "windows-x64-cuda13.3",
+        "url": "https://example.com/main.zip",
+        "sha256": main_sha,
+        "extras": [{"url": "https://example.com/cudart.zip", "sha256": extra_sha}],
+    }
+    service._download_run(row, target_dir=custom_dir)
+
+    assert stopped == [True]
+    assert exe.read_bytes() == b"new-exe"
+    assert (custom_dir / "cudart64_13.dll").read_bytes() == b"new-cudart"
+    assert keep_model.read_bytes() == b"user-model"
+    assert service.state()["runtime"]["download"]["state"] == "done"
+    assert catalog.family("acemusic_test", service.root)["name"] == "ACE Music Test"
+    assert service.state()["catalog"]["bundled"] is True
+
+
+def test_catalog_download_inherits_package_defaults() -> None:
+    """官方 spec 的仓库可写在 package_defaults：裁剪后每个包都要带上合并结果。"""
+    package = catalog.package("longcat_audiodit2_nar_3_5b_dmdr_q8_0")[1]
+    assert package["download"]["repo"] == "audio-cpp/LongCat-AudioDiT2-GGUF"
+    assert package["download"]["kind"] == "huggingface_snapshot"
+    unsupported = catalog.package("audio8_asr_0_1b_q8_0")[1]
+    assert unsupported["download"]["kind"] == "unsupported"
+    assert not unsupported["download"]["repo"]
+
+
+def test_mirror_change_restarts_owned_instances(
+    service: rt.RuntimeService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """镜像写成实例的环境变量：切镜像后，自己拉起且在跑的实例要带新环境重启。"""
+    _fake_exe(service)
+    port = next(iter(service.instances())).port
+    spawned: list[dict[str, str] | None] = []
+    alive: set[int] = set()
+
+    def spawn(self: Any, exe: Path, config: Path, env: dict[str, str] | None = None):
+        spawned.append(env)
+        alive.add(int(json.loads(config.read_text(encoding="utf-8"))["port"]))
+        return _Proc(), io.BytesIO()
+
+    def stop(self: Any, port: int) -> None:
+        alive.discard(port)
+        (self.pid_dir / f"{port}.pid").unlink(missing_ok=True)
+        self.forget(port)
+
+    monkeypatch.setattr(rt.ProcessPool, "spawn", spawn)
+    monkeypatch.setattr(rt.ProcessPool, "stop", stop)
+    monkeypatch.setattr(rt.ProcessPool, "wait_ready", lambda self, port, timeout=10.0: True)
+    monkeypatch.setattr(rt.ProcessPool, "owned", lambda self, port: port in alive)
+    monkeypatch.setattr(rt.ProcessPool, "probe", lambda self, port: (port in alive, 0))
+    monkeypatch.setattr(rt.ProcessPool, "port_open", staticmethod(lambda port, timeout=0.15: False))
+
+    service.settings(mirror="hf-mirror")
+    assert spawned == []
+    service.start(port)
+    assert spawned[-1] and spawned[-1]["AUDIOCPP_HF_BASE_URL"] == "https://hf-mirror.com"
+
+    service.settings(mirror="direct")
+    assert len(spawned) == 2
+    assert "AUDIOCPP_HF_BASE_URL" not in (spawned[-1] or {})
+    assert alive == {port}

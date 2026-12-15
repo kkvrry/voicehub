@@ -11,34 +11,34 @@
         aria-label="从上游同步运行包清单"
         @click="refreshRuntime"
       >同步</ActionButton>
-      <span v-if="data.runtime.version" class="sh-chip" :class="data.runtime.outdated ? 'is-warn' : ''">
+      <span v-if="data.runtime.version" class="sh-chip" :class="data.runtime.outdated || data.runtime.update_available ? 'is-warn' : ''">
         {{ data.runtime.version }}
       </span>
-      <span v-else-if="data.runtime.source === 'custom'" class="sh-chip">你的安装</span>
+      <span v-if="data.runtime.source === 'custom'" class="sh-chip">你的安装</span>
     </template>
 
-    <template v-if="data.runtime.source !== 'custom'">
-      <div class="acp-row">
-        <label class="acp-label" for="acp-runtime">平台包</label>
-        <select
-          id="acp-runtime"
-          class="sh-field acp-grow"
-          :value="data.runtime.runtime_id"
-          :disabled="state.busy === 'runtime' || !data.runtime.packages.length"
-          aria-label="运行包"
-          @change="onRuntimeChange"
-        >
-          <option v-for="row in runtimeOptions" :key="row.id" :value="row.id">
-            {{ row.label }}{{ row.size ? ` · ${formatSize(row.size + (row.extras_size || 0))}` : '' }}{{ row.extras_size ? ' · 含 CUDA 运行时' : '' }}{{ row.experimental ? ' · 实验' : '' }}
-          </option>
-        </select>
-        <ActionButton
-          :variant="data.runtime.installed ? undefined : 'primary'"
-          size="sm"
-          :loading="state.busy === 'download'"
-          :disabled="data.runtime.download.state === 'downloading'"
-          @click="downloadRuntime"
-        >{{ data.runtime.installed ? '重新下载' : '下载' }}</ActionButton>
+    <div class="acp-row">
+      <label class="acp-label" for="acp-runtime">平台包</label>
+      <select
+        id="acp-runtime"
+        class="sh-field acp-grow"
+        :value="data.runtime.runtime_id"
+        :disabled="state.busy === 'runtime' || !data.runtime.packages.length"
+        aria-label="运行包"
+        @change="onRuntimeChange"
+      >
+        <option v-for="row in runtimeOptions" :key="row.id" :value="row.id">
+          {{ row.label }}{{ row.size ? ` · ${formatSize(row.size + (row.extras_size || 0))}` : '' }}{{ row.extras_size ? ' · 含 CUDA 运行时' : '' }}{{ row.experimental ? ' · 实验' : '' }}
+        </option>
+      </select>
+      <ActionButton
+        :variant="!data.runtime.installed || data.runtime.update_available ? 'primary' : undefined"
+        size="sm"
+        :loading="state.busy === 'download'"
+        :disabled="data.runtime.download.state === 'downloading' || !data.runtime.packages.length"
+        @click="downloadRuntime"
+      >{{ actionLabel }}</ActionButton>
+      <template v-if="data.runtime.source !== 'custom'">
         <template v-if="state.confirmUninstall">
           <ActionButton variant="danger" size="sm" :loading="state.busy === 'uninstall'" @click="uninstall">
             确认卸载
@@ -52,15 +52,15 @@
           :disabled="!data.runtime.builtin_exe"
           @click="state.confirmUninstall = true"
         >卸载</ActionButton>
-      </div>
+      </template>
+    </div>
 
-      <div v-if="data.runtime.download.state === 'downloading'" class="acp-progress">
-        <span :style="progressStyle(data.runtime.download.progress)" />
-      </div>
-      <p v-if="downloadNote" class="acp-note" :class="{ 'is-warn': data.runtime.download.state === 'error' }">
-        {{ downloadNote }}
-      </p>
-    </template>
+    <div v-if="data.runtime.download.state === 'downloading'" class="acp-progress">
+      <span :style="progressStyle(data.runtime.download.progress)" />
+    </div>
+    <p v-if="downloadNote" class="acp-note" :class="{ 'is-warn': data.runtime.download.state === 'error' }">
+      {{ downloadNote }}
+    </p>
 
     <div class="acp-row">
       <label class="acp-label" for="acp-exe">可执行文件</label>
@@ -128,10 +128,24 @@ function onRuntimeChange(event) {
 }
 const cardDesc = computed(() => {
   const runtime = data.value?.runtime
-  if (runtime?.source === 'custom') return ''
-  return runtime?.installed
+  if (!runtime) return ''
+  if (runtime.source === 'custom') {
+    return runtime.update_available
+      ? `上游已有 v${runtime.catalog_version}。更新会覆盖当前可执行文件所在目录的程序与模型清单，保留模型文件。`
+      : '更新会覆盖当前可执行文件所在目录的程序与模型清单，保留模型文件。'
+  }
+  if (runtime.installed && runtime.update_available) {
+    return `上游已有 v${runtime.catalog_version}，可直接更新；卸载只清运行包，已下载的模型保留。`
+  }
+  return runtime.installed
     ? '卸载只清运行包，已下载的模型保留。'
     : '未安装运行包。也可以直接填你已有的 audio.cpp 程序路径。'
+})
+const actionLabel = computed(() => {
+  const runtime = data.value?.runtime
+  if (!runtime?.installed) return '下载'
+  if (runtime.update_available) return '更新'
+  return runtime.source === 'custom' ? '覆盖更新' : '重新下载'
 })
 const runtimeOptions = computed(() => {
   const rows = data.value?.runtime.packages || []
@@ -139,7 +153,7 @@ const runtimeOptions = computed(() => {
 })
 const downloadNote = computed(() => {
   const job = data.value?.runtime.download
-  if (!job || job.state === 'idle' || job.state === 'done') return ''
+  if (!job || job.state === 'idle') return ''
   return job.note || (job.state === 'error' ? '下载失败' : '')
 })
 // 自定义目录填错是最容易踩的一格：audio.cpp 的模型库在安装目录的 models\，不是 audiocpp\models\。

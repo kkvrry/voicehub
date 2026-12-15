@@ -14,8 +14,10 @@ import shutil
 import subprocess
 import tarfile
 import threading
+import time
 import urllib.error
 import urllib.request
+import uuid
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -33,6 +35,8 @@ __all__ = [
     "BACKENDS",
     "Installer",
     "catalog",
+    "detect_package_id",
+    "is_newer",
     "minimum",
     "mirror_order",
     "pick",
@@ -61,7 +65,7 @@ _LOCK = threading.Lock()
 _READ_CACHE: dict[str, tuple[tuple[int, int], dict[str, Any]]] = {}
 
 _ASSET_RE = re.compile(
-    r"^audio-v(?P<version>[^-]+)-(?P<kind>bin|cudart)-(?P<rest>.+?)(?:\.(?P<ext>tar\.gz|zip))$"
+    r"^audio-v(?P<version>.+?)-(?P<kind>bin|cudart)-(?P<rest>.+?)(?:\.(?P<ext>tar\.gz|zip))$"
 )
 _PLATFORMS = (
     ("windows-x64", "windows-x64", "Windows x64"),
@@ -114,11 +118,69 @@ def synced(root: Path | None) -> bool:
 
 
 def version_tuple(text: str) -> tuple[int, ...]:
+    core = str(text or "").strip().lstrip("v").split("-", 1)[0]
     parts: list[int] = []
-    for chunk in str(text or "").lstrip("v").split("."):
+    for chunk in core.split("."):
         digits = "".join(char for char in chunk if char.isdigit())
         parts.append(int(digits) if digits else 0)
     return tuple(parts) or (0,)
+
+
+def is_newer(candidate: str, current: str) -> bool:
+    """判断上游版本是否高于当前已装版本。
+
+    主版本号更高一定视为可更新；主版本号相同且两者都带连字符后缀（如 ``0.9.8-mr2``
+    与 ``0.9.8-mr3``）时按后缀比较；``--version`` 自报不含后缀时不误报可更新。
+    """
+    cand = str(candidate or "").strip().lstrip("v")
+    cur = str(current or "").strip().lstrip("v")
+    if not cand or not cur:
+        return False
+    cand_tuple = version_tuple(cand)
+    cur_tuple = version_tuple(cur)
+    if cand_tuple != cur_tuple:
+        return cand_tuple > cur_tuple
+    if "-" in cand and "-" in cur:
+        return cand.split("-", 1)[1] > cur.split("-", 1)[1]
+    return False
+
+
+def detect_package_id(
+    exe: Path | None,
+    packages: list[dict[str, Any]],
+    backends: list[str] | None = None,
+) -> str:
+    """按已有安装目录的运行库与可执行文件后端，推选最匹配的平台运行包。"""
+    if not packages:
+        return ""
+    ids = [str(row.get("id") or "") for row in packages if isinstance(row, dict)]
+    if exe is not None and exe.is_file():
+        folder = exe.parent
+        cuda_major = ""
+        for major in ("13", "12"):
+            if (folder / f"cudart64_{major}.dll").is_file() or any(
+                folder.glob(f"libcudart.so.{major}*")
+            ):
+                cuda_major = major
+                break
+        if cuda_major:
+            for row_id in ids:
+                if f"-cuda{cuda_major}" in row_id:
+                    return row_id
+    known = [str(item).lower() for item in (backends or [])]
+    for wanted in ("cuda", "vulkan", "metal", "hip", "cpu"):
+        if wanted not in known:
+            continue
+        for row in packages:
+            if row.get("backend") == wanted and not row.get("experimental"):
+                return str(row.get("id") or "")
+        for row in packages:
+            if row.get("backend") == wanted:
+                return str(row.get("id") or "")
+    for row in packages:
+        if not row.get("experimental"):
+            return str(row.get("id") or "")
+    return ids[0] if ids else ""
 
 
 def platform_key() -> str:
@@ -174,7 +236,9 @@ def _asset_info(name: str, asset: dict[str, Any]) -> dict[str, Any] | None:
         return None
     platform, platform_label, tail = place
     parts = tail.split("-")
+    portable = False
     if parts and parts[-1] in _VARIANTS:
+        portable = parts[-1] == "portable"
         parts = parts[:-1]
     token = "-".join(parts)
     backend = ""
@@ -186,7 +250,7 @@ def _asset_info(name: str, asset: dict[str, Any]) -> dict[str, Any] | None:
         backend, backend_label = "vulkan", "Vulkan"
     elif token == "metal":
         backend, backend_label = "metal", "Metal"
-    elif re.fullmatch(r"rocm[\d.]+(?:-test)?", token):
+    elif re.fullmatch(r"rocm[\d.]+(?:-[a-z0-9]+)*", token):
         backend, backend_label = "hip", "ROCm（实验）"
     elif found := re.fullmatch(r"cuda(\d+(?:\.\d+)?)", token):
         cuda_version = found.group(1)
@@ -213,6 +277,7 @@ def _asset_info(name: str, asset: dict[str, Any]) -> dict[str, Any] | None:
         "id": f"{platform}-{suffix}",
         "label": f"{platform_label} · {backend_label}",
         "experimental": backend == "hip" or "test" in token,
+        "portable": portable,
         "url": str(asset.get("browser_download_url") or ""),
         "sha256": digest,
         "size": size,
@@ -222,6 +287,7 @@ def _asset_info(name: str, asset: dict[str, Any]) -> dict[str, Any] | None:
 def _build_packages(assets: Any, version: str = "") -> list[dict[str, Any]]:
     """主包缺校验和的一律丢弃；cudart 按同版本、同平台、同容器配对。"""
     found: dict[str, dict[str, Any]] = {}
+    portable_ids: set[str] = set()
     extras: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for asset in assets if isinstance(assets, list) else []:
         if not isinstance(asset, dict):
@@ -238,8 +304,13 @@ def _build_packages(assets: Any, version: str = "") -> list[dict[str, Any]]:
                     {"url": info["url"], "sha256": info["sha256"], "size": info["size"]}
                 )
             continue
-        if not info["sha256"] or info["id"] in found:
+        if not info["sha256"]:
             continue
+        # 同一平台同一后端同时存在普通包与 portable 包时优先 portable，兼容性更稳。
+        if info["id"] in found and (not info["portable"] or info["id"] in portable_ids):
+            continue
+        if info["portable"]:
+            portable_ids.add(info["id"])
         found[info["id"]] = {
             "id": info["id"],
             "platform": info["platform"],
@@ -330,32 +401,40 @@ class Installer:
         self.bin_dir = root / "bin"
         self.bin_dir.mkdir(parents=True, exist_ok=True)
         self._sink = sink
-        #: 按可执行文件记后端：内置包与用户指定的外部 exe 能力不同，不能共用一份。
-        self._backends: dict[str, list[str]] = {}
+        #: 按 (可执行文件路径, mtime, size) 记探测结果：原地更新后自动失效。
+        self._probe_cache: dict[str, tuple[tuple[int, int], str, list[str]]] = {}
 
     # ------------------------------------------------------------------ #
     # 可执行文件
     # ------------------------------------------------------------------ #
 
-    def exe(self) -> Path | None:
+    @staticmethod
+    def _find_exe(folder: Path) -> Path | None:
         for name in ("audiocpp_server.exe", "audiocpp_server"):
-            found = sorted(self.bin_dir.rglob(name))
+            found = sorted(folder.rglob(name))
             if found:
                 return found[0]
         return None
 
-    def backends(self, exe: Path | None = None) -> list[str]:
-        """可执行文件实际编译进来的后端；CPU 便携包里选 cuda 会起不来。
+    def exe(self) -> Path | None:
+        return self._find_exe(self.bin_dir)
 
-        ``exe`` 为空时用内置运行包；用户指定的外部可执行文件同样靠 ``--version``
-        自报后端，不按包名猜。
-        """
+    def probe(self, exe: Path | None = None) -> tuple[str, list[str]]:
+        """一次 ``--version`` 同时拿到版本号与编译进来的后端，按文件时间戳缓存。"""
         exe = exe if exe is not None else self.exe()
-        if exe is None:
-            return list(BACKENDS)
-        cached = self._backends.get(str(exe))
-        if cached:
-            return list(cached)
+        if exe is None or not exe.is_file():
+            return "", list(BACKENDS)
+        key = str(exe)
+        try:
+            stat = exe.stat()
+            stamp = (stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            return "", list(BACKENDS)
+        cached = self._probe_cache.get(key)
+        if cached is not None and cached[0] == stamp:
+            return cached[1], list(cached[2])
+        ver = ""
+        found_backends: list[str] = []
         try:
             result = subprocess.run(
                 [str(exe), "--version"],
@@ -371,24 +450,49 @@ class Installer:
                 check=False,
             )
             for line in (result.stdout or "").splitlines():
-                if not line.startswith("backends:"):
-                    continue
-                found = [part.strip() for part in line.split(":", 1)[1].split(",") if part.strip()]
-                if found:
-                    self._backends[str(exe)] = found
-                    return list(found)
+                text = line.strip()
+                if not ver and text.lower().startswith("audio.cpp"):
+                    parts = text.split(None, 1)
+                    if len(parts) == 2:
+                        ver = parts[1].strip()
+                elif text.startswith("backends:"):
+                    found_backends = [
+                        part.strip()
+                        for part in text.split(":", 1)[1].split(",")
+                        if part.strip()
+                    ]
         except (OSError, subprocess.SubprocessError):
             pass
-        return list(BACKENDS)
+        resolved = found_backends or list(BACKENDS)
+        self._probe_cache[key] = (stamp, ver, resolved)
+        return ver, list(resolved)
+
+    def version(self, exe: Path | None = None) -> str:
+        """可执行文件自报的版本号（不含 ``v`` 前缀）；探测不到返回空串。"""
+        return self.probe(exe)[0]
+
+    def backends(self, exe: Path | None = None) -> list[str]:
+        """可执行文件实际编译进来的后端；CPU 便携包里选 cuda 会起不来。
+
+        ``exe`` 为空时用内置运行包；用户指定的外部可执行文件同样靠 ``--version``
+        自报后端，不按包名猜。
+        """
+        return self.probe(exe)[1]
 
     def forget_backends(self) -> None:
-        self._backends.clear()
+        self._probe_cache.clear()
 
     # ------------------------------------------------------------------ #
     # 下载与解压
     # ------------------------------------------------------------------ #
 
-    def install(self, row: dict[str, Any]) -> Path:
+    def install(
+        self,
+        row: dict[str, Any],
+        *,
+        target_dir: Path | None = None,
+        before_replace: Callable[[], None] | None = None,
+    ) -> Path:
         jobs = [(str(row.get("url") or ""), str(row.get("sha256") or ""))]
         jobs += [
             (str(item.get("url") or ""), str(item.get("sha256") or ""))
@@ -407,29 +511,99 @@ class Installer:
             )
         suffix = ".tar.gz" if any(link.endswith(".tar.gz") for link, _ in jobs) else ".zip"
         parts: list[Path] = []
+        stage = self.root / f".stage-{uuid.uuid4().hex[:8]}"
         try:
             for index, (link, digest) in enumerate(jobs):
                 part = self.root / f"runtime-{index}{suffix}.part"
                 parts.append(part)
                 self._fetch(part, link, digest, index, len(jobs))
-            self._sink("downloading", 100.0, "解压中")
-            if self.bin_dir.exists():
-                shutil.rmtree(self.bin_dir)
-            self.bin_dir.mkdir(parents=True, exist_ok=True)
-            for part in parts:
-                self._unpack(part, "tar.gz" if part.name.endswith(".tar.gz.part") else "zip")
+            self._sink("downloading", 95.0, "解压中")
+            roots: list[Path] = []
+            exe_name = ""
+            for index, part in enumerate(parts):
+                sub = stage / f"part-{index}"
+                sub.mkdir(parents=True, exist_ok=True)
+                self._unpack(part, sub, "tar.gz" if part.name.endswith(".tar.gz.part") else "zip")
+                if index == 0:
+                    staged_exe = self._find_exe(sub)
+                    if staged_exe is None:
+                        raise ProducerError("包内没有 audiocpp_server.exe。")
+                    exe_name = staged_exe.name
+                    roots.append(staged_exe.parent)
+                else:
+                    roots.append(self._unwrap_dir(sub))
+            self._sink("downloading", 98.0, "更新文件")
+            if before_replace is not None:
+                before_replace()
+            if target_dir is None:
+                self._replace_builtin(roots)
+                dest = self.bin_dir
+            else:
+                self._overlay_dir(roots, target_dir)
+                dest = target_dir
         finally:
             for part in parts:
                 part.unlink(missing_ok=True)
-        exe = self.exe()
+            shutil.rmtree(stage, ignore_errors=True)
+        exe = dest / exe_name if exe_name and (dest / exe_name).is_file() else self._find_exe(dest)
         if exe is None:
             raise ProducerError("包内没有 audiocpp_server.exe。")
         self.forget_backends()
         return exe
 
+    @staticmethod
+    def _unwrap_dir(folder: Path) -> Path:
+        entries = list(folder.iterdir())
+        if len(entries) == 1 and entries[0].is_dir():
+            return entries[0]
+        return folder
+
+    def _replace_builtin(self, roots: list[Path]) -> None:
+        if self.bin_dir.exists():
+            self._retry_io(lambda: shutil.rmtree(self.bin_dir), "清理旧运行包")
+        self.bin_dir.mkdir(parents=True, exist_ok=True)
+        self._overlay_dir(roots, self.bin_dir)
+
+    def _overlay_dir(self, roots: list[Path], dest: Path) -> None:
+        """把解压后的运行包文件覆盖到目标目录，不删除目录内原有无关文件（如 models/）。"""
+        dest.mkdir(parents=True, exist_ok=True)
+        for src_root in roots:
+            for item in src_root.rglob("*"):
+                rel = item.relative_to(src_root)
+                target = dest / rel
+                if item.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                self._retry_io(
+                    lambda src=item, dst=target: shutil.copy2(src, dst),
+                    str(rel),
+                )
+
+    @staticmethod
+    def _retry_io(action: Callable[[], Any], label: str) -> None:
+        """Windows 刚停掉进程时句柄释放偶有短暂延迟，重试数次再报错。"""
+        last: OSError | None = None
+        for delay in (0.0, 0.15, 0.3, 0.5, 0.8):
+            if delay:
+                time.sleep(delay)
+            try:
+                action()
+                return
+            except PermissionError as exc:
+                last = exc
+            except OSError as exc:
+                if getattr(exc, "winerror", None) in (5, 32):
+                    last = exc
+                else:
+                    raise ProducerError(f"更新 {label} 失败：{exc}") from exc
+        raise ProducerError(
+            f"无法覆盖 {label}：文件正被占用，请先停止使用该目录的外部 audio.cpp 进程后重试。"
+        ) from last
+
     def _fetch(self, part: Path, url: str, checksum: str, index: int, count: int) -> None:
         def progress(written: int, total: int) -> None:
-            ratio = (index + (written / total if total else 0)) / count * 100
+            ratio = (index + (written / total if total else 0)) / count * 94
             self._sink("downloading", ratio, f"{written / 1048576:.1f} MB")
 
         try:
@@ -448,14 +622,14 @@ class Installer:
             part.unlink(missing_ok=True)
             raise ProducerError(f"运行包下载失败：{exc}") from exc
 
-    def _unpack(self, part: Path, archive: str = "zip") -> None:
+    def _unpack(self, part: Path, dest_root: Path, archive: str = "zip") -> None:
         if archive == "tar.gz":
             with tarfile.open(part, "r:gz") as bundle:
                 for info in bundle.getmembers():
                     name = Path(info.name)
                     if name.is_absolute() or ".." in name.parts or not (info.isfile() or info.isdir()):
                         continue
-                    dest = self.bin_dir / name
+                    dest = dest_root / name
                     if info.isdir():
                         dest.mkdir(parents=True, exist_ok=True)
                         continue
@@ -471,7 +645,7 @@ class Installer:
                 name = Path(info.filename)
                 if name.is_absolute() or ".." in name.parts:
                     continue
-                dest = self.bin_dir / name
+                dest = dest_root / name
                 if info.is_dir():
                     dest.mkdir(parents=True, exist_ok=True)
                     continue

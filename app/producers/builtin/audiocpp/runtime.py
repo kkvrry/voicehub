@@ -54,15 +54,14 @@ _LOOPBACK = {"127.0.0.1", "localhost", "::1", "0.0.0.0"}
 #: 模型下载镜像；写进实例进程的 ``AUDIOCPP_HF_BASE_URL``。
 #: 实测：直连 huggingface.co 在国内不通，官方下载器会一直停在 0 字节。
 #: ModelScope 不是 HF 兼容站，服务端的安装接口也不认 ``source``；它走随运行包
-#: 分发的官方 ``tools/model_manager_v2.py``（见 ``_install_from_modelscope``）。
+#: 分发的官方 ``tools/model_manager_v2.py``（见 ``_install_from_modelscope``），
+#: 仓库取清单里包自己声明的 ``download.repo``（与官方管理器的默认行为一致）。
 MIRRORS = (
     {"id": "hf-mirror", "label": "HF 镜像（hf-mirror.com）", "url": "https://hf-mirror.com", "source": ""},
     {"id": "modelscope", "label": "ModelScope（modelscope.cn）", "url": "", "source": "modelscope"},
     {"id": "direct", "label": "Hugging Face 直连", "url": "", "source": ""},
 )
 
-#: ModelScope 上的 audio.cpp 包镜像仓库：官方 spec 只有 HF 地址，这里按包内相对路径取。
-_MODELSCOPE_REPO = "HereIsMark/audio.cpp-gguf"
 #: 官方管理器随完整运行目录分发；内置运行包只解压可执行文件，可能没有它。
 _MANAGER_REL = Path("tools") / "model_manager_v2.py"
 
@@ -311,11 +310,23 @@ class RuntimeService:
         threading.Thread(target=self._warm, name="audiocpp-warm", daemon=True).start()
 
     def _warm(self) -> None:
-        """预热连接池与后端清单：首屏不必再等 SSL 上下文和一次子进程。"""
+        """预热连接池、后端探测与运行包自带模型清单：首屏不必再等。"""
         with contextlib.suppress(Exception):
             manager.client()
         with contextlib.suppress(Exception):
-            self._installer.backends()
+            exe = self.exe()[0]
+            self._installer.probe(exe)
+            self._sync_bundled_catalog(exe)
+
+    def _sync_bundled_catalog(self, exe: Path | None, *, force: bool = False) -> bool:
+        """若运行包同目录自带 ``model_specs/``，同步为本地模型清单。"""
+        if exe is None:
+            return False
+        specs_dir = exe.parent / "model_specs"
+        if not specs_dir.is_dir():
+            return False
+        result = catalog.sync_from_dir(self.root, specs_dir, force=force)
+        return result is not None
 
     # ------------------------------------------------------------------ #
     # 配置
@@ -507,6 +518,7 @@ class RuntimeService:
         instances: list[dict[str, Any]] | None = None,
         auto_start: list[str] | None = None,
     ) -> None:
+        previous_mirror = str(self._cfg.get("mirror") or "")
         with self._lock:
             if endpoint is not None:
                 self._cfg["endpoint"] = "" if not str(endpoint).strip() else manager.normalize_url(endpoint)
@@ -520,6 +532,7 @@ class RuntimeService:
                 else:
                     self._cfg["exe"] = ""
                 self._installer.forget_backends()
+                self._sync_bundled_catalog(self.exe()[0], force=True)
             if models_root is not None:
                 text = str(models_root).strip()
                 if text:
@@ -575,6 +588,25 @@ class RuntimeService:
                     if known.get(model) and (not known[model] or known[model] in installed)
                 ]
             self._write_state()
+            mirror_changed = mirror is not None and str(self._cfg.get("mirror") or "") != previous_mirror
+        if mirror_changed:
+            self._restart_owned_instances()
+
+    def _restart_owned_instances(self) -> None:
+        """镜像写成实例进程的环境变量：切镜像后重启自己拉起且正在跑的实例，下载才走新镜像。"""
+        if self.endpoint:
+            return
+        for item in self.instances():
+            port = item.port
+            if not self.pool.owned(port) or not self.pool.probe(port)[0]:
+                continue
+            try:
+                self.stop(port)
+                self.start(port)
+            except ProducerError as exc:
+                CHANNEL.warning(
+                    f"audio.cpp 切换下载镜像后重启实例 :{port} 失败：{exc}", source="audiocpp"
+                )
 
     def _apply_runtime(self, row: dict[str, Any]) -> None:
         self._cfg["runtime_id"] = str(row.get("id") or "")
@@ -652,28 +684,81 @@ class RuntimeService:
         with self._lock:
             self._download = {"state": state, "progress": round(progress, 1), "note": note}
 
+    def _default_runtime_id(self, exe: Path | None, available: list[str]) -> str:
+        packages = runtimes.rows(root=self.root)
+        saved = str(self._cfg.get("runtime_id") or "")
+        if saved and any(row.get("id") == saved for row in packages):
+            return saved
+        detected = runtimes.detect_package_id(exe, packages, available)
+        if detected:
+            return detected
+        row = runtimes.pick("", str(self._cfg.get("backend") or "cpu"), self.root)
+        return str(row.get("id") or "")
+
     def start_download(self, *, runtime_id: str = "") -> None:
-        """下载所选运行包；地址由清单给定，直连不通自动换镜像。"""
+        """下载或原地更新所选运行包；内置与用户指定目录均支持，直连不通自动换镜像。"""
         with self._lock:
             if self._download["state"] == "downloading":
                 raise ProducerError("正在下载。")
-            row = runtimes.pick(runtime_id.strip(), str(self._cfg.get("backend") or "cpu"), self.root)
+            exe, source = self.exe()
+            wanted = runtime_id.strip() or self._default_runtime_id(
+                exe, self._installer.backends(exe)
+            )
+            row = runtimes.pick(wanted, str(self._cfg.get("backend") or "cpu"), self.root)
             if not row:
                 raise ProducerError("当前平台没有该后端的运行包。")
+            target_dir = exe.parent if source == "custom" and exe is not None else None
             self._apply_runtime(row)
             self._write_state()
             self._download = {"state": "downloading", "progress": 0.0, "note": "准备下载"}
-        threading.Thread(target=self._download_run, args=(row,), name="audiocpp-download", daemon=True).start()
+        threading.Thread(
+            target=self._download_run,
+            args=(row, target_dir),
+            name="audiocpp-download",
+            daemon=True,
+        ).start()
 
-    def _download_run(self, row: dict[str, Any]) -> None:
+    def _download_run(self, row: dict[str, Any], target_dir: Path | None = None) -> None:
+        owned_running: list[int] = []
+
+        def stop_owned() -> None:
+            if not self.endpoint:
+                for item in self.instances():
+                    if self.pool.owned(item.port) and self.pool.probe(item.port)[0]:
+                        owned_running.append(item.port)
+                self.pool.stop_all()
+
         try:
-            exe = self._installer.install(row)
-            with self._lock:
-                installed_version = runtimes.version(self.root)
-                self._cfg["version"] = f"v{installed_version}" if installed_version else ""
-                self._write_state()
-            self._set_download("done", 100.0, "已安装")
-            CHANNEL.info(f"audio.cpp 运行包已安装：{exe}", source="audiocpp")
+            exe = self._installer.install(row, target_dir=target_dir, before_replace=stop_owned)
+            probed_version = self._installer.version(exe)
+            catalog_ver = runtimes.version(self.root)
+            installed_version = probed_version or catalog_ver
+            if target_dir is None:
+                with self._lock:
+                    self._cfg["version"] = (
+                        f"v{installed_version.lstrip('v')}" if installed_version else ""
+                    )
+                    self._write_state()
+            # 模型清单跟随运行包更新：优先读取包内自带 model_specs/，没有则尝试同步上游。
+            if not self._sync_bundled_catalog(exe, force=True):
+                try:
+                    catalog.refresh(self.root)
+                except OSError as exc:
+                    CHANNEL.warning(f"audio.cpp 更新后同步模型清单失败：{exc}", source="audiocpp")
+            restart_failed: list[str] = []
+            for port in owned_running:
+                if self._closed.is_set():
+                    break
+                try:
+                    self.start(port)
+                except ProducerError as exc:
+                    restart_failed.append(f":{port}")
+                    CHANNEL.warning(f"audio.cpp 更新后重启 :{port} 失败：{exc}", source="audiocpp")
+            note = "已更新" if target_dir is not None else "已安装"
+            if restart_failed:
+                note = f"{note}（{', '.join(restart_failed)} 未自动重启）"
+            self._set_download("done", 100.0, note)
+            CHANNEL.info(f"audio.cpp 运行包已更新：{exe}", source="audiocpp")
         except Exception as exc:  # noqa: BLE001 - 后台线程的失败只记状态与日志
             self._set_download("error", 0.0, str(exc))
             CHANNEL.warning(f"audio.cpp 运行包下载失败：{exc}", source="audiocpp")
@@ -1011,8 +1096,6 @@ class RuntimeService:
         args = self._manager_args("install", package_id) + [
             "--source",
             "modelscope",
-            "--source-repo",
-            _MODELSCOPE_REPO,
             "--progress",
             "--cancel-file",
             str(cancel),
@@ -1603,15 +1686,22 @@ class RuntimeService:
                 ]
         models_root = str(scan_root) if scan_root is not None else ""
         exe, source = self.exe()
+        self._sync_bundled_catalog(exe)
         builtin_exe = self._installer.exe()
-        available = self._installer.backends(exe)
+        probed_version, available = self._installer.probe(exe)
         backend = str(self._cfg.get("backend") or "cpu")
         backend_note = (
             f"这份可执行文件只支持 {', '.join(available)}，已回落 {available[0]}。"
             if exe is not None and available and backend not in available
             else ""
         )
-        version = str(self._cfg.get("version") or "")
+        saved_version = str(self._cfg.get("version") or "")
+        version = (
+            f"v{probed_version.lstrip('v')}"
+            if probed_version
+            else (saved_version if source == "builtin" else "")
+        )
+        catalog_version = runtimes.version(self.root)
         need = runtimes.minimum()
         outdated = bool(
             source == "builtin"
@@ -1619,6 +1709,13 @@ class RuntimeService:
             and need
             and runtimes.version_tuple(version) < runtimes.version_tuple(need)
         )
+        update_available = bool(
+            exe is not None
+            and version
+            and catalog_version
+            and runtimes.is_newer(catalog_version, version)
+        )
+        effective_runtime_id = self._default_runtime_id(exe, available)
         service = (
             {
                 "url": conn.url,
@@ -1669,11 +1766,13 @@ class RuntimeService:
                 "models_root": str(self.models_root()),
                 "models_root_custom": bool(self._cfg.get("models_root")),
                 "version": version,
-                "catalog_version": runtimes.version(self.root),
+                "catalog_version": catalog_version,
                 "minimum_version": need,
                 "catalog_synced": runtimes.synced(self.root),
                 "catalog_note": self._runtime_note,
                 "outdated": outdated,
+                "update_available": update_available,
+                "target_dir": str(exe.parent) if source == "custom" and exe is not None else str(self._installer.bin_dir),
                 "backend": backend,
                 "backends": available,
                 "note": backend_note,
@@ -1692,7 +1791,7 @@ class RuntimeService:
                     }
                     for row in runtimes.rows(root=self.root)
                 ],
-                "runtime_id": str(self._cfg.get("runtime_id") or ""),
+                "runtime_id": effective_runtime_id,
                 "download": download,
             },
             "instances": self._instances_view(conn, families, items=instance_rows),

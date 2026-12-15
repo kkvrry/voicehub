@@ -62,21 +62,25 @@ def _names() -> list[str]:
     return sorted(row["name"] for row in rows if row.get("type") == "file" and row["name"].endswith(".json"))
 
 
-def _package(row: dict[str, Any]) -> dict[str, Any]:
+def _package(row: dict[str, Any], download_defaults: dict[str, Any]) -> dict[str, Any]:
     out = {key: row[key] for key in PACKAGE_KEYS if row.get(key) not in (None, "")}
     for key in ("target_directory", "strip_prefix"):
         if row.get(key):
             out[key] = str(row[key])
     if isinstance(row.get("files"), list):
         out["files"] = [str(item) for item in row["files"]]
-    download = row.get("download") if isinstance(row.get("download"), dict) else {}
-    if download.get("repo"):
+    own = row.get("download") if isinstance(row.get("download"), dict) else {}
+    # 与官方 merged_download 一致：包的声明覆盖 package_defaults，缺的字段沿用默认。
+    download = {**download_defaults, **own}
+    if download.get("repo") or download.get("kind"):
         out["download"] = {
             "kind": str(download.get("kind") or ""),
-            "repo": str(download["repo"]),
-            "revision": str(download.get("revision") or "main"),
+            "repo": str(download.get("repo") or ""),
+            "revision": str(download.get("revision") or ""),
             "gated": bool(download.get("gated")),
         }
+        if download.get("reason"):
+            out["download"]["reason"] = str(download["reason"])
     return out
 
 
@@ -86,6 +90,10 @@ def _family(name: str, spec: dict[str, Any]) -> dict[str, Any] | None:
         return None
     caps = spec.get("capabilities") if isinstance(spec.get("capabilities"), dict) else {}
     ui = spec.get("ui") if isinstance(spec.get("ui"), dict) else {}
+    defaults = spec.get("package_defaults") if isinstance(spec.get("package_defaults"), dict) else {}
+    download_defaults = (
+        defaults.get("download") if isinstance(defaults.get("download"), dict) else {}
+    )
     row: dict[str, Any] = {
         "family": family,
         "name": str(spec.get("display_name") or family),
@@ -100,7 +108,9 @@ def _family(name: str, spec: dict[str, Any]) -> dict[str, Any] | None:
         "tags": [str(item) for item in ui.get("tags") or []],
         "docs": [str(item) for item in ui.get("docs") or []],
         "packages": [
-            _package(item) for item in spec.get("packages") or [] if isinstance(item, dict)
+            _package(item, download_defaults)
+            for item in spec.get("packages") or []
+            if isinstance(item, dict)
         ],
     }
     if not row["packages"]:

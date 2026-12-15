@@ -1,6 +1,6 @@
 {
  "source": "0xShug0/audio.cpp@main/model_specs",
- "specs": 145,
+ "specs": 173,
  "families": [
   {
    "family": "audio8_asr",
@@ -46,7 +46,14 @@
      "strip_prefix": "Audio8-ASR-0.1B-GGUF",
      "files": [
       "Audio8-ASR-0.1B-GGUF/audio8-asr-0.1b-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "unsupported",
+      "repo": "",
+      "revision": "",
+      "gated": false,
+      "reason": "CC-BY-NC-4.0 checkpoint: convert locally with audiocpp_gguf; no public audio.cpp GGUF distribution is approved."
+     }
     },
     {
      "id": "audio8_asr_0_1b_f16",
@@ -57,7 +64,14 @@
      "strip_prefix": "Audio8-ASR-0.1B-GGUF",
      "files": [
       "Audio8-ASR-0.1B-GGUF/audio8-asr-0.1b-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "unsupported",
+      "repo": "",
+      "revision": "",
+      "gated": false,
+      "reason": "CC-BY-NC-4.0 checkpoint: convert locally with audiocpp_gguf; no public audio.cpp GGUF distribution is approved."
+     }
     },
     {
      "id": "audio8_asr_0_1b_safetensors",
@@ -79,7 +93,8 @@
       "kind": "huggingface_snapshot",
       "repo": "Audio8/Audio8-ASR-0.1B",
       "revision": "main",
-      "gated": false
+      "gated": false,
+      "reason": "CC-BY-NC-4.0 checkpoint: convert locally with audiocpp_gguf; no public audio.cpp GGUF distribution is approved."
      }
     }
    ]
@@ -117,7 +132,13 @@
      "target_directory": "Audio-Flamingo-GGUF",
      "files": [
       "audio-flamingo-next-q4_k.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Audio-Flamingo-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "audio_flamingo_next_q8_0",
@@ -127,7 +148,13 @@
      "target_directory": "Audio-Flamingo-GGUF",
      "files": [
       "audio-flamingo-next-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Audio-Flamingo-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "audio_flamingo_next_bf16",
@@ -137,7 +164,13 @@
      "target_directory": "Audio-Flamingo-GGUF",
      "files": [
       "audio-flamingo-next-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Audio-Flamingo-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "audio_flamingo_3_q4_k",
@@ -147,7 +180,13 @@
      "target_directory": "Audio-Flamingo-GGUF",
      "files": [
       "audio-flamingo-3-q4_k.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Audio-Flamingo-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "audio_flamingo_3_q8_0",
@@ -157,7 +196,13 @@
      "target_directory": "Audio-Flamingo-GGUF",
      "files": [
       "audio-flamingo-3-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Audio-Flamingo-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "audio_flamingo_3_bf16",
@@ -167,7 +212,13 @@
      "target_directory": "Audio-Flamingo-GGUF",
      "files": [
       "audio-flamingo-3-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Audio-Flamingo-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "music_flamingo_2601_q8_0",
@@ -177,7 +228,13 @@
      "target_directory": "Audio-Flamingo-GGUF",
      "files": [
       "music-flamingo-2601-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Audio-Flamingo-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -219,7 +276,13 @@
      "strip_prefix": "Canary-180M-Flash-GGUF",
      "files": [
       "Canary-180M-Flash-GGUF/canary-180m-flash-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "canary_180m_flash_q8_0",
@@ -230,7 +293,13 @@
      "strip_prefix": "Canary-180M-Flash-GGUF",
      "files": [
       "Canary-180M-Flash-GGUF/canary-180m-flash-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -270,7 +339,13 @@
      "strip_prefix": "Citrinet-ASR-GGUF",
      "files": [
       "Citrinet-ASR-GGUF/citrinet-asr-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -322,7 +397,13 @@
      "strip_prefix": "Cohere-Transcribe-GGUF",
      "files": [
       "Cohere-Transcribe-GGUF/cohere-transcribe-03-2026-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "cohere_transcribe_q8_0",
@@ -333,7 +414,13 @@
      "strip_prefix": "Cohere-Transcribe-GGUF",
      "files": [
       "Cohere-Transcribe-GGUF/cohere-transcribe-03-2026-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "cohere_transcribe_q4_0",
@@ -344,7 +431,127 @@
      "strip_prefix": "Cohere-Transcribe-GGUF",
      "files": [
       "Cohere-Transcribe-GGUF/cohere-transcribe-03-2026-q4_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "cohere_asr2",
+   "name": "Cohere Transcribe 2.0",
+   "description": "Cohere Transcribe 2.0 and Nano multilingual speech recognition.",
+   "category": "asr",
+   "status": "supported",
+   "tasks": [
+    "asr",
+    "align"
+   ],
+   "modes": [
+    "offline",
+    "streaming"
+   ],
+   "languages": [
+    "en",
+    "fr",
+    "de",
+    "es",
+    "it",
+    "pt",
+    "nl",
+    "pl",
+    "el",
+    "ar",
+    "ja",
+    "zh",
+    "vi",
+    "ko"
+   ],
+   "capabilities": [
+    "align",
+    "asr"
+   ],
+   "summary": "",
+   "tags": [
+    "ASR",
+    "GGUF"
+   ],
+   "docs": [
+    "docs/models/cohere_asr2.md"
+   ],
+   "packages": [
+    {
+     "id": "cohere_transcribe_2_nano_q8_0",
+     "display_name": "Nano GGUF Q8_0",
+     "default": true,
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "Cohere-Transcribe-2-GGUF",
+     "strip_prefix": "Cohere-Transcribe-2-GGUF",
+     "files": [
+      "Cohere-Transcribe-2-GGUF/cohere-transcribe-2.0-nano-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "cohere_transcribe_2_nano_bf16",
+     "display_name": "Nano GGUF BF16",
+     "format": "gguf",
+     "precision": "bf16",
+     "target_directory": "Cohere-Transcribe-2-GGUF",
+     "strip_prefix": "Cohere-Transcribe-2-GGUF",
+     "files": [
+      "Cohere-Transcribe-2-GGUF/cohere-transcribe-2.0-nano-bf16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "cohere_transcribe_2_q8_0",
+     "display_name": "2B GGUF Q8_0",
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "Cohere-Transcribe-2-GGUF",
+     "strip_prefix": "Cohere-Transcribe-2-GGUF",
+     "files": [
+      "Cohere-Transcribe-2-GGUF/cohere-transcribe-2.0-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "cohere_transcribe_2_bf16",
+     "display_name": "2B GGUF BF16",
+     "format": "gguf",
+     "precision": "bf16",
+     "target_directory": "Cohere-Transcribe-2-GGUF",
+     "strip_prefix": "Cohere-Transcribe-2-GGUF",
+     "files": [
+      "Cohere-Transcribe-2-GGUF/cohere-transcribe-2.0-bf16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -621,7 +828,13 @@
      "strip_prefix": "CrisperWhisper2.0-GGUF",
      "files": [
       "CrisperWhisper2.0-GGUF/crisperwhisper-2-large-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "crisperwhisper_2_large_q8_0",
@@ -633,7 +846,13 @@
      "strip_prefix": "CrisperWhisper2.0-GGUF",
      "files": [
       "CrisperWhisper2.0-GGUF/crisperwhisper-2-large-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "crisperwhisper_2_large_q4_k",
@@ -644,7 +863,47 @@
      "strip_prefix": "CrisperWhisper2.0-GGUF",
      "files": [
       "CrisperWhisper2.0-GGUF/crisperwhisper-2-large-q4_k.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "whisper_large_v3_turbo_q8_0",
+     "display_name": "Whisper large-v3-turbo GGUF Q8_0",
+     "description": "Plain Whisper checkpoint openai/whisper-large-v3-turbo converted to audio.cpp GGUF; MIT license.",
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "whisper-large-v3-turbo-GGUF",
+     "files": [
+      "whisper-large-v3-turbo-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "amx-community/whisper-large-v3-turbo-GGUF",
+      "revision": "f9fa6fb36f38952b8d7fcce6e2272ae7429c78ea",
+      "gated": false
+     }
+    },
+    {
+     "id": "thewhisper_large_v3_turbo_q8_0",
+     "display_name": "TheWhisper large-v3-turbo GGUF Q8_0",
+     "description": "TheStageAI/thewhisper-large-v3-turbo, a fine-tune of Whisper large-v3-turbo, converted to audio.cpp GGUF; CC BY 4.0 (base model MIT).",
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "TheWhisper-large-v3-turbo-GGUF",
+     "files": [
+      "thewhisper-large-v3-turbo-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "amx-community/TheWhisper-large-v3-turbo-GGUF",
+      "revision": "bd5bef575f67570f356aa5d6c5b2e599aee2bf60",
+      "gated": false
+     }
     }
    ]
   },
@@ -686,7 +945,14 @@
      "strip_prefix": "Edda-v0.2-Large-Hurtig-GGUF",
      "files": [
       "Edda-v0.2-Large-Hurtig-GGUF/edda-v0.2-large-hurtig-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "unsupported",
+      "repo": "",
+      "revision": "",
+      "gated": false,
+      "reason": "No published audio.cpp GGUF yet: download a safetensors package and convert it locally with audiocpp_gguf (docs/community_models/edda_asr.md)."
+     }
     },
     {
      "id": "edda_v0_2_large_hurtig_f16",
@@ -697,7 +963,14 @@
      "strip_prefix": "Edda-v0.2-Large-Hurtig-GGUF",
      "files": [
       "Edda-v0.2-Large-Hurtig-GGUF/edda-v0.2-large-hurtig-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "unsupported",
+      "repo": "",
+      "revision": "",
+      "gated": false,
+      "reason": "No published audio.cpp GGUF yet: download a safetensors package and convert it locally with audiocpp_gguf (docs/community_models/edda_asr.md)."
+     }
     },
     {
      "id": "edda_v0_2_large_hurtig_safetensors",
@@ -723,7 +996,8 @@
       "kind": "huggingface_snapshot",
       "repo": "syvai/edda-v0.2-large-hurtig",
       "revision": "e51b9e9bc1d9e8028f45f154473d65b96955758b",
-      "gated": false
+      "gated": false,
+      "reason": "No published audio.cpp GGUF yet: download a safetensors package and convert it locally with audiocpp_gguf (docs/community_models/edda_asr.md)."
      }
     },
     {
@@ -746,6 +1020,187 @@
       "kind": "huggingface_snapshot",
       "repo": "danish-foundation-models/edda-v0.2-large",
       "revision": "796bf033ce51d03bfe793844fa3412e72997b826",
+      "gated": false,
+      "reason": "No published audio.cpp GGUF yet: download a safetensors package and convert it locally with audiocpp_gguf (docs/community_models/edda_asr.md)."
+     }
+    }
+   ]
+  },
+  {
+   "family": "fish_realtime",
+   "name": "Fish Audio Realtime1-Mini Thinker",
+   "description": "Answer spoken questions and generate text or tool calls from speech.",
+   "category": "asr",
+   "status": "experimental",
+   "tasks": [
+    "asr"
+   ],
+   "modes": [
+    "offline",
+    "streaming"
+   ],
+   "languages": [
+    "auto"
+   ],
+   "capabilities": [],
+   "summary": "",
+   "tags": [
+    "GGUF",
+    "Stream"
+   ],
+   "docs": [
+    "docs/community_models/fish_realtime.md"
+   ],
+   "packages": [
+    {
+     "id": "fish_realtime_q8_0",
+     "display_name": "Fish Realtime1-Mini Thinker Q8_0",
+     "default": true,
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "Fish-Realtime1-Mini-Thinker-GGUF",
+     "files": [
+      "Fish-Realtime1-Mini-Thinker-Q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Jmica/Fish-Realtime1-Mini-Thinker-GGUF-audiocpp",
+      "revision": "fcc70a8b1c21afdcd8c33b59fc40ed4428602a7d",
+      "gated": false
+     }
+    },
+    {
+     "id": "fish_realtime_q4_experts_q8_backbone",
+     "display_name": "Fish Realtime1-Mini Thinker Q4_K experts / Q8_0 backbone",
+     "format": "gguf",
+     "precision": "q4_k",
+     "target_directory": "Fish-Realtime1-Mini-Thinker-GGUF",
+     "files": [
+      "Fish-Realtime1-Mini-Thinker-Q8_0-experts-Q4_K.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Jmica/Fish-Realtime1-Mini-Thinker-GGUF-audiocpp",
+      "revision": "fcc70a8b1c21afdcd8c33b59fc40ed4428602a7d",
+      "gated": false
+     }
+    },
+    {
+     "id": "fish_realtime_q3_experts_q8_backbone",
+     "display_name": "Fish Realtime1-Mini Thinker Q3_K experts / Q8_0 backbone",
+     "format": "gguf",
+     "precision": "q3_k",
+     "target_directory": "Fish-Realtime1-Mini-Thinker-GGUF",
+     "files": [
+      "Fish-Realtime1-Mini-Thinker-Q8_0-experts-Q3_K.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Jmica/Fish-Realtime1-Mini-Thinker-GGUF-audiocpp",
+      "revision": "fcc70a8b1c21afdcd8c33b59fc40ed4428602a7d",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "fluid_speech",
+   "name": "Fluid Speech Pro",
+   "description": "FluidVoice Labs' Fluid Speech Pro: a Parakeet-TDT 0.6B v3 fine-tune with one extra residual block between subsampling and the first FastConformer layer, covering 25 European languages with automatic language detection. Runs on the shared Parakeet implementation from a converted GGUF (the upstream Transformers safetensors omit the extra block), with offline full-context, bounded-window long-form, and buffered streaming. An optional clean-mode GGUF folds the publisher's adapter for edited, non-verbatim text.",
+   "category": "asr",
+   "status": "community",
+   "tasks": [
+    "asr"
+   ],
+   "modes": [
+    "offline",
+    "streaming"
+   ],
+   "languages": [
+    "bg",
+    "cs",
+    "da",
+    "de",
+    "el",
+    "en",
+    "es",
+    "et",
+    "fi",
+    "fr",
+    "hr",
+    "hu",
+    "it",
+    "lt",
+    "lv",
+    "mt",
+    "nl",
+    "pl",
+    "pt",
+    "ro",
+    "ru",
+    "sk",
+    "sl",
+    "sv",
+    "uk"
+   ],
+   "capabilities": [
+    "asr"
+   ],
+   "summary": "",
+   "tags": [
+    "ASR",
+    "GGUF"
+   ],
+   "docs": [
+    "docs/models/fluid_speech.md"
+   ],
+   "packages": [
+    {
+     "id": "fluid_speech_pro_q8_0",
+     "display_name": "Fluid Speech Pro Q8_0 GGUF",
+     "default": true,
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "Fluid-Speech-Pro-GGUF",
+     "files": [
+      "fluid-speech-pro-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Etherll/Fluid-Speech-Pro-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "fluid_speech_pro_f16",
+     "display_name": "Fluid Speech Pro F16 GGUF",
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "Fluid-Speech-Pro-GGUF",
+     "files": [
+      "fluid-speech-pro-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Etherll/Fluid-Speech-Pro-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "fluid_speech_pro_clean_q8_0",
+     "display_name": "Fluid Speech Pro clean mode Q8_0 GGUF (edited text)",
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "Fluid-Speech-Pro-Clean-GGUF",
+     "files": [
+      "fluid-speech-pro-clean-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Etherll/Fluid-Speech-Pro-GGUF",
+      "revision": "main",
       "gated": false
      }
     }
@@ -843,21 +1298,38 @@
   {
    "family": "gigaam_asr",
    "name": "GigaAM ASR",
-   "description": "GigaAM v3 and Multilingual Conformer speech recognition with CTC or RNN-T decoding.",
+   "description": "GigaAM v3 and Multilingual Conformer; GigaAM-v4 and Multilingual-v2 Zapformer speech recognition.",
    "category": "asr",
    "status": "supported",
    "tasks": [
     "asr"
    ],
    "modes": [
-    "offline"
+    "offline",
+    "streaming"
    ],
    "languages": [
     "ru",
+    "en",
     "kk",
     "ky",
     "uz",
-    "en"
+    "be",
+    "fr",
+    "es",
+    "ba",
+    "ka",
+    "hy",
+    "ro",
+    "tk",
+    "az",
+    "tg",
+    "de",
+    "it",
+    "nl",
+    "pl",
+    "pt",
+    "tt"
    ],
    "capabilities": [
     "asr"
@@ -881,7 +1353,13 @@
      "strip_prefix": "GigaAM-ASR-GGUF",
      "files": [
       "GigaAM-ASR-GGUF/gigaam-v3-ctc-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "gigaam_v3_rnnt_f16",
@@ -892,7 +1370,13 @@
      "strip_prefix": "GigaAM-ASR-GGUF",
      "files": [
       "GigaAM-ASR-GGUF/gigaam-v3-rnnt-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "gigaam_v3_e2e_ctc_f16",
@@ -903,7 +1387,13 @@
      "strip_prefix": "GigaAM-ASR-GGUF",
      "files": [
       "GigaAM-ASR-GGUF/gigaam-v3-e2e-ctc-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "gigaam_v3_e2e_rnnt_f16",
@@ -914,7 +1404,13 @@
      "strip_prefix": "GigaAM-ASR-GGUF",
      "files": [
       "GigaAM-ASR-GGUF/gigaam-v3-e2e-rnnt-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "gigaam_multilingual_ctc_f32",
@@ -925,7 +1421,13 @@
      "strip_prefix": "GigaAM-ASR-GGUF",
      "files": [
       "GigaAM-ASR-GGUF/gigaam-multilingual-ctc-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "gigaam_multilingual_ctc_f16",
@@ -936,7 +1438,13 @@
      "strip_prefix": "GigaAM-ASR-GGUF",
      "files": [
       "GigaAM-ASR-GGUF/gigaam-multilingual-ctc-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "gigaam_multilingual_large_ctc_f32",
@@ -947,7 +1455,13 @@
      "strip_prefix": "GigaAM-ASR-GGUF",
      "files": [
       "GigaAM-ASR-GGUF/gigaam-multilingual-large-ctc-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "gigaam_multilingual_large_ctc_f16",
@@ -958,7 +1472,47 @@
      "strip_prefix": "GigaAM-ASR-GGUF",
      "files": [
       "GigaAM-ASR-GGUF/gigaam-multilingual-large-ctc-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "gigaam_multilingual_v2_rnnt_f16",
+     "display_name": "GigaAM Multilingual-v2 RNN-T F16 GGUF",
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "GigaAM-ASR-GGUF",
+     "strip_prefix": "GigaAM-ASR-GGUF",
+     "files": [
+      "GigaAM-ASR-GGUF/gigaam-multilingual-v2-rnnt-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "gigaam_multilingual_v2_rnnt_q8_0",
+     "display_name": "GigaAM Multilingual-v2 RNN-T Q8_0 GGUF",
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "GigaAM-ASR-GGUF",
+     "strip_prefix": "GigaAM-ASR-GGUF",
+     "files": [
+      "GigaAM-ASR-GGUF/gigaam-multilingual-v2-rnnt-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -1027,7 +1581,91 @@
       "config.json",
       "tokenizer.json",
       "model.safetensors"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ibm-granite/granite-speech-5.0-470m-turboctc",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "granite_speech5",
+   "name": "Granite Speech 5.0 2B",
+   "description": "IBM Granite Speech 5.0 2B autoregressive multilingual ASR (Conformer encoder, Q-Former projector, Granite text decoder). Transcribes English, French, German, Spanish, Portuguese, and Japanese with punctuation and capitalization.",
+   "category": "asr",
+   "status": "community",
+   "tasks": [
+    "asr"
+   ],
+   "modes": [
+    "offline"
+   ],
+   "languages": [
+    "en",
+    "fr",
+    "de",
+    "es",
+    "pt",
+    "ja"
+   ],
+   "capabilities": [
+    "asr"
+   ],
+   "summary": "IBM Granite Speech 5.0 2B multilingual offline transcription (native weights, local GGUF conversion, or prebuilt Q8_0 package).",
+   "tags": [
+    "ASR"
+   ],
+   "docs": [
+    "docs/models/granite_speech5.md",
+    "docs/asr.md",
+    "docs/gguf.md"
+   ],
+   "packages": [
+    {
+     "id": "granite_speech5_2b_safetensors",
+     "display_name": "Granite Speech 5.0 2B HF Safetensors",
+     "default": false,
+     "format": "safetensors",
+     "precision": "bf16",
+     "target_directory": "Granite-Speech-5.0-2B-hf",
+     "files": [
+      "config.json",
+      "generation_config.json",
+      "processor_config.json",
+      "preprocessor_config.json",
+      "tokenizer.json",
+      "tokenizer_config.json",
+      "special_tokens_map.json",
+      "chat_template.jinja",
+      "model.safetensors"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ibm-granite/granite-speech-5.0-2b",
+      "revision": "ec49ca6b1a5e7e9176127e09cb303ab78cbacdf7",
+      "gated": false
+     }
+    },
+    {
+     "id": "granite_speech5_2b_q8_0",
+     "display_name": "Granite Speech 5.0 2B Q8_0 GGUF",
+     "default": true,
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "Granite-Speech-5.0-2B-GGUF",
+     "strip_prefix": "Granite-Speech-5.0-2B-GGUF",
+     "files": [
+      "Granite-Speech-5.0-2B-GGUF/granite-speech-5.0-2b-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -1069,7 +1707,13 @@
      "strip_prefix": "Haas-ja-v1.0-GGUF",
      "files": [
       "Haas-ja-v1.0-GGUF/haas-ja-v1.0-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "haas_ja_v1_f16",
@@ -1081,7 +1725,13 @@
      "strip_prefix": "Haas-ja-v1.0-GGUF",
      "files": [
       "Haas-ja-v1.0-GGUF/haas-ja-v1.0-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -1124,7 +1774,13 @@
      "strip_prefix": "Higgs-Audio-v3-STT-GGUF",
      "files": [
       "Higgs-Audio-v3-STT-GGUF/higgs-audio-v3-stt-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "higgs_audio_stt_f16",
@@ -1135,7 +1791,13 @@
      "strip_prefix": "Higgs-Audio-v3-STT-GGUF",
      "files": [
       "Higgs-Audio-v3-STT-GGUF/higgs-audio-v3-stt-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -1193,7 +1855,7 @@
      "download": {
       "kind": "huggingface_snapshot",
       "repo": "mirek190/audio.cpp",
-      "revision": "main",
+      "revision": "",
       "gated": false
      }
     },
@@ -1212,7 +1874,7 @@
      "download": {
       "kind": "huggingface_snapshot",
       "repo": "syvai/hviske-v5.3",
-      "revision": "main",
+      "revision": "",
       "gated": false
      }
     }
@@ -1257,7 +1919,7 @@
      "download": {
       "kind": "huggingface_snapshot",
       "repo": "audio-cpp/audio.cpp-gguf",
-      "revision": "main",
+      "revision": "",
       "gated": false
      }
     },
@@ -1274,7 +1936,7 @@
      "download": {
       "kind": "huggingface_snapshot",
       "repo": "audio-cpp/audio.cpp-gguf",
-      "revision": "main",
+      "revision": "",
       "gated": false
      }
     }
@@ -1440,7 +2102,13 @@
      "strip_prefix": "Kroko-ASR-GGUF",
      "files": [
       "Kroko-ASR-GGUF/kroko-en-community-64-l-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -1674,7 +2342,13 @@
      "files": [
       "LFM3-Audio-2B-Q8_0.gguf",
       "mmproj-LFM3-Audio-2B-Q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "LiquidAI/LFM3-Audio-2B-GGUF",
+      "revision": "fcfae9027c00a6f3f872c48a841cfeb77e2b5a1c",
+      "gated": false
+     }
     },
     {
      "id": "lfm3_audio_2b_f16",
@@ -1685,7 +2359,13 @@
      "files": [
       "LFM3-Audio-2B-F16.gguf",
       "mmproj-LFM3-Audio-2B-F16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "LiquidAI/LFM3-Audio-2B-GGUF",
+      "revision": "fcfae9027c00a6f3f872c48a841cfeb77e2b5a1c",
+      "gated": false
+     }
     },
     {
      "id": "lfm3_audio_2b_bf16",
@@ -1696,7 +2376,13 @@
      "files": [
       "LFM3-Audio-2B-BF16.gguf",
       "mmproj-LFM3-Audio-2B-BF16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "LiquidAI/LFM3-Audio-2B-GGUF",
+      "revision": "fcfae9027c00a6f3f872c48a841cfeb77e2b5a1c",
+      "gated": false
+     }
     },
     {
      "id": "lfm3_audio_2b_q4_k_m",
@@ -1707,7 +2393,13 @@
      "files": [
       "LFM3-Audio-2B-Q4_K_M.gguf",
       "mmproj-LFM3-Audio-2B-Q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "LiquidAI/LFM3-Audio-2B-GGUF",
+      "revision": "fcfae9027c00a6f3f872c48a841cfeb77e2b5a1c",
+      "gated": false
+     }
     },
     {
      "id": "lfm3_audio_2b_q4_0",
@@ -1718,7 +2410,13 @@
      "files": [
       "LFM3-Audio-2B-Q4_0.gguf",
       "mmproj-LFM3-Audio-2B-Q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "LiquidAI/LFM3-Audio-2B-GGUF",
+      "revision": "fcfae9027c00a6f3f872c48a841cfeb77e2b5a1c",
+      "gated": false
+     }
     }
    ]
   },
@@ -1764,7 +2462,13 @@
      "target_directory": "Ming-3.0-Audio-Tiny-GGUF",
      "files": [
       "ming-3.0-audio-tiny-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Ming-3.0-Audio-Tiny-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "ming3_audio_tiny_q8_0",
@@ -1774,7 +2478,13 @@
      "target_directory": "Ming-3.0-Audio-Tiny-GGUF",
      "files": [
       "ming-3.0-audio-tiny-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Ming-3.0-Audio-Tiny-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "ming3_audio_tiny_q4_k",
@@ -1784,7 +2494,13 @@
      "target_directory": "Ming-3.0-Audio-Tiny-GGUF",
      "files": [
       "ming-3.0-audio-tiny-q4_k.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Ming-3.0-Audio-Tiny-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -1829,7 +2545,13 @@
      "strip_prefix": "Moonshine-Streaming-GGUF",
      "files": [
       "Moonshine-Streaming-GGUF/moonshine-streaming-tiny-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "moonshine_streaming_small_q8_0",
@@ -1840,7 +2562,13 @@
      "strip_prefix": "Moonshine-Streaming-GGUF",
      "files": [
       "Moonshine-Streaming-GGUF/moonshine-streaming-small-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "moonshine_streaming_medium_q8_0",
@@ -1851,7 +2579,13 @@
      "strip_prefix": "Moonshine-Streaming-GGUF",
      "files": [
       "Moonshine-Streaming-GGUF/moonshine-streaming-medium-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "moonshine_streaming_tiny_safetensors",
@@ -1945,7 +2679,13 @@
      "strip_prefix": "MOSS-Transcribe-Diarize-GGUF",
      "files": [
       "MOSS-Transcribe-Diarize-GGUF/moss-transcribe-diarize-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "moss_transcribe_diarize_q8_0",
@@ -1956,7 +2696,13 @@
      "strip_prefix": "MOSS-Transcribe-Diarize-GGUF",
      "files": [
       "MOSS-Transcribe-Diarize-GGUF/moss-transcribe-diarize-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "moss_transcribe_diarize_q4_k",
@@ -1967,7 +2713,13 @@
      "strip_prefix": "MOSS-Transcribe-Diarize-GGUF",
      "files": [
       "MOSS-Transcribe-Diarize-GGUF/moss-transcribe-diarize-q4_k.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -2048,7 +2800,13 @@
      "strip_prefix": "Nemotron-3.5-ASR-Streaming-0.6B-GGUF",
      "files": [
       "Nemotron-3.5-ASR-Streaming-0.6B-GGUF/nemotron-3.5-asr-streaming-0.6b-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "nemotron_asr_f16",
@@ -2059,7 +2817,13 @@
      "strip_prefix": "Nemotron-3.5-ASR-Streaming-0.6B-GGUF",
      "files": [
       "Nemotron-3.5-ASR-Streaming-0.6B-GGUF/nemotron-3.5-asr-streaming-0.6b-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "nemotron_asr_safetensors",
@@ -2118,7 +2882,13 @@
      "files": [
       "nemotron-transcribe-30b-a4b-experts-IQ4_NL.gguf",
       "mmproj-NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-Encoder-F16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Jmica/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF",
+      "revision": "304032f14e1e9e4042f5491d2d0194c044710bb7",
+      "gated": false
+     }
     },
     {
      "id": "nemotron_transcribe_q4_k",
@@ -2129,7 +2899,13 @@
      "files": [
       "nemotron-transcribe-30b-a4b-experts-Q4_K_S.gguf",
       "mmproj-NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-Encoder-F16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Jmica/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF",
+      "revision": "304032f14e1e9e4042f5491d2d0194c044710bb7",
+      "gated": false
+     }
     },
     {
      "id": "nemotron_transcribe_q3_k",
@@ -2140,7 +2916,13 @@
      "files": [
       "nemotron-transcribe-30b-a4b-experts-Q3_K_S.gguf",
       "mmproj-NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-Encoder-F16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Jmica/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF",
+      "revision": "304032f14e1e9e4042f5491d2d0194c044710bb7",
+      "gated": false
+     }
     },
     {
      "id": "nemotron_transcribe_q2_k",
@@ -2151,7 +2933,13 @@
      "files": [
       "nemotron-transcribe-30b-a4b-experts-Q2_K.gguf",
       "mmproj-NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-Encoder-F16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Jmica/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF",
+      "revision": "304032f14e1e9e4042f5491d2d0194c044710bb7",
+      "gated": false
+     }
     }
    ]
   },
@@ -2191,7 +2979,13 @@
      "strip_prefix": "Niagara-ASR-GGUF",
      "files": [
       "Niagara-ASR-GGUF/niagara-19m-batch.en-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "",
+      "gated": false
+     }
     },
     {
      "id": "niagara_38m_f32",
@@ -2202,7 +2996,13 @@
      "strip_prefix": "Niagara-ASR-GGUF",
      "files": [
       "Niagara-ASR-GGUF/niagara-38m-batch.en-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "",
+      "gated": false
+     }
     }
    ]
   },
@@ -2394,7 +3194,13 @@
      "strip_prefix": "OWSM-GGUF",
      "files": [
       "OWSM-GGUF/owsm-v4-base-102m-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "owsm_v4_base_102m_q8_0",
@@ -2406,7 +3212,13 @@
      "strip_prefix": "OWSM-GGUF",
      "files": [
       "OWSM-GGUF/owsm-v4-base-102m-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "owsm_v4_small_370m_f32",
@@ -2418,7 +3230,13 @@
      "strip_prefix": "OWSM-GGUF",
      "files": [
       "OWSM-GGUF/owsm-v4-small-370m-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "owsm_v4_small_370m_q8_0",
@@ -2430,7 +3248,13 @@
      "strip_prefix": "OWSM-GGUF",
      "files": [
       "OWSM-GGUF/owsm-v4-small-370m-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "owsm_v4_small_370m_q4_k",
@@ -2442,7 +3266,13 @@
      "strip_prefix": "OWSM-GGUF",
      "files": [
       "OWSM-GGUF/owsm-v4-small-370m-q4_k.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "owsm_v4_medium_1b_f32",
@@ -2454,7 +3284,13 @@
      "strip_prefix": "OWSM-GGUF",
      "files": [
       "OWSM-GGUF/owsm-v4-medium-1b-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "owsm_v4_medium_1b_q8_0",
@@ -2466,7 +3302,13 @@
      "strip_prefix": "OWSM-GGUF",
      "files": [
       "OWSM-GGUF/owsm-v4-medium-1b-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "owsm_v4_medium_1b_q4_k",
@@ -2478,7 +3320,13 @@
      "strip_prefix": "OWSM-GGUF",
      "files": [
       "OWSM-GGUF/owsm-v4-medium-1b-q4_k.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -2668,7 +3516,13 @@
      "strip_prefix": "OWSM-CTC-GGUF",
      "files": [
       "OWSM-CTC-GGUF/owsm-ctc-v4-1b-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "owsm_ctc_v4_1b_q8_0",
@@ -2680,7 +3534,13 @@
      "strip_prefix": "OWSM-CTC-GGUF",
      "files": [
       "OWSM-CTC-GGUF/owsm-ctc-v4-1b-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -2747,7 +3607,13 @@
      "strip_prefix": "Parakeet-TDT-0.6B-v3-GGUF",
      "files": [
       "Parakeet-TDT-0.6B-v3-GGUF/parakeet-tdt-0.6b-v3-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "parakeet_tdt_f16",
@@ -2758,7 +3624,13 @@
      "strip_prefix": "Parakeet-TDT-0.6B-v3-GGUF",
      "files": [
       "Parakeet-TDT-0.6B-v3-GGUF/parakeet-tdt-0.6b-v3-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "orukeet_q8_0",
@@ -2769,7 +3641,13 @@
      "strip_prefix": "Orukeet-GGUF",
      "files": [
       "Orukeet-GGUF/orukeet-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "orukeet_f16",
@@ -2780,7 +3658,13 @@
      "strip_prefix": "Orukeet-GGUF",
      "files": [
       "Orukeet-GGUF/orukeet-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -2822,7 +3706,13 @@
      "strip_prefix": "Phonon-2-GGUF",
      "files": [
       "Phonon-2-GGUF/phonon-2-mixed-q8.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "phonon2_asr_f16",
@@ -2833,7 +3723,13 @@
      "strip_prefix": "Phonon-2-GGUF",
      "files": [
       "Phonon-2-GGUF/phonon-2-mixed-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -2908,7 +3804,13 @@
      "strip_prefix": "Qwen3-ASR-1.7B-GGUF",
      "files": [
       "Qwen3-ASR-1.7B-GGUF/qwen3-asr-1.7b-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "qwen3_asr_1_7b_f16",
@@ -2919,7 +3821,13 @@
      "strip_prefix": "Qwen3-ASR-1.7B-GGUF",
      "files": [
       "Qwen3-ASR-1.7B-GGUF/qwen3-asr-1.7b-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "qwen3_asr_0_6b_q8_0",
@@ -2930,7 +3838,13 @@
      "strip_prefix": "Qwen3-ASR-0.6B-GGUF",
      "files": [
       "Qwen3-ASR-0.6B-GGUF/qwen3-asr-0.6b-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "qwen3_asr_0_6b_f16",
@@ -2941,7 +3855,13 @@
      "strip_prefix": "Qwen3-ASR-0.6B-GGUF",
      "files": [
       "Qwen3-ASR-0.6B-GGUF/qwen3-asr-0.6b-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "qwen3_asr_1_7b_safetensors",
@@ -2981,6 +3901,28 @@
       "kind": "huggingface_snapshot",
       "repo": "Qwen/Qwen3-ASR-0.6B",
       "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "oruk_fourier_2b_safetensors",
+     "display_name": "Oruk Fourier 2B (English, local noncommercial use)",
+     "description": "English Qwen3-ASR fine-tune by Oruk. CC BY-NC 4.0. Hosted or API serving requires separate permission from Oruk.",
+     "format": "safetensors",
+     "precision": "native",
+     "target_directory": "Oruk-Fourier-2B",
+     "files": [
+      "config.json",
+      "generation_config.json",
+      "model.safetensors",
+      "processor_config.json",
+      "tokenizer_config.json",
+      "tokenizer.json"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "oruk/oruk-fourier-2b",
+      "revision": "8c2a8871f1304aa2f634da4fb95e24438c4945b9",
       "gated": false
      }
     },
@@ -3079,7 +4021,13 @@
      "strip_prefix": "Samsone-GGUF",
      "files": [
       "Samsone-GGUF/samsone-99m-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "samsone_99m_q8_0",
@@ -3090,7 +4038,13 @@
      "strip_prefix": "Samsone-GGUF",
      "files": [
       "Samsone-GGUF/samsone-99m-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "samsone_134m_bf16",
@@ -3101,7 +4055,13 @@
      "strip_prefix": "Samsone-GGUF",
      "files": [
       "Samsone-GGUF/samsone-134m-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "samsone_134m_q8_0",
@@ -3112,7 +4072,13 @@
      "strip_prefix": "Samsone-GGUF",
      "files": [
       "Samsone-GGUF/samsone-134m-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "samsone_356m_bf16",
@@ -3123,7 +4089,13 @@
      "strip_prefix": "Samsone-GGUF",
      "files": [
       "Samsone-GGUF/samsone-356m-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "samsone_356m_q8_0",
@@ -3134,7 +4106,13 @@
      "strip_prefix": "Samsone-GGUF",
      "files": [
       "Samsone-GGUF/samsone-356m-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -3247,7 +4225,13 @@
      "strip_prefix": "Underdog-Bark-3.0-GGUF",
      "files": [
       "Underdog-Bark-3.0-GGUF/underdog-bark-3.0-mixed-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -3344,7 +4328,13 @@
      "strip_prefix": "VibeVoice-ASR-GGUF",
      "files": [
       "VibeVoice-ASR-GGUF/vibevoice-asr-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "vibevoice_asr_f16",
@@ -3355,7 +4345,13 @@
      "strip_prefix": "VibeVoice-ASR-GGUF",
      "files": [
       "VibeVoice-ASR-GGUF/vibevoice-asr-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -3407,7 +4403,13 @@
      "target_directory": "VibeVoice-ASR-Streaming-7B-GGUF",
      "files": [
       "vibevoice-asr-streaming-7b-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/VibeVoice-ASR-Streaming-7B-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "vibevoice_asr_streaming_7b_bf16",
@@ -3417,7 +4419,13 @@
      "target_directory": "VibeVoice-ASR-Streaming-7B-GGUF",
      "files": [
       "vibevoice-asr-streaming-7b-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/VibeVoice-ASR-Streaming-7B-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "vibevoice_asr_streaming_7b_q4_k",
@@ -3427,7 +4435,13 @@
      "target_directory": "VibeVoice-ASR-Streaming-7B-GGUF",
      "files": [
       "vibevoice-asr-streaming-7b-q4_k.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/VibeVoice-ASR-Streaming-7B-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "vibevoice_asr_streaming_1_5b_q8_0",
@@ -3532,7 +4546,13 @@
      "strip_prefix": "Voxtral-Mini-4B-Realtime-2602-GGUF",
      "files": [
       "Voxtral-Mini-4B-Realtime-2602-GGUF/voxtral-mini-4b-realtime-2602-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "voxtral_realtime_q4_k",
@@ -3543,7 +4563,13 @@
      "strip_prefix": "Voxtral-Mini-4B-Realtime-2602-GGUF",
      "files": [
       "Voxtral-Mini-4B-Realtime-2602-GGUF/voxtral-mini-4b-realtime-2602-q4_k.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "voxtral_realtime_bf16",
@@ -3554,7 +4580,13 @@
      "strip_prefix": "Voxtral-Mini-4B-Realtime-2602-GGUF",
      "files": [
       "Voxtral-Mini-4B-Realtime-2602-GGUF/voxtral-mini-4b-realtime-2602-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -3599,7 +4631,92 @@
      "strip_prefix": "Whistle-GGUF",
      "files": [
       "Whistle-GGUF/whistle-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "ace_music",
+   "name": "ACE Music V1 Flash",
+   "description": "Text-conditioned music and singing with a looped hybrid language model, flow-matching DiT and stereo spectral decoder.",
+   "category": "audio_generation",
+   "status": "experimental",
+   "tasks": [
+    "music"
+   ],
+   "modes": [
+    "offline",
+    "streaming"
+   ],
+   "languages": [
+    "auto"
+   ],
+   "capabilities": [
+    "music"
+   ],
+   "summary": "",
+   "tags": [
+    "Music",
+    "GGUF"
+   ],
+   "docs": [
+    "docs/models/ace_music.md"
+   ],
+   "packages": [
+    {
+     "id": "ace_music_v1_flash_q8_0",
+     "display_name": "ACE Music V1 Flash Q8_0",
+     "default": true,
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "ACE-Music-V1-Flash-GGUF",
+     "files": [
+      "ace-music-v1-flash-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/ACE-Music-V1-Flash-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "ace_music_v1_flash_q4_0",
+     "display_name": "ACE Music V1 Flash Q4_0",
+     "format": "gguf",
+     "precision": "q4_0",
+     "target_directory": "ACE-Music-V1-Flash-GGUF",
+     "files": [
+      "ace-music-v1-flash-q4_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/ACE-Music-V1-Flash-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "ace_music_v1_flash_f16",
+     "display_name": "ACE Music V1 Flash F16",
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "ACE-Music-V1-Flash-GGUF",
+     "files": [
+      "ace-music-v1-flash-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/ACE-Music-V1-Flash-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -3644,7 +4761,13 @@
      "strip_prefix": "ACE-Step1.5-GGUF",
      "files": [
       "ACE-Step1.5-GGUF/turbo/ace-step-1.5-turbo-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "ace_step_turbo_bf16",
@@ -3656,7 +4779,13 @@
      "strip_prefix": "ACE-Step1.5-GGUF",
      "files": [
       "ACE-Step1.5-GGUF/turbo/ace-step-1.5-turbo-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "ace_step_base_q8_0",
@@ -3667,7 +4796,13 @@
      "strip_prefix": "ACE-Step1.5-GGUF",
      "files": [
       "ACE-Step1.5-GGUF/base/ace-step-1.5-base-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "ace_step_base_bf16",
@@ -3678,7 +4813,13 @@
      "strip_prefix": "ACE-Step1.5-GGUF",
      "files": [
       "ACE-Step1.5-GGUF/base/ace-step-1.5-base-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "ace_step_xl_turbo_bf16",
@@ -3751,6 +4892,67 @@
    ]
   },
   {
+   "family": "ditto",
+   "name": "DITTO",
+   "description": "Audio-driven talking-portrait generation with complete DITTO facial motion and LivePortrait rendering.",
+   "category": "audio_generation",
+   "status": "supported",
+   "tasks": [
+    "sfx"
+   ],
+   "modes": [
+    "offline",
+    "streaming"
+   ],
+   "languages": [
+    "language_agnostic"
+   ],
+   "capabilities": [],
+   "summary": "",
+   "tags": [
+    "GGUF"
+   ],
+   "docs": [
+    "docs/models/ditto.md"
+   ],
+   "packages": [
+    {
+     "id": "ditto_f16",
+     "display_name": "DITTO F16",
+     "default": true,
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "DITTO-GGUF",
+     "files": [
+      "ditto-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/DITTO-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "ditto_q8_0",
+     "display_name": "DITTO Q8_0",
+     "default": false,
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "DITTO-GGUF",
+     "files": [
+      "ditto-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/DITTO-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
    "family": "heartmula",
    "name": "HeartMuLa",
    "description": "Open-source music foundation model for generating complete songs from text, lyric prompts, and style tags, with controllable song structure and broad multilingual lyric conditioning.",
@@ -3788,7 +4990,13 @@
      "strip_prefix": "HeartMuLa-GGUF",
      "files": [
       "HeartMuLa-GGUF/heartmula-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "heartmula_f16",
@@ -3799,7 +5007,13 @@
      "strip_prefix": "HeartMuLa-GGUF",
      "files": [
       "HeartMuLa-GGUF/heartmula-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -3836,7 +5050,13 @@
      "target_directory": "LatentSync-1.6-GGUF",
      "files": [
       "latentsync-1.6-q8_0-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/LatentSync-1.6-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "latentsync_1_6_f16",
@@ -3847,7 +5067,13 @@
      "target_directory": "LatentSync-1.6-GGUF",
      "files": [
       "latentsync-1.6-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/LatentSync-1.6-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "latentsync_1_6_f32_f16",
@@ -3858,7 +5084,13 @@
      "target_directory": "LatentSync-1.6-GGUF",
      "files": [
       "latentsync-1.6-f32-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/LatentSync-1.6-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -3902,7 +5134,13 @@
       "Wan2.2-S2V-Support-Q4_K_S-F16.gguf",
       "Wan2.2-S2V-VAE-F16.gguf",
       "Wan2.2-S2V-14B-NVFP4-LORA.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/LiveAvatar-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -3943,7 +5181,13 @@
      "target_directory": "Magenta-RealTime-2-GGUF",
      "files": [
       "magenta-rt2-small-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Magenta-RealTime-2-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "magenta_realtime_2_small_q8_0",
@@ -3953,7 +5197,13 @@
      "target_directory": "Magenta-RealTime-2-GGUF",
      "files": [
       "magenta-rt2-small-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Magenta-RealTime-2-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "magenta_realtime_2_base_f16",
@@ -3963,7 +5213,13 @@
      "target_directory": "Magenta-RealTime-2-GGUF",
      "files": [
       "magenta-rt2-base-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Magenta-RealTime-2-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "magenta_realtime_2_base_q8_0",
@@ -3973,7 +5229,76 @@
      "target_directory": "Magenta-RealTime-2-GGUF",
      "files": [
       "magenta-rt2-base-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Magenta-RealTime-2-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "magenta_realtime_3",
+   "name": "Magenta RealTime 3",
+   "description": "Streaming audio-to-audio musical accompaniment with text or audio style, target roles, and masked-input generation.",
+   "category": "audio_generation",
+   "status": "supported",
+   "tasks": [
+    "music"
+   ],
+   "modes": [
+    "offline",
+    "streaming"
+   ],
+   "languages": [
+    "auto"
+   ],
+   "capabilities": [
+    "music"
+   ],
+   "summary": "",
+   "tags": [
+    "Music",
+    "GGUF"
+   ],
+   "docs": [
+    "docs/models/magenta_realtime_3.md"
+   ],
+   "packages": [
+    {
+     "id": "magenta_realtime_3_base_f16",
+     "display_name": "Magenta RealTime 3 Base F16",
+     "default": true,
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "Magenta-RealTime-3-GGUF",
+     "files": [
+      "magenta-rt3-base-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Magenta-RealTime-3-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "magenta_realtime_3_base_q8_0",
+     "display_name": "Magenta RealTime 3 Base Q8_0",
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "Magenta-RealTime-3-GGUF",
+     "files": [
+      "magenta-rt3-base-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Magenta-RealTime-3-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -4015,7 +5340,13 @@
      "strip_prefix": "MiDashengLM-Gen-GGUF",
      "files": [
       "MiDashengLM-Gen-GGUF/midashenglm-gen-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "midashenglm_gen_q8_0",
@@ -4027,7 +5358,13 @@
      "strip_prefix": "MiDashengLM-Gen-GGUF",
      "files": [
       "MiDashengLM-Gen-GGUF/midashenglm-gen-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -4086,7 +5423,13 @@
       "MiniMax-H3-Q4-GGUF/dit.gguf",
       "MiniMax-H3-Q4-GGUF/audio_vae_folded_f16.gguf",
       "MiniMax-H3-Q4-GGUF/video_vae.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "minimax_h3_q4_k_int8_dit",
@@ -4109,7 +5452,13 @@
       "MiniMax-H3-Q4-GGUF/dit_int8.gguf",
       "MiniMax-H3-Q4-GGUF/audio_vae_folded_f16.gguf",
       "MiniMax-H3-Q4-GGUF/video_vae.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -4163,7 +5512,13 @@
       "condition_encoder.gguf",
       "transformer_q4_0.gguf",
       "vocoder.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/MiniMax-Music3-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "minimax_music3_q8_0",
@@ -4185,7 +5540,13 @@
       "condition_encoder.gguf",
       "transformer_q8_0.gguf",
       "vocoder.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/MiniMax-Music3-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "minimax_music3_bf16",
@@ -4207,7 +5568,13 @@
       "condition_encoder.gguf",
       "transformer_bf16.gguf",
       "vocoder.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/MiniMax-Music3-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -4249,7 +5616,13 @@
      "strip_prefix": "MOSS-SoundEffect-v2-GGUF",
      "files": [
       "MOSS-SoundEffect-v2-GGUF/moss-soundeffect-v2-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "moss_soundeffect_bf16",
@@ -4260,7 +5633,13 @@
      "strip_prefix": "MOSS-SoundEffect-v2-GGUF",
      "files": [
       "MOSS-SoundEffect-v2-GGUF/moss-soundeffect-v2-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -4301,7 +5680,13 @@
      "strip_prefix": "MuLaCover-GGUF",
      "files": [
       "MuLaCover-GGUF/mulacover-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "mulacover_f16",
@@ -4312,7 +5697,13 @@
      "strip_prefix": "MuLaCover-GGUF",
      "files": [
       "MuLaCover-GGUF/mulacover-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -4352,7 +5743,13 @@
      "target_directory": "SoulX-FlashHead-GGUF",
      "files": [
       "SoulX-FlashHead-Lite-Q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/SoulX-FlashHead-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "soulx_flashhead_lite_bf16",
@@ -4363,7 +5760,117 @@
      "target_directory": "SoulX-FlashHead-GGUF",
      "files": [
       "SoulX-FlashHead-Lite-BF16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/SoulX-FlashHead-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "soulx_singer",
+   "name": "SoulX-Singer",
+   "description": "Reference-conditioned singing synthesis and singing voice conversion.",
+   "category": "audio_generation",
+   "status": "supported",
+   "tasks": [
+    "music",
+    "svc"
+   ],
+   "modes": [
+    "offline"
+   ],
+   "languages": [
+    "zh",
+    "en",
+    "yue"
+   ],
+   "capabilities": [
+    "music",
+    "svc"
+   ],
+   "summary": "",
+   "tags": [
+    "Music"
+   ],
+   "docs": [
+    "docs/models/soulx_singer.md"
+   ],
+   "packages": [
+    {
+     "id": "soulx_singer_svs_q8_0",
+     "display_name": "SoulX-Singer SVS Q8_0",
+     "default": true,
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "SoulX-Singer-GGUF",
+     "strip_prefix": "SoulX-Singer-GGUF",
+     "files": [
+      "SoulX-Singer-GGUF/soulx-singer-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/SoulX-Singer-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "soulx_singer_svs_f16",
+     "display_name": "SoulX-Singer SVS F16",
+     "default": false,
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "SoulX-Singer-GGUF",
+     "strip_prefix": "SoulX-Singer-GGUF",
+     "files": [
+      "SoulX-Singer-GGUF/soulx-singer-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/SoulX-Singer-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "soulx_singer_svc_q8_0",
+     "display_name": "SoulX-Singer SVC Q8_0",
+     "default": false,
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "SoulX-Singer-SVC-GGUF",
+     "strip_prefix": "SoulX-Singer-SVC-GGUF",
+     "files": [
+      "SoulX-Singer-SVC-GGUF/soulx-singer-svc-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/SoulX-Singer-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "soulx_singer_svc_f16",
+     "display_name": "SoulX-Singer SVC F16",
+     "default": false,
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "SoulX-Singer-SVC-GGUF",
+     "strip_prefix": "SoulX-Singer-SVC-GGUF",
+     "files": [
+      "SoulX-Singer-SVC-GGUF/soulx-singer-svc-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/SoulX-Singer-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -4412,7 +5919,13 @@
      "strip_prefix": "Stable-Audio-3-Medium-GGUF",
      "files": [
       "Stable-Audio-3-Medium-GGUF/stable-audio-3-medium-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "stable_audio_3_medium_f16",
@@ -4423,7 +5936,13 @@
      "strip_prefix": "Stable-Audio-3-Medium-GGUF",
      "files": [
       "Stable-Audio-3-Medium-GGUF/stable-audio-3-medium-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "stable_audio_3_small_music_q8_0",
@@ -4434,7 +5953,13 @@
      "strip_prefix": "Stable-Audio-3-Small-Music-GGUF",
      "files": [
       "Stable-Audio-3-Small-Music-GGUF/stable-audio-3-small-music-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "stable_audio_3_small_music_f16",
@@ -4445,7 +5970,13 @@
      "strip_prefix": "Stable-Audio-3-Small-Music-GGUF",
      "files": [
       "Stable-Audio-3-Small-Music-GGUF/stable-audio-3-small-music-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "stable_audio_3_small_sfx_q8_0",
@@ -4456,7 +5987,13 @@
      "strip_prefix": "Stable-Audio-3-Small-SFX-GGUF",
      "files": [
       "Stable-Audio-3-Small-SFX-GGUF/stable-audio-3-small-sfx-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "stable_audio_3_small_sfx_f16",
@@ -4467,7 +6004,13 @@
      "strip_prefix": "Stable-Audio-3-Small-SFX-GGUF",
      "files": [
       "Stable-Audio-3-Small-SFX-GGUF/stable-audio-3-small-sfx-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "stable_audio_3_medium_safetensors",
@@ -4523,6 +6066,164 @@
    ]
   },
   {
+   "family": "talkinghead",
+   "name": "TalkingHead",
+   "description": "Distilled Ditto audio-driven portrait animation with a HuBERT student and one-step motion generator.",
+   "category": "audio_generation",
+   "status": "supported",
+   "tasks": [
+    "sfx"
+   ],
+   "modes": [
+    "offline",
+    "streaming"
+   ],
+   "languages": [
+    "language_agnostic"
+   ],
+   "capabilities": [],
+   "summary": "",
+   "tags": [
+    "GGUF"
+   ],
+   "docs": [
+    "docs/models/talkinghead.md"
+   ],
+   "packages": [
+    {
+     "id": "talkinghead_realtime_f16",
+     "display_name": "TalkingHead Real-time F16",
+     "default": true,
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "TalkingHead-GGUF",
+     "files": [
+      "talkinghead-realtime-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/TalkingHead-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "talkinghead_realtime_f32",
+     "display_name": "TalkingHead Real-time F32",
+     "format": "gguf",
+     "precision": "f32",
+     "target_directory": "TalkingHead-GGUF",
+     "files": [
+      "talkinghead-realtime-f32.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/TalkingHead-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "talkinghead_full_f16",
+     "display_name": "TalkingHead Full F16",
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "TalkingHead-GGUF",
+     "files": [
+      "talkinghead-full-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/TalkingHead-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "talkinghead_full_f32",
+     "display_name": "TalkingHead Full F32",
+     "format": "gguf",
+     "precision": "f32",
+     "target_directory": "TalkingHead-GGUF",
+     "files": [
+      "talkinghead-full-f32.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/TalkingHead-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "yingmusic_singer_plus",
+   "name": "YingMusic-Singer-Plus",
+   "description": "Singing synthesis from melody audio, new lyrics and a reference voice.",
+   "category": "audio_generation",
+   "status": "supported",
+   "tasks": [
+    "music"
+   ],
+   "modes": [
+    "offline"
+   ],
+   "languages": [
+    "en",
+    "zh"
+   ],
+   "capabilities": [
+    "music"
+   ],
+   "summary": "",
+   "tags": [
+    "Music",
+    "GGUF"
+   ],
+   "docs": [
+    "docs/models/yingmusic_singer_plus.md"
+   ],
+   "packages": [
+    {
+     "id": "yingmusic_singer_plus_gguf_f16",
+     "display_name": "YingMusic-Singer-Plus GGUF F16",
+     "default": true,
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "YingMusic-Singer-Plus-GGUF",
+     "strip_prefix": "YingMusic-Singer-Plus-GGUF",
+     "files": [
+      "YingMusic-Singer-Plus-GGUF/yingmusic-singer-plus-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "yingmusic_singer_plus_gguf_q8_0",
+     "display_name": "YingMusic-Singer-Plus GGUF Q8_0",
+     "default": false,
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "YingMusic-Singer-Plus-GGUF",
+     "strip_prefix": "YingMusic-Singer-Plus-GGUF",
+     "files": [
+      "YingMusic-Singer-Plus-GGUF/yingmusic-singer-plus-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
    "family": "yue2",
    "name": "YuE2",
    "description": "YuE2 music generation model with symbolic ABC planning, semantic codec generation, NAR acoustic flow synthesis, and Oobleck VAE decode.",
@@ -4564,7 +6265,13 @@
       "sidecars/yue2-qwen.tiktoken",
       "sidecars/yue2-vae-config.json",
       "yue2-3b-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Yue2-3B-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "yue2_main_bf16",
@@ -4578,7 +6285,13 @@
       "sidecars/yue2-qwen.tiktoken",
       "sidecars/yue2-vae-config.json",
       "yue2-3b-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Yue2-3B-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "yue2_main_q4_0",
@@ -4592,7 +6305,47 @@
       "sidecars/yue2-qwen.tiktoken",
       "sidecars/yue2-vae-config.json",
       "yue2-3b-q4_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Yue2-3B-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "yue2_rs_ftw_4_6b_q8_0",
+     "display_name": "YuE2 RS-FTW 4.6B Q8_0",
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "Yue2-3B-GGUF/rs-ftw-4.6b",
+     "strip_prefix": "rs-ftw-4.6b",
+     "files": [
+      "rs-ftw-4.6b/yue2-rs-ftw-4.6b-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Yue2-3B-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "yue2_rs_ftw_4_6b_bf16",
+     "display_name": "YuE2 RS-FTW 4.6B BF16",
+     "format": "gguf",
+     "precision": "bf16",
+     "target_directory": "Yue2-3B-GGUF/rs-ftw-4.6b",
+     "strip_prefix": "rs-ftw-4.6b",
+     "files": [
+      "rs-ftw-4.6b/yue2-rs-ftw-4.6b-bf16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Yue2-3B-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "yue2_vae_f16",
@@ -4606,7 +6359,13 @@
       "sidecars/yue2-qwen.tiktoken",
       "sidecars/yue2-vae-config.json",
       "yue2-vae-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Yue2-3B-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "yue2_vae_f32",
@@ -4620,7 +6379,13 @@
       "sidecars/yue2-qwen.tiktoken",
       "sidecars/yue2-vae-config.json",
       "yue2-vae-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Yue2-3B-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -4658,7 +6423,13 @@
      "strip_prefix": "Apollo-GGUF",
      "files": [
       "Apollo-GGUF/apollo-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -4699,14 +6470,20 @@
      "strip_prefix": "AudioSR-GGUF",
      "files": [
       "AudioSR-GGUF/audiosr-basic-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
   {
    "family": "bs_roformer",
    "name": "BS-RoFormer",
-   "description": "Band-Split RoFormer music source-separation model that estimates vocals from explicit non-overlapping frequency bands and derives accompaniment from the input mixture.",
+   "description": "Band-Split RoFormer music source-separation model using explicit non-overlapping frequency bands. Supports checkpoint-defined stems; single-vocal packages also derive accompaniment from the input mixture.",
    "category": "audio_tools",
    "status": "supported",
    "tasks": [
@@ -4742,7 +6519,47 @@
      "strip_prefix": "BS-RoFormer-ep368-GGUF",
      "files": [
       "BS-RoFormer-ep368-GGUF/bs-roformer-ep368-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "bs_roformer_sw_q8_0",
+     "display_name": "BS-RoFormer-SW six-stem Q8_0 GGUF",
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "BS-RoFormer-SW-GGUF",
+     "strip_prefix": "BS-RoFormer-SW-GGUF",
+     "files": [
+      "BS-RoFormer-SW-GGUF/bs-roformer-sw-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "bs_roformer_sw_f32",
+     "display_name": "BS-RoFormer-SW six-stem F32 GGUF",
+     "format": "gguf",
+     "precision": "f32",
+     "target_directory": "BS-RoFormer-SW-GGUF",
+     "strip_prefix": "BS-RoFormer-SW-GGUF",
+     "files": [
+      "BS-RoFormer-SW-GGUF/bs-roformer-sw-f32.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -4783,7 +6600,13 @@
      "strip_prefix": "ControlFoley-GGUF",
      "files": [
       "ControlFoley-GGUF/controlfoley-large-44k-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "controlfoley_large_44k_q8_0",
@@ -4795,7 +6618,121 @@
      "strip_prefix": "ControlFoley-GGUF",
      "files": [
       "ControlFoley-GGUF/controlfoley-large-44k-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "dbs",
+   "name": "DBS",
+   "description": "Dynamic Band Splitting cinematic audio separation with DBS-BSRNN and DBS-TIGER backbones. Separates mono soundtracks into music, sound effects and speech.",
+   "category": "audio_tools",
+   "status": "supported",
+   "tasks": [
+    "sep"
+   ],
+   "modes": [
+    "offline"
+   ],
+   "languages": [
+    "language_agnostic"
+   ],
+   "capabilities": [
+    "sep"
+   ],
+   "summary": "",
+   "tags": [
+    "Sep",
+    "GGUF"
+   ],
+   "docs": [
+    "docs/models/dbs.md"
+   ],
+   "packages": [
+    {
+     "id": "dbs_tiger_f32",
+     "display_name": "DBS-TIGER DnR F32 GGUF",
+     "default": true,
+     "format": "gguf",
+     "precision": "f32",
+     "target_directory": "DBS-GGUF",
+     "strip_prefix": "DBS-GGUF",
+     "files": [
+      "DBS-GGUF/dbs-tiger-dnr-f32.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "dbs_bsrnn_f32",
+     "display_name": "DBS-BSRNN DnR F32 GGUF",
+     "format": "gguf",
+     "precision": "f32",
+     "target_directory": "DBS-GGUF",
+     "strip_prefix": "DBS-GGUF",
+     "files": [
+      "DBS-GGUF/dbs-bsrnn-dnr-f32.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "dettato",
+   "name": "Dettato",
+   "description": "Experimental multi-instrument audio-to-MIDI transcription with note detection, evidence repair, instrument grouping and drum transcription.",
+   "category": "audio_tools",
+   "status": "experimental",
+   "tasks": [
+    "midi"
+   ],
+   "modes": [
+    "offline"
+   ],
+   "languages": [
+    "music"
+   ],
+   "capabilities": [],
+   "summary": "",
+   "tags": [
+    "GGUF"
+   ],
+   "docs": [
+    "docs/models/dettato.md"
+   ],
+   "packages": [
+    {
+     "id": "dettato_f16",
+     "display_name": "Dettato 28M F16",
+     "default": true,
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "Dettato-GGUF",
+     "strip_prefix": "Dettato-GGUF",
+     "files": [
+      "Dettato-GGUF/dettato-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -4837,7 +6774,13 @@
      "strip_prefix": "FireRedVAD-GGUF",
      "files": [
       "FireRedVAD-GGUF/firered-vad-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "firered_stream_vad_f32",
@@ -4848,7 +6791,60 @@
      "strip_prefix": "FireRedVAD-GGUF",
      "files": [
       "FireRedVAD-GGUF/firered-stream-vad-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "fish_atd",
+   "name": "Fish Audio Realtime1-Mini ATD",
+   "description": "Detect speech, interruptions, backchannels and turn endings in 320 ms chunks.",
+   "category": "audio_tools",
+   "status": "experimental",
+   "tasks": [
+    "turn"
+   ],
+   "modes": [
+    "offline",
+    "streaming"
+   ],
+   "languages": [
+    "auto"
+   ],
+   "capabilities": [
+    "turn"
+   ],
+   "summary": "",
+   "tags": [
+    "GGUF",
+    "Stream"
+   ],
+   "docs": [
+    "docs/community_models/fish_realtime.md"
+   ],
+   "packages": [
+    {
+     "id": "fish_atd_q8_0",
+     "display_name": "Fish Realtime1-Mini ATD Q8_0",
+     "default": true,
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "Fish-Realtime1-Mini-ATD-GGUF",
+     "files": [
+      "Fish-Realtime1-Mini-ATD-Q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Jmica/Fish-Realtime1-Mini-ATD-GGUF-audiocpp",
+      "revision": "c8734a973803d59375794bd113e454630ebb3bb6",
+      "gated": false
+     }
     }
    ]
   },
@@ -4890,7 +6886,13 @@
      "strip_prefix": "HTDemucs-GGUF",
      "files": [
       "HTDemucs-GGUF/htdemucs-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "htdemucs_f16",
@@ -4901,7 +6903,13 @@
      "strip_prefix": "HTDemucs-GGUF",
      "files": [
       "HTDemucs-GGUF/htdemucs-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -4943,7 +6951,13 @@
      "strip_prefix": "HTDemucs-6stems-GGUF",
      "files": [
       "HTDemucs-6stems-GGUF/htdemucs-6stems-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "htdemucs_6stems_f16",
@@ -4954,7 +6968,13 @@
      "strip_prefix": "HTDemucs-6stems-GGUF",
      "files": [
       "HTDemucs-6stems-GGUF/htdemucs-6stems-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -4996,7 +7016,13 @@
      "strip_prefix": "Mel-Band-RoFormer-GGUF",
      "files": [
       "Mel-Band-RoFormer-GGUF/mel-band-roformer-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "mel_band_roformer_f16",
@@ -5007,7 +7033,13 @@
      "strip_prefix": "Mel-Band-RoFormer-GGUF",
      "files": [
       "Mel-Band-RoFormer-GGUF/mel-band-roformer-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "mel_band_roformer_safetensors",
@@ -5067,7 +7099,13 @@
      "strip_prefix": "MicroWakeWord-GGUF",
      "files": [
       "MicroWakeWord-GGUF/micro-wake-word-okay-nabu-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -5113,7 +7151,13 @@
      "strip_prefix": "MioCodec-25Hz-44.1kHz-v2-GGUF",
      "files": [
       "MioCodec-25Hz-44.1kHz-v2-GGUF/miocodec-25hz-44khz-v2-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "miocodec_f16",
@@ -5124,7 +7168,13 @@
      "strip_prefix": "MioCodec-25Hz-44.1kHz-v2-GGUF",
      "files": [
       "MioCodec-25Hz-44.1kHz-v2-GGUF/miocodec-25hz-44khz-v2-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "miocodec_orig",
@@ -5135,7 +7185,13 @@
      "strip_prefix": "MioCodec-25Hz-44.1kHz-v2-GGUF",
      "files": [
       "MioCodec-25Hz-44.1kHz-v2-GGUF/miocodec-25hz-44khz-v2-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -5177,7 +7233,13 @@
      "strip_prefix": "MossFormer2-GGUF",
      "files": [
       "MossFormer2-GGUF/mossformer2-ss-16k-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "mossformer2_ss_16k_f16",
@@ -5189,7 +7251,13 @@
      "strip_prefix": "MossFormer2-GGUF",
      "files": [
       "MossFormer2-GGUF/mossformer2-ss-16k-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "mossformer2_se_48k_f32",
@@ -5201,7 +7269,13 @@
      "strip_prefix": "MossFormer2-GGUF",
      "files": [
       "MossFormer2-GGUF/mossformer2-se-48k-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "mossformer2_sr_48k_f16",
@@ -5213,7 +7287,13 @@
      "strip_prefix": "MossFormer2-GGUF",
      "files": [
       "MossFormer2-GGUF/mossformer2-sr-48k-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -5256,7 +7336,13 @@
      "strip_prefix": "MuScriptor-Small-GGUF",
      "files": [
       "MuScriptor-Small-GGUF/muscriptor-small-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "muscriptor_medium_f32",
@@ -5267,7 +7353,13 @@
      "strip_prefix": "MuScriptor-Small-GGUF",
      "files": [
       "MuScriptor-Small-GGUF/muscriptor-medium-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "muscriptor_large_f32",
@@ -5278,7 +7370,13 @@
      "strip_prefix": "MuScriptor-Small-GGUF",
      "files": [
       "MuScriptor-Small-GGUF/muscriptor-large-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -5321,7 +7419,13 @@
      "strip_prefix": "OpenWakeWord-GGUF",
      "files": [
       "OpenWakeWord-GGUF/open-wake-word-alexa-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -5362,7 +7466,13 @@
      "strip_prefix": "PulseVAD-GGUF",
      "files": [
       "PulseVAD-GGUF/pulsevad-2.1k-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "pulsevad_81k_f32",
@@ -5373,7 +7483,13 @@
      "strip_prefix": "PulseVAD-GGUF",
      "files": [
       "PulseVAD-GGUF/pulsevad-81k-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -5415,7 +7531,13 @@
      "target_directory": "RE-USE-GGUF",
      "files": [
       "realtime-reuse-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/RE-USE-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -5456,7 +7578,13 @@
      "target_directory": "RE-USE-GGUF",
      "files": [
       "reuse-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/RE-USE-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "reuse_f16",
@@ -5467,7 +7595,13 @@
      "target_directory": "RE-USE-GGUF",
      "files": [
       "reuse-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/RE-USE-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "reuse_q8_0",
@@ -5478,7 +7612,57 @@
      "target_directory": "RE-USE-GGUF",
      "files": [
       "reuse-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/RE-USE-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "rosvot",
+   "name": "ROSVOT",
+   "description": "Singing voice transcription into note pitches, durations and word-aligned MIDI using ROSVOT, RWBD and RMVPE.",
+   "category": "audio_tools",
+   "status": "supported",
+   "tasks": [
+    "midi"
+   ],
+   "modes": [
+    "offline"
+   ],
+   "languages": [
+    "music"
+   ],
+   "capabilities": [],
+   "summary": "",
+   "tags": [
+    "GGUF"
+   ],
+   "docs": [
+    "docs/models/rosvot.md"
+   ],
+   "packages": [
+    {
+     "id": "rosvot_f32",
+     "display_name": "ROSVOT F32",
+     "default": true,
+     "format": "gguf",
+     "precision": "f32",
+     "target_directory": "ROSVOT-GGUF",
+     "strip_prefix": "ROSVOT-GGUF",
+     "files": [
+      "ROSVOT-GGUF/rosvot-f32.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/SoulX-Singer-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -5517,7 +7701,13 @@
      "target_directory": "SAM-Audio-GGUF",
      "files": [
       "sam-audio-small-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/SAM-Audio-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sam_audio_small_bf16",
@@ -5527,7 +7717,13 @@
      "target_directory": "SAM-Audio-GGUF",
      "files": [
       "sam-audio-small-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/SAM-Audio-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sam_audio_small_q8_0",
@@ -5537,7 +7733,13 @@
      "target_directory": "SAM-Audio-GGUF",
      "files": [
       "sam-audio-small-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/SAM-Audio-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sam_audio_base_f32",
@@ -5547,7 +7749,13 @@
      "target_directory": "SAM-Audio-GGUF",
      "files": [
       "sam-audio-base-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/SAM-Audio-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sam_audio_base_bf16",
@@ -5557,7 +7765,13 @@
      "target_directory": "SAM-Audio-GGUF",
      "files": [
       "sam-audio-base-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/SAM-Audio-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sam_audio_base_q8_0",
@@ -5567,7 +7781,13 @@
      "target_directory": "SAM-Audio-GGUF",
      "files": [
       "sam-audio-base-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/SAM-Audio-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sam_audio_large_f32",
@@ -5577,7 +7797,13 @@
      "target_directory": "SAM-Audio-GGUF",
      "files": [
       "sam-audio-large-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/SAM-Audio-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sam_audio_large_bf16",
@@ -5587,7 +7813,13 @@
      "target_directory": "SAM-Audio-GGUF",
      "files": [
       "sam-audio-large-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/SAM-Audio-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sam_audio_large_q8_0",
@@ -5597,7 +7829,13 @@
      "target_directory": "SAM-Audio-GGUF",
      "files": [
       "sam-audio-large-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/SAM-Audio-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -5636,7 +7874,13 @@
      "target_directory": "SheetSage2-GGUF",
      "files": [
       "sheetsage2-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/SheetSage2-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -5679,7 +7923,13 @@
      "strip_prefix": "Sherpa-KWS-GGUF",
      "files": [
       "Sherpa-KWS-GGUF/sherpa-kws-zipformer-zh-en-3m-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -5719,7 +7969,13 @@
      "strip_prefix": "Sidon-GGUF",
      "files": [
       "Sidon-GGUF/sidon-v0.1-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -5759,7 +8015,13 @@
      "strip_prefix": "Smart-Turn-v3-GGUF",
      "files": [
       "Smart-Turn-v3-GGUF/smart-turn-v3.2-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -5799,7 +8061,13 @@
      "strip_prefix": "TF-GridNet-GGUF",
      "files": [
       "TF-GridNet-GGUF/tf-gridnet-wsj0-2mix-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -5837,7 +8105,13 @@
      "strip_prefix": "UniverSR-GGUF",
      "files": [
       "UniverSR-GGUF/universr-audio-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "universr_speech_orig",
@@ -5848,7 +8122,98 @@
      "strip_prefix": "UniverSR-GGUF",
      "files": [
       "UniverSR-GGUF/universr-speech-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "voice_isolator",
+   "name": "Voice Isolator v1",
+   "description": "Inworld's 48 kHz voice isolation: an offline checkpoint and a causal realtime checkpoint with selectable look-ahead.",
+   "category": "audio_tools",
+   "status": "supported",
+   "tasks": [
+    "s2s"
+   ],
+   "modes": [
+    "offline",
+    "streaming"
+   ],
+   "languages": [
+    "language_agnostic"
+   ],
+   "capabilities": [
+    "s2s"
+   ],
+   "summary": "",
+   "tags": [
+    "Stream"
+   ],
+   "docs": [
+    "docs/models/voice_isolator.md",
+    "docs/audio_tools.md"
+   ],
+   "packages": [
+    {
+     "id": "voice_isolator_realtime_f32",
+     "display_name": "Voice Isolator v1 Realtime F32 GGUF",
+     "description": "Causal checkpoint: streaming, or offline over a whole file.",
+     "default": true,
+     "format": "gguf",
+     "precision": "f32",
+     "target_directory": "voice-isolator-GGUF",
+     "files": [
+      "voice-isolator-realtime-f32.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Etherll/voice-isolator-GGUF",
+      "revision": "488f02f87199e3f24ad195b5b2d4b44705aca545",
+      "gated": false
+     }
+    },
+    {
+     "id": "voice_isolator_offline_f32",
+     "display_name": "Voice Isolator v1 Offline F32 GGUF",
+     "description": "Two-sided checkpoint: offline only.",
+     "format": "gguf",
+     "precision": "f32",
+     "target_directory": "voice-isolator-GGUF",
+     "files": [
+      "voice-isolator-offline-f32.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Etherll/voice-isolator-GGUF",
+      "revision": "488f02f87199e3f24ad195b5b2d4b44705aca545",
+      "gated": false
+     }
+    },
+    {
+     "id": "voice_isolator_safetensors",
+     "display_name": "Voice Isolator v1 Safetensors (offline + realtime)",
+     "default": false,
+     "format": "safetensors",
+     "precision": "f32",
+     "target_directory": "voice-isolator",
+     "files": [
+      "denoiser.safetensors",
+      "denoiser_realtime.safetensors",
+      "LICENSE",
+      "NOTICE"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "inworld/voice-isolator",
+      "revision": "9b0285b3fe8403aa8e2f1dbb2165a80a4294c970",
+      "gated": false
+     }
     }
    ]
   },
@@ -5894,7 +8259,13 @@
      "target_directory": "MOSS-TTS-v1.5-GGUF",
      "files": [
       "moss_tts_v15_q8_0_codec_f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "christopherthompson81/MOSS-TTS-v1.5-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "moss_tts_v15_q4_k_codec_f16",
@@ -5905,7 +8276,13 @@
      "target_directory": "MOSS-TTS-v1.5-GGUF",
      "files": [
       "moss_tts_v15_q4_k_codec_f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "christopherthompson81/MOSS-TTS-v1.5-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "moss_tts_v15_bf16_codec_f16",
@@ -5916,7 +8293,13 @@
      "target_directory": "MOSS-TTS-v1.5-GGUF",
      "files": [
       "moss_tts_v15_bf16_codec_f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "christopherthompson81/MOSS-TTS-v1.5-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -6046,7 +8429,13 @@
      "strip_prefix": "MOSS-VoiceGenerator-GGUF",
      "files": [
       "MOSS-VoiceGenerator-GGUF/moss_voicegen_bf16_codec_f16_decode.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -6087,7 +8476,13 @@
      "strip_prefix": "AST-AudioSet-GGUF",
      "files": [
       "AST-AudioSet-GGUF/ast-audioset-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -6128,7 +8523,13 @@
      "strip_prefix": "CED-GGUF",
      "files": [
       "CED-GGUF/ced-tiny-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "ced_mini_f32",
@@ -6139,7 +8540,13 @@
      "strip_prefix": "CED-GGUF",
      "files": [
       "CED-GGUF/ced-mini-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "ced_small_f32",
@@ -6150,7 +8557,13 @@
      "strip_prefix": "CED-GGUF",
      "files": [
       "CED-GGUF/ced-small-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "ced_base_f32",
@@ -6161,7 +8574,13 @@
      "strip_prefix": "CED-GGUF",
      "files": [
       "CED-GGUF/ced-base-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -6210,10 +8629,16 @@
      "format": "gguf",
      "precision": "q8_0",
      "target_directory": "d1-Omni-2B-GGUF",
+     "strip_prefix": "d1-omni",
      "files": [
-      "d1-Omni-2B-Q8_0.gguf",
-      "mmproj-d1-Omni-2B-Q8_0.gguf"
-     ]
+      "d1-omni/d1-omni-2b-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Audio-Decision",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "lfm_d1_omni_2b_f16",
@@ -6222,10 +8647,16 @@
      "format": "gguf",
      "precision": "f16",
      "target_directory": "d1-Omni-2B-GGUF",
+     "strip_prefix": "d1-omni",
      "files": [
-      "d1-Omni-2B-F16.gguf",
-      "mmproj-d1-Omni-2B-F16.gguf"
-     ]
+      "d1-omni/d1-omni-2b-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Audio-Decision",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "lfm_d1_omni_2b_bf16",
@@ -6234,10 +8665,16 @@
      "format": "gguf",
      "precision": "bf16",
      "target_directory": "d1-Omni-2B-GGUF",
+     "strip_prefix": "d1-omni",
      "files": [
-      "d1-Omni-2B-BF16.gguf",
-      "mmproj-d1-Omni-2B-BF16.gguf"
-     ]
+      "d1-omni/d1-omni-2b-bf16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Audio-Decision",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -6280,7 +8717,14 @@
      "strip_prefix": "MMS-Forced-Aligner-GGUF",
      "files": [
       "MMS-Forced-Aligner-GGUF/mms-forced-aligner-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "unsupported",
+      "repo": "",
+      "revision": "",
+      "gated": false,
+      "reason": "CC-BY-NC-4.0 checkpoint: convert locally with audiocpp_gguf; no public audio.cpp GGUF distribution is approved."
+     }
     },
     {
      "id": "mms_forced_aligner_300m_safetensors",
@@ -6299,7 +8743,8 @@
       "kind": "huggingface_snapshot",
       "repo": "MahmoudAshraf/mms-300m-1130-forced-aligner",
       "revision": "49402e9577b1158620820667c218cd494cc44486",
-      "gated": false
+      "gated": false,
+      "reason": "CC-BY-NC-4.0 checkpoint: convert locally with audiocpp_gguf; no public audio.cpp GGUF distribution is approved."
      }
     },
     {
@@ -6311,7 +8756,14 @@
      "strip_prefix": "MMS-Forced-Aligner-GGUF",
      "files": [
       "MMS-Forced-Aligner-GGUF/mms-forced-aligner-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "unsupported",
+      "repo": "",
+      "revision": "",
+      "gated": false,
+      "reason": "CC-BY-NC-4.0 checkpoint: convert locally with audiocpp_gguf; no public audio.cpp GGUF distribution is approved."
+     }
     }
    ]
   },
@@ -6355,7 +8807,13 @@
      "target_directory": "Nemotron-3-Diarization-GGUF",
      "files": [
       "nemotron-3-diarization-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Nemotron-3-Diarization-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "nemotron_3_diar_q8_0",
@@ -6365,7 +8823,13 @@
      "target_directory": "Nemotron-3-Diarization-GGUF",
      "files": [
       "nemotron-3-diarization-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Nemotron-3-Diarization-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -6417,7 +8881,13 @@
      "strip_prefix": "Qwen3-ForcedAligner-0.6B-GGUF",
      "files": [
       "Qwen3-ForcedAligner-0.6B-GGUF/qwen3-forced-aligner-0.6b-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "qwen3_forced_aligner_0_6b_f16",
@@ -6428,7 +8898,13 @@
      "strip_prefix": "Qwen3-ForcedAligner-0.6B-GGUF",
      "files": [
       "Qwen3-ForcedAligner-0.6B-GGUF/qwen3-forced-aligner-0.6b-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "qwen3_forced_aligner_0_6b_safetensors",
@@ -6446,6 +8922,90 @@
      "download": {
       "kind": "huggingface_snapshot",
       "repo": "Qwen/Qwen3-ForcedAligner-0.6B",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "qwen_audio_jev",
+   "name": "Qwen-Audio-Jev Tiny",
+   "description": "Question-conditioned audio decisions using the Qwen-Audio-3.1-Jev-Tiny encoder, Qwen3.5 backbone and Choice, Noul and Score heads.",
+   "category": "speech_analysis",
+   "status": "supported",
+   "tasks": [
+    "classify"
+   ],
+   "modes": [
+    "offline",
+    "streaming"
+   ],
+   "languages": [
+    "multilingual"
+   ],
+   "capabilities": [
+    "classify"
+   ],
+   "summary": "",
+   "tags": [
+    "Classify",
+    "GGUF"
+   ],
+   "docs": [
+    "docs/models/qwen_audio_jev.md"
+   ],
+   "packages": [
+    {
+     "id": "qwen_audio_jev_tiny_gguf_bf16",
+     "display_name": "Qwen-Audio-Jev Tiny GGUF BF16",
+     "default": false,
+     "format": "gguf",
+     "precision": "bf16",
+     "target_directory": "Qwen-Audio-Jev-GGUF",
+     "strip_prefix": "qwen-audio-jev",
+     "files": [
+      "qwen-audio-jev/qwen-audio-3.1-jev-tiny-bf16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Audio-Decision",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "qwen_audio_jev_tiny_gguf_q8_0",
+     "display_name": "Qwen-Audio-Jev Tiny GGUF Q8_0",
+     "default": true,
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "Qwen-Audio-Jev-GGUF",
+     "strip_prefix": "qwen-audio-jev",
+     "files": [
+      "qwen-audio-jev/qwen-audio-3.1-jev-tiny-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Audio-Decision",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "qwen_audio_jev_tiny_gguf_f16",
+     "display_name": "Qwen-Audio-Jev Tiny GGUF F16",
+     "default": false,
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "Qwen-Audio-Jev-GGUF",
+     "strip_prefix": "qwen-audio-jev",
+     "files": [
+      "qwen-audio-jev/qwen-audio-3.1-jev-tiny-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Audio-Decision",
       "revision": "main",
       "gated": false
      }
@@ -6490,7 +9050,13 @@
      "strip_prefix": "Sortformer-Diar-4spk-v1-GGUF",
      "files": [
       "Sortformer-Diar-4spk-v1-GGUF/sortformer-diar-4spk-v1-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sortformer_diar_4spk_v1_f16",
@@ -6501,7 +9067,13 @@
      "strip_prefix": "Sortformer-Diar-4spk-v1-GGUF",
      "files": [
       "Sortformer-Diar-4spk-v1-GGUF/sortformer-diar-4spk-v1-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sortformer_diar_4spk_v1_safetensors",
@@ -6565,7 +9137,14 @@
       "Sortformer-Diar-v2.1-local/config.json",
       "Sortformer-Diar-v2.1-local/processor_config.json",
       "Sortformer-Diar-v2.1-local/model.safetensors"
-     ]
+     ],
+     "download": {
+      "kind": "unsupported",
+      "repo": "",
+      "revision": "",
+      "gated": false,
+      "reason": "NVIDIA Open Model License checkpoint: convert or stage locally until redistribution approval is complete."
+     }
     },
     {
      "id": "sortformer_diar_v2_1_f32_gguf_local",
@@ -6577,7 +9156,14 @@
      "strip_prefix": "Sortformer-Diar-v2.1-local",
      "files": [
       "Sortformer-Diar-v2.1-local/sortformer-v2.1-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "unsupported",
+      "repo": "",
+      "revision": "",
+      "gated": false,
+      "reason": "NVIDIA Open Model License checkpoint: convert or stage locally until redistribution approval is complete."
+     }
     },
     {
      "id": "sortformer_diar_v2_1_f16_mixed_gguf_local",
@@ -6588,7 +9174,14 @@
      "strip_prefix": "Sortformer-Diar-v2.1-local",
      "files": [
       "Sortformer-Diar-v2.1-local/sortformer-v2.1-f16-mixed.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "unsupported",
+      "repo": "",
+      "revision": "",
+      "gated": false,
+      "reason": "NVIDIA Open Model License checkpoint: convert or stage locally until redistribution approval is complete."
+     }
     }
    ]
   },
@@ -6641,7 +9234,13 @@
      "target_directory": "Audio8-TTS-Realistic-0.6B-GGUF",
      "files": [
       "audio8-tts-realistic-0.6b-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Audio8-TTS-Realistic-0.6b-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "audio8_tts_realistic_0_6b_bf16",
@@ -6651,7 +9250,13 @@
      "target_directory": "Audio8-TTS-Realistic-0.6B-GGUF",
      "files": [
       "audio8-tts-realistic-0.6b-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Audio8-TTS-Realistic-0.6b-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "audio8_tts_preview_0_6b_q8_0",
@@ -6715,7 +9320,13 @@
       "tokenizer/tokenizer.json",
       "tokenizer/tokenizer_config.json",
       "auk-base-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/AuK-Base-and-Flash-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "auk_base_f16",
@@ -6729,7 +9340,13 @@
       "tokenizer/tokenizer.json",
       "tokenizer/tokenizer_config.json",
       "auk-base-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/AuK-Base-and-Flash-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "auk_base_q8_0",
@@ -6743,7 +9360,13 @@
       "tokenizer/tokenizer.json",
       "tokenizer/tokenizer_config.json",
       "auk-base-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/AuK-Base-and-Flash-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "auk_flash_f32",
@@ -6757,7 +9380,13 @@
       "tokenizer/tokenizer.json",
       "tokenizer/tokenizer_config.json",
       "auk-flash-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/AuK-Base-and-Flash-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "auk_flash_f16",
@@ -6771,7 +9400,13 @@
       "tokenizer/tokenizer.json",
       "tokenizer/tokenizer_config.json",
       "auk-flash-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/AuK-Base-and-Flash-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "auk_flash_q8_0",
@@ -6785,7 +9420,13 @@
       "tokenizer/tokenizer.json",
       "tokenizer/tokenizer_config.json",
       "auk-flash-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/AuK-Base-and-Flash-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "auk_qwen_bf16",
@@ -6799,7 +9440,13 @@
       "tokenizer/tokenizer.json",
       "tokenizer/tokenizer_config.json",
       "qwen2.5-omni-3b-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/AuK-Base-and-Flash-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "auk_qwen_q8_0",
@@ -6813,7 +9460,13 @@
       "tokenizer/tokenizer.json",
       "tokenizer/tokenizer_config.json",
       "qwen2.5-omni-3b-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/AuK-Base-and-Flash-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "auk_vae_f32",
@@ -6827,7 +9480,13 @@
       "tokenizer/tokenizer.json",
       "tokenizer/tokenizer_config.json",
       "auk-vae-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/AuK-Base-and-Flash-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -6948,6 +9607,7 @@
     "fr",
     "hi",
     "it",
+    "ja",
     "ko",
     "ms",
     "nl",
@@ -6956,7 +9616,8 @@
     "pt",
     "sv",
     "sw",
-    "tr"
+    "tr",
+    "zh"
    ],
    "capabilities": [
     "clone",
@@ -6984,7 +9645,13 @@
      "strip_prefix": "Chatterbox-GGUF",
      "files": [
       "Chatterbox-GGUF/chatterbox-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "chatterbox_f16",
@@ -6995,7 +9662,13 @@
      "strip_prefix": "Chatterbox-GGUF",
      "files": [
       "Chatterbox-GGUF/chatterbox-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "chatterbox_safetensors",
@@ -7060,7 +9733,13 @@
      "strip_prefix": "Chatterbox-Turbo-GGUF",
      "files": [
       "Chatterbox-Turbo-GGUF/chatterbox-turbo-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "chatterbox_turbo_f16",
@@ -7071,7 +9750,13 @@
      "strip_prefix": "Chatterbox-Turbo-GGUF",
      "files": [
       "Chatterbox-Turbo-GGUF/chatterbox-turbo-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -7130,19 +9815,26 @@
      "strip_prefix": "Confucius4-TTS-GGUF",
      "files": [
       "Confucius4-TTS-GGUF/confucius4-tts-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
   {
    "family": "cosyvoice3",
    "name": "CosyVoice3",
-   "description": "Fun-CosyVoice3 native GGUF package for zero-shot, cross-lingual, and instruction-conditioned text-to-speech using CosyVoice3 speech-token AR generation, causal masked flow mel decoding, CAM++ speaker conditioning, and causal HiFT waveform decoding.",
+   "description": "Fun-CosyVoice3 native GGUF package for text-to-speech, voice cloning and speech-to-speech voice conversion using S3 speech tokens, causal masked flow mel decoding, CAM++ speaker conditioning, and causal HiFT waveform decoding.",
    "category": "tts",
    "status": "supported",
    "tasks": [
     "tts",
-    "clone"
+    "clone",
+    "vc"
    ],
    "modes": [
     "offline"
@@ -7161,7 +9853,8 @@
    ],
    "capabilities": [
     "clone",
-    "tts"
+    "tts",
+    "vc"
    ],
    "summary": "",
    "tags": [
@@ -7255,7 +9948,13 @@
      "strip_prefix": "DotTTS-SOAR-GGUF",
      "files": [
       "DotTTS-SOAR-GGUF/dots-tts-soar-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "dots_tts_soar_bf16",
@@ -7267,7 +9966,13 @@
      "strip_prefix": "DotTTS-SOAR-GGUF",
      "files": [
       "DotTTS-SOAR-GGUF/dots-tts-soar-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "dots_tts_mf_q8_0",
@@ -7279,7 +9984,13 @@
      "strip_prefix": "DotTTS-MF-GGUF",
      "files": [
       "DotTTS-MF-GGUF/dots-tts-mf-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "dots_tts_mf_bf16",
@@ -7291,7 +10002,13 @@
      "strip_prefix": "DotTTS-MF-GGUF",
      "files": [
       "DotTTS-MF-GGUF/dots-tts-mf-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "dots_tts_edit_q8_0",
@@ -7303,7 +10020,13 @@
      "strip_prefix": "DotTTS-Edit-GGUF",
      "files": [
       "DotTTS-Edit-GGUF/dots-tts-edit-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "dots_tts_edit_bf16",
@@ -7315,7 +10038,13 @@
      "strip_prefix": "DotTTS-Edit-GGUF",
      "files": [
       "DotTTS-Edit-GGUF/dots-tts-edit-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -7360,7 +10089,13 @@
      "strip_prefix": "DramaBox-GGUF",
      "files": [
       "DramaBox-GGUF/dramabox-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -7469,7 +10204,13 @@
      "files": [
       "habibi-unified/habibi-unified-orig.gguf",
       "habibi-unified/vocab.txt"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "trklou/audio.cpp",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "vocos_mel_24khz",
@@ -7482,7 +10223,13 @@
      "strip_prefix": "vocos-mel-24khz",
      "files": [
       "vocos-mel-24khz/vocos-mel-24khz-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "trklou/audio.cpp",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "habibi_alg",
@@ -7496,7 +10243,13 @@
      "files": [
       "habibi-alg/habibi-alg-orig.gguf",
       "habibi-alg/vocab.txt"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "trklou/audio.cpp",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "habibi_egy",
@@ -7510,7 +10263,13 @@
      "files": [
       "habibi-egy/habibi-egy-orig.gguf",
       "habibi-egy/vocab.txt"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "trklou/audio.cpp",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "habibi_irq",
@@ -7524,7 +10283,13 @@
      "files": [
       "habibi-irq/habibi-irq-orig.gguf",
       "habibi-irq/vocab.txt"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "trklou/audio.cpp",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "habibi_mar",
@@ -7538,7 +10303,13 @@
      "files": [
       "habibi-mar/habibi-mar-orig.gguf",
       "habibi-mar/vocab.txt"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "trklou/audio.cpp",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "habibi_msa",
@@ -7552,7 +10323,13 @@
      "files": [
       "habibi-msa/habibi-msa-orig.gguf",
       "habibi-msa/vocab.txt"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "trklou/audio.cpp",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "habibi_sau",
@@ -7566,7 +10343,13 @@
      "files": [
       "habibi-sau/habibi-sau-orig.gguf",
       "habibi-sau/vocab.txt"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "trklou/audio.cpp",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "habibi_uae",
@@ -7580,7 +10363,13 @@
      "files": [
       "habibi-uae/habibi-uae-orig.gguf",
       "habibi-uae/vocab.txt"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "trklou/audio.cpp",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -7849,7 +10638,13 @@
      "strip_prefix": "Fish-Audio-S2-Pro-GGUF",
      "files": [
       "Fish-Audio-S2-Pro-GGUF/fish-audio-s2-pro-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "fish_audio_s2_pro_bf16",
@@ -7860,7 +10655,13 @@
      "strip_prefix": "Fish-Audio-S2-Pro-GGUF",
      "files": [
       "Fish-Audio-S2-Pro-GGUF/fish-audio-s2-pro-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -7906,7 +10707,13 @@
      "target_directory": "Drama-3-GGUF",
      "files": [
       "drama-3-backbone-8bit-experts-Q4_K_S.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Jmica/Drama-3-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "fish_drama3_q3_experts_q8_backbone",
@@ -7917,7 +10724,13 @@
      "target_directory": "Drama-3-GGUF",
      "files": [
       "drama-3-backbone-8bit-experts-Q3_K_S.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Jmica/Drama-3-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "fish_drama3_q2_experts_q8_backbone",
@@ -7928,7 +10741,13 @@
      "target_directory": "Drama-3-GGUF",
      "files": [
       "drama-3-backbone-8bit-experts-Q2_K.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Jmica/Drama-3-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "fish_drama3_q4_backbone",
@@ -7939,7 +10758,13 @@
      "target_directory": "Drama-3-GGUF",
      "files": [
       "drama-3-backbone-4bit-experts-Q4_K_S.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Jmica/Drama-3-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "fish_drama3_small_iq3_xxs",
@@ -7954,6 +10779,69 @@
       "kind": "huggingface_snapshot",
       "repo": "pentacoxian-dev/drama3-small-GGUF",
       "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "gigaedge_tts",
+   "name": "GigaEdge TTS",
+   "description": "GigaEdge TTS: compact Russian VITS-family text-to-speech with BERT prosody features, two built-in voices and its own Russian text normalization, stress and homograph models.",
+   "category": "tts",
+   "status": "community",
+   "tasks": [
+    "tts"
+   ],
+   "modes": [
+    "offline",
+    "streaming"
+   ],
+   "languages": [
+    "ru"
+   ],
+   "capabilities": [
+    "tts"
+   ],
+   "summary": "",
+   "tags": [
+    "TTS",
+    "GGUF"
+   ],
+   "docs": [
+    "docs/models/gigaedge_tts.md"
+   ],
+   "packages": [
+    {
+     "id": "gigaedge_tts_f32",
+     "display_name": "GigaEdge TTS F32 GGUF",
+     "default": true,
+     "format": "gguf",
+     "precision": "f32",
+     "target_directory": "GigaEdge-TTS-GGUF",
+     "files": [
+      "gigaedge-tts-f32.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "amx-community/GigaEdge-TTS-GGUF",
+      "revision": "77a0cda3c61825fd146e2903a2590476188381ff",
+      "gated": false
+     }
+    },
+    {
+     "id": "gigaedge_tts_f16",
+     "display_name": "GigaEdge TTS F16 GGUF",
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "GigaEdge-TTS-GGUF",
+     "files": [
+      "gigaedge-tts-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "amx-community/GigaEdge-TTS-GGUF",
+      "revision": "77a0cda3c61825fd146e2903a2590476188381ff",
       "gated": false
      }
     }
@@ -8004,7 +10892,7 @@
      "download": {
       "kind": "huggingface_snapshot",
       "repo": "mirek190/audio.cpp",
-      "revision": "main",
+      "revision": "",
       "gated": false
      }
     }
@@ -8024,7 +10912,11 @@
     "streaming"
    ],
    "languages": [
-    "en"
+    "en",
+    "fr",
+    "de",
+    "es",
+    "pt"
    ],
    "capabilities": [
     "tts"
@@ -8049,7 +10941,13 @@
      "files": [
       "phonon-31m-en-q8_0.gguf",
       "default-voice.safetensors"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "gradium/phonon-31m-en-audiocpp",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "gradium_phonon_31m_en_safetensors",
@@ -8067,6 +10965,122 @@
       "kind": "huggingface_snapshot",
       "repo": "gradium/phonon-31m-en",
       "revision": "52433c46975bfa13144c56204c9f4ee1c5b148aa",
+      "gated": false
+     }
+    },
+    {
+     "id": "gradium_phonon_40m_fr_q8_0",
+     "display_name": "Phonon 40m French Q8_0 GGUF (Noncommercial)",
+     "description": "CC BY-NC 4.0. Noncommercial use only; includes default voice and license notices.",
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "Gradium-Phonon-GGUF/40m-fr",
+     "strip_prefix": "Gradium-Phonon-GGUF/40m-fr",
+     "files": [
+      "Gradium-Phonon-GGUF/40m-fr/phonon-40m-fr-q8_0.gguf",
+      "Gradium-Phonon-GGUF/40m-fr/default-voice.safetensors",
+      "Gradium-Phonon-GGUF/40m-fr/README.md",
+      "Gradium-Phonon-GGUF/40m-fr/LICENSE",
+      "Gradium-Phonon-GGUF/40m-fr/UPSTREAM.md"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "gradium_phonon_40m_multilingual_q8_0",
+     "display_name": "Phonon 40m Multilingual Q8_0 GGUF (Noncommercial)",
+     "description": "CC BY-NC 4.0. Noncommercial use only; includes default voice and license notices.",
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "Gradium-Phonon-GGUF/40m-multilingual",
+     "strip_prefix": "Gradium-Phonon-GGUF/40m-multilingual",
+     "files": [
+      "Gradium-Phonon-GGUF/40m-multilingual/phonon-40m-multilingual-q8_0.gguf",
+      "Gradium-Phonon-GGUF/40m-multilingual/default-voice.safetensors",
+      "Gradium-Phonon-GGUF/40m-multilingual/README.md",
+      "Gradium-Phonon-GGUF/40m-multilingual/LICENSE",
+      "Gradium-Phonon-GGUF/40m-multilingual/UPSTREAM.md"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "haru",
+   "name": "Haru",
+   "description": "Full-duplex speech conversation with a character prompt and optional reference voice. Each 3,200-sample frame at 24 kHz carries audio and incremental text.",
+   "category": "tts",
+   "status": "experimental",
+   "tasks": [
+    "s2s"
+   ],
+   "modes": [
+    "offline",
+    "streaming"
+   ],
+   "languages": [
+    "en",
+    "es",
+    "pt",
+    "de",
+    "fr",
+    "zh",
+    "ja",
+    "ru",
+    "ko"
+   ],
+   "capabilities": [
+    "s2s"
+   ],
+   "summary": "",
+   "tags": [
+    "TTS",
+    "Stream",
+    "GGUF"
+   ],
+   "docs": [
+    "docs/community_models/haru.md"
+   ],
+   "packages": [
+    {
+     "id": "haru_4b_q8_0",
+     "display_name": "Haru-4B Q8_0",
+     "default": true,
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "Haru-4B-GGUF",
+     "files": [
+      "Haru-4B-Q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Jmica/Haru-GGUF-audiocpp",
+      "revision": "579922bb7e8135b6343edf9c66fc33747d59e7da",
+      "gated": false
+     }
+    },
+    {
+     "id": "haru_122b_iq2_s",
+     "display_name": "Haru-122B Preview IQ2_S/IQ4_XS",
+     "format": "gguf",
+     "precision": "iq2_s",
+     "target_directory": "Haru-122B-A10B-Preview-GGUF",
+     "files": [
+      "Haru-122B-A10B-Preview-IQ2_S-IQ4_XS.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Jmica/Haru-GGUF-audiocpp",
+      "revision": "579922bb7e8135b6343edf9c66fc33747d59e7da",
       "gated": false
      }
     }
@@ -8114,7 +11128,13 @@
      "strip_prefix": "Higgs-Audio-v3-TTS-4B-GGUF",
      "files": [
       "Higgs-Audio-v3-TTS-4B-GGUF/higgs-audio-v3-tts-4b-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "higgs_audio_tts_4b_bf16",
@@ -8125,7 +11145,13 @@
      "strip_prefix": "Higgs-Audio-v3-TTS-4B-GGUF",
      "files": [
       "Higgs-Audio-v3-TTS-4B-GGUF/higgs-audio-v3-tts-4b-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -8176,7 +11202,13 @@
      "strip_prefix": "IndexTTS2-GGUF",
      "files": [
       "IndexTTS2-GGUF/index-tts2-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "index_tts2_f16",
@@ -8187,7 +11219,13 @@
      "strip_prefix": "IndexTTS2-GGUF",
      "files": [
       "IndexTTS2-GGUF/index-tts2-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "index_tts2_orig",
@@ -8198,7 +11236,13 @@
      "strip_prefix": "IndexTTS2-GGUF",
      "files": [
       "IndexTTS2-GGUF/index-tts2-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "index_tts2_safetensors",
@@ -8245,7 +11289,13 @@
      "strip_prefix": "IndexTTS2.5-GGUF",
      "files": [
       "IndexTTS2.5-GGUF/index-tts2_5-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "index_tts2_5_f16",
@@ -8256,7 +11306,13 @@
      "strip_prefix": "IndexTTS2.5-GGUF",
      "files": [
       "IndexTTS2.5-GGUF/index-tts2_5-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "index_tts2_5_orig",
@@ -8267,7 +11323,13 @@
      "strip_prefix": "IndexTTS2.5-GGUF",
      "files": [
       "IndexTTS2.5-GGUF/index-tts2_5-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -8310,7 +11372,13 @@
      "strip_prefix": "Inflect-Micro-v2-GGUF",
      "files": [
       "Inflect-Micro-v2-GGUF/inflect-micro-v2-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -8358,7 +11426,13 @@
      "strip_prefix": "Irodori-TTS-v4-Small-GGUF",
      "files": [
       "Irodori-TTS-v4-Small-GGUF/irodori-tts-v4-small-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "irodori_tts_v4_1_anime_q8_0",
@@ -8369,7 +11443,13 @@
      "strip_prefix": "Irodori-TTS-v4-Small-GGUF",
      "files": [
       "Irodori-TTS-v4-Small-GGUF/irodori-tts-v4.1-anime-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "irodori_tts_v4_small_f16",
@@ -8380,7 +11460,13 @@
      "strip_prefix": "Irodori-TTS-v4-Small-GGUF",
      "files": [
       "Irodori-TTS-v4-Small-GGUF/irodori-tts-v4-small-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "irodori_tts_600m_v3_voicedesign_q8_0",
@@ -8391,7 +11477,13 @@
      "strip_prefix": "Irodori-TTS-600M-v3-VoiceDesign-GGUF",
      "files": [
       "Irodori-TTS-600M-v3-VoiceDesign-GGUF/irodori-tts-600m-v3-voicedesign-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "irodori_tts_600m_v3_voicedesign_f16",
@@ -8402,7 +11494,13 @@
      "strip_prefix": "Irodori-TTS-600M-v3-VoiceDesign-GGUF",
      "files": [
       "Irodori-TTS-600M-v3-VoiceDesign-GGUF/irodori-tts-600m-v3-voicedesign-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "irodori_tts_500m_v3_q8_0",
@@ -8413,7 +11511,13 @@
      "strip_prefix": "Irodori-TTS-500M-v3-GGUF",
      "files": [
       "Irodori-TTS-500M-v3-GGUF/irodori-tts-500m-v3-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "irodori_tts_v4_1_small_mf_q8_0",
@@ -8424,7 +11528,13 @@
      "strip_prefix": "Irodori-TTS-v4-Small-GGUF",
      "files": [
       "Irodori-TTS-v4-Small-GGUF/irodori-tts-v4.1-small-mf-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "irodori_tts_v4_1_small_mf_f16",
@@ -8435,7 +11545,13 @@
      "strip_prefix": "Irodori-TTS-v4-Small-GGUF",
      "files": [
       "Irodori-TTS-v4-Small-GGUF/irodori-tts-v4.1-small-mf-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "irodori_tts_500m_v3_f16",
@@ -8446,14 +11562,20 @@
      "strip_prefix": "Irodori-TTS-500M-v3-GGUF",
      "files": [
       "Irodori-TTS-500M-v3-GGUF/irodori-tts-500m-v3-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
   {
-   "family": "kitten_tts",
-   "name": "KittenTTS Mini 0.8",
-   "description": "Native KittenTTS Mini 0.8 English text-to-speech with eight built-in voices and shared eSpeak-ng phonemization.",
+   "family": "kale_tts",
+   "name": "kale-tts-1",
+   "description": "Small English text-to-speech with 10 designed voices (8 US, 2 British): kale-tts-1-tiny (45.7M, Ettin word reader) and kale-tts-1-nano (7.5M). Distilled from kale-tts-1-base (Kokoro-82M fine-tuned), with a frame-rate source-filter decoder. Text goes through the model's own word list; eSpeak-ng reads only numbers and words not in it.",
    "category": "tts",
    "status": "community",
    "tasks": [
@@ -8463,7 +11585,89 @@
     "offline"
    ],
    "languages": [
-    "en"
+    "en-us",
+    "en-gb"
+   ],
+   "capabilities": [
+    "tts"
+   ],
+   "summary": "",
+   "tags": [
+    "TTS",
+    "GGUF"
+   ],
+   "docs": [
+    "docs/models/kale_tts.md",
+    "docs/tts.md",
+    "docs/gguf.md"
+   ],
+   "packages": [
+    {
+     "id": "kale_tts_1_nano_f32",
+     "display_name": "kale-tts-1-nano F32 GGUF",
+     "default": true,
+     "format": "gguf",
+     "precision": "f32",
+     "target_directory": "kale-tts-1-GGUF",
+     "strip_prefix": "kale-tts-1-GGUF",
+     "files": [
+      "kale-tts-1-GGUF/kale-tts-1-nano-f32.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "kale_tts_1_tiny_f32",
+     "display_name": "kale-tts-1-tiny F32 GGUF",
+     "format": "gguf",
+     "precision": "f32",
+     "target_directory": "kale-tts-1-GGUF",
+     "strip_prefix": "kale-tts-1-GGUF",
+     "files": [
+      "kale-tts-1-GGUF/kale-tts-1-tiny-f32.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "kitten_tts",
+   "name": "KittenTTS",
+   "description": "Native KittenTTS Mini 0.8 and multilingual KittenTTS 2 Mini with shared ALBERT, prosody predictor and iSTFTNet inference.",
+   "category": "tts",
+   "status": "community",
+   "tasks": [
+    "tts"
+   ],
+   "modes": [
+    "offline"
+   ],
+   "languages": [
+    "en",
+    "de",
+    "es",
+    "it",
+    "pt",
+    "ru",
+    "hi",
+    "fr",
+    "da",
+    "fi",
+    "ja",
+    "ko",
+    "nl",
+    "sv",
+    "sw",
+    "tr"
    ],
    "capabilities": [
     "tts"
@@ -8489,7 +11693,30 @@
      "strip_prefix": "KittenTTS-GGUF",
      "files": [
       "KittenTTS-GGUF/kitten-tts-mini-0.8-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "kitten_tts_2_mini_f32",
+     "display_name": "KittenTTS 2 Mini F32 GGUF",
+     "format": "gguf",
+     "precision": "f32",
+     "target_directory": "KittenTTS-GGUF",
+     "strip_prefix": "KittenTTS-GGUF",
+     "files": [
+      "KittenTTS-GGUF/kitten-tts-2-mini-f32.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -8551,7 +11778,13 @@
       "native/LICENSE",
       "speaker/LICENSE",
       "SHA256SUMS"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "dignome/kitten_tts2",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "kitten_tts2_q8_v2",
@@ -8567,7 +11800,13 @@
       "native/LICENSE",
       "speaker/LICENSE",
       "SHA256SUMS"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "dignome/kitten_tts2",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "kitten_tts2_q4",
@@ -8583,7 +11822,13 @@
       "native/LICENSE",
       "speaker/LICENSE",
       "SHA256SUMS"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "dignome/kitten_tts2",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "kitten_tts2_20261021_q8_0",
@@ -8669,7 +11914,13 @@
      "strip_prefix": "Kokoro-82M-GGUF",
      "files": [
       "Kokoro-82M-GGUF/kokoro-82m-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "kokoro_82m_bf16",
@@ -8680,7 +11931,13 @@
      "strip_prefix": "Kokoro-82M-GGUF",
      "files": [
       "Kokoro-82M-GGUF/kokoro-82m-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "kokoro_82m_generator_rk3588",
@@ -8767,7 +12024,13 @@
      "strip_prefix": "KugelAudio-0-Open-GGUF",
      "files": [
       "KugelAudio-0-Open-GGUF/kugelaudio-0-open-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "kugelaudio_0_open_q8_0",
@@ -8779,7 +12042,13 @@
      "strip_prefix": "KugelAudio-0-Open-GGUF",
      "files": [
       "KugelAudio-0-Open-GGUF/kugelaudio-0-open-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "kugelaudio_0_open_q4_k",
@@ -8791,7 +12060,287 @@
      "strip_prefix": "KugelAudio-0-Open-GGUF",
      "files": [
       "KugelAudio-0-Open-GGUF/kugelaudio-0-open-q4_k.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "libra_tts",
+   "name": "Libra-TTS",
+   "description": "Libra-TTS preset-voice synthesis in 16 languages with speaking styles.",
+   "category": "tts",
+   "status": "experimental",
+   "tasks": [
+    "tts"
+   ],
+   "modes": [
+    "offline",
+    "streaming"
+   ],
+   "languages": [
+    "en",
+    "zh",
+    "ja",
+    "ko",
+    "de",
+    "fr",
+    "es",
+    "it",
+    "pt",
+    "ru",
+    "ar",
+    "hi",
+    "pa",
+    "bn",
+    "ur",
+    "id"
+   ],
+   "capabilities": [
+    "tts"
+   ],
+   "summary": "",
+   "tags": [
+    "TTS",
+    "Stream"
+   ],
+   "docs": [
+    "docs/community_models/libra_tts.md"
+   ],
+   "packages": [
+    {
+     "id": "libra_tts_q8_0",
+     "display_name": "Libra-TTS Q8_0 GGUF",
+     "default": true,
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "Libra-TTS-GGUF",
+     "strip_prefix": "Libra-TTS-GGUF",
+     "files": [
+      "Libra-TTS-GGUF/libra-tts-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "libra_tts_f16",
+     "display_name": "Libra-TTS F16 GGUF",
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "Libra-TTS-GGUF",
+     "strip_prefix": "Libra-TTS-GGUF",
+     "files": [
+      "Libra-TTS-GGUF/libra-tts-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "libra_tts_bf16",
+     "display_name": "Libra-TTS BF16 GGUF",
+     "format": "gguf",
+     "precision": "bf16",
+     "target_directory": "Libra-TTS-GGUF",
+     "strip_prefix": "Libra-TTS-GGUF",
+     "files": [
+      "Libra-TTS-GGUF/libra-tts-bf16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "longcat_audiodit2",
+   "name": "LongCat-AudioDiT2 NAR 3.5B DMDR",
+   "description": "Two-step non-autoregressive diffusion speech synthesis and zero-shot voice cloning with a UMT5 encoder and continuous WavVAE.",
+   "category": "tts",
+   "status": "experimental",
+   "tasks": [
+    "tts",
+    "clone"
+   ],
+   "modes": [
+    "offline"
+   ],
+   "languages": [
+    "en",
+    "zh"
+   ],
+   "capabilities": [
+    "clone",
+    "tts"
+   ],
+   "summary": "",
+   "tags": [
+    "TTS",
+    "Clone",
+    "GGUF"
+   ],
+   "docs": [
+    "docs/models/longcat_audiodit2.md"
+   ],
+   "packages": [
+    {
+     "id": "longcat_audiodit2_nar_3_5b_dmdr_f16",
+     "display_name": "LongCat-AudioDiT2 NAR 3.5B DMDR F16",
+     "default": true,
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "LongCat-AudioDiT2-GGUF",
+     "files": [
+      "longcat-audiodit2-nar-3.5b-dmdr-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/LongCat-AudioDiT2-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "longcat_audiodit2_nar_3_5b_dmdr_q8_0",
+     "display_name": "LongCat-AudioDiT2 NAR 3.5B DMDR Q8_0",
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "LongCat-AudioDiT2-GGUF",
+     "files": [
+      "longcat-audiodit2-nar-3.5b-dmdr-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/LongCat-AudioDiT2-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "m5_tts",
+   "name": "M5-TTS",
+   "description": "Multilingual autoregressive speech synthesis and reference-audio voice cloning with a Qwen3 speech codec.",
+   "category": "tts",
+   "status": "experimental",
+   "tasks": [
+    "tts",
+    "clone"
+   ],
+   "modes": [
+    "offline",
+    "streaming"
+   ],
+   "languages": [
+    "zh",
+    "yue",
+    "zh-Sichuan",
+    "en",
+    "de",
+    "fr",
+    "ja",
+    "ko"
+   ],
+   "capabilities": [
+    "clone",
+    "tts"
+   ],
+   "summary": "",
+   "tags": [
+    "TTS",
+    "Clone"
+   ],
+   "docs": [
+    "docs/models/m5_tts.md"
+   ],
+   "packages": [
+    {
+     "id": "m5_tts_50m_voiceclone_f16",
+     "display_name": "M5-TTS 50M VoiceClone F16",
+     "default": true,
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "M5-TTS-GGUF",
+     "strip_prefix": "M5-TTS-GGUF",
+     "files": [
+      "M5-TTS-GGUF/m5-tts-50m-voiceclone-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "m5_tts_50m_voiceclone_q8_0",
+     "display_name": "M5-TTS 50M VoiceClone Q8_0",
+     "default": false,
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "M5-TTS-GGUF",
+     "strip_prefix": "M5-TTS-GGUF",
+     "files": [
+      "M5-TTS-GGUF/m5-tts-50m-voiceclone-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "m5_tts_50m_customvoice_f16",
+     "display_name": "M5-TTS 50M CustomVoice F16",
+     "default": false,
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "M5-TTS-GGUF",
+     "strip_prefix": "M5-TTS-GGUF",
+     "files": [
+      "M5-TTS-GGUF/m5-tts-50m-customvoice-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "m5_tts_50m_customvoice_q8_0",
+     "display_name": "M5-TTS 50M CustomVoice Q8_0",
+     "default": false,
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "M5-TTS-GGUF",
+     "strip_prefix": "M5-TTS-GGUF",
+     "files": [
+      "M5-TTS-GGUF/m5-tts-50m-customvoice-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -8846,7 +12395,13 @@
      "strip_prefix": "MagpieTTS-Multilingual-357M-GGUF",
      "files": [
       "MagpieTTS-Multilingual-357M-GGUF/magpie-tts-multilingual-357m-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "magpie_tts_q8_0",
@@ -8858,7 +12413,13 @@
      "strip_prefix": "MagpieTTS-Multilingual-357M-GGUF",
      "files": [
       "MagpieTTS-Multilingual-357M-GGUF/magpie-tts-multilingual-357m-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -8903,7 +12464,13 @@
      "strip_prefix": "Maya1-GGUF",
      "files": [
       "Maya1-GGUF/maya1-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "maya1_q8_0",
@@ -8915,7 +12482,13 @@
      "strip_prefix": "Maya1-GGUF",
      "files": [
       "Maya1-GGUF/maya1-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -8966,7 +12539,13 @@
      "target_directory": "Ming-3.0-TTS-0.5B-GGUF",
      "files": [
       "ming-3.0-tts-0.5b-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Ming-3.0-TTS-0.5B-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "ming_3_0_tts_0_5b_q8_0",
@@ -8977,7 +12556,13 @@
      "target_directory": "Ming-3.0-TTS-0.5B-GGUF",
      "files": [
       "ming-3.0-tts-0.5b-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/Ming-3.0-TTS-0.5B-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -9023,7 +12608,13 @@
      "strip_prefix": "MioTTS-1.7B-GGUF",
      "files": [
       "MioTTS-1.7B-GGUF/miotts-1.7b-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "miotts_1_7b_bf16",
@@ -9034,7 +12625,13 @@
      "strip_prefix": "MioTTS-1.7B-GGUF",
      "files": [
       "MioTTS-1.7B-GGUF/miotts-1.7b-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "miotts_1_7b_orig",
@@ -9045,7 +12642,13 @@
      "strip_prefix": "MioTTS-1.7B-GGUF",
      "files": [
       "MioTTS-1.7B-GGUF/miotts-1.7b-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -9120,7 +12723,13 @@
      "strip_prefix": "MOSS-TTS-Local-v1.5-GGUF",
      "files": [
       "MOSS-TTS-Local-v1.5-GGUF/moss-tts-local-v1.5-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "moss_tts_local_v1_5_bf16",
@@ -9131,7 +12740,13 @@
      "strip_prefix": "MOSS-TTS-Local-v1.5-GGUF",
      "files": [
       "MOSS-TTS-Local-v1.5-GGUF/moss-tts-local-v1.5-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -9195,7 +12810,13 @@
      "strip_prefix": "MOSS-TTS-Nano-100M-GGUF",
      "files": [
       "MOSS-TTS-Nano-100M-GGUF/moss-tts-nano-100m-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "moss_tts_nano_100m_bf16",
@@ -9206,7 +12827,13 @@
      "strip_prefix": "MOSS-TTS-Nano-100M-GGUF",
      "files": [
       "MOSS-TTS-Nano-100M-GGUF/moss-tts-nano-100m-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -9251,7 +12878,13 @@
      "strip_prefix": "NeuTTS-2E-GGUF",
      "files": [
       "NeuTTS-2E-GGUF/neutts-2e-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -9301,7 +12934,13 @@
      "strip_prefix": "OmniVoice-GGUF",
      "files": [
       "OmniVoice-GGUF/omnivoice-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "omnivoice_bf16",
@@ -9312,7 +12951,13 @@
      "strip_prefix": "OmniVoice-GGUF",
      "files": [
       "OmniVoice-GGUF/omnivoice-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "omnivoice_f16",
@@ -9323,7 +12968,13 @@
      "strip_prefix": "OmniVoice-GGUF",
      "files": [
       "OmniVoice-GGUF/omnivoice-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "omnivoice_safetensors",
@@ -9493,7 +13144,7 @@
      "download": {
       "kind": "huggingface_snapshot",
       "repo": "mirek190/audio.cpp",
-      "revision": "main",
+      "revision": "",
       "gated": false
      }
     }
@@ -9540,7 +13191,13 @@
      "strip_prefix": "PersonaPlex-GGUF",
      "files": [
       "PersonaPlex-GGUF/personaplex-7b-v1-q4_k.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "personaplex_7b_v1_q8_0",
@@ -9552,7 +13209,13 @@
      "strip_prefix": "PersonaPlex-GGUF",
      "files": [
       "PersonaPlex-GGUF/personaplex-7b-v1-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -9595,7 +13258,13 @@
      "strip_prefix": "Piper-TTS-GGUF",
      "files": [
       "Piper-TTS-GGUF/piper-en-us-lessac-medium-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "piper_lessac_medium_decoder_rk3588",
@@ -9657,7 +13326,13 @@
      "strip_prefix": "Plapre-3-GGUF",
      "files": [
       "Plapre-3-GGUF/plapre-3-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "plapre_3_f32",
@@ -9669,14 +13344,20 @@
      "strip_prefix": "Plapre-3-GGUF",
      "files": [
       "Plapre-3-GGUF/plapre-3-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
   {
    "family": "pocket_tts",
    "name": "PocketTTS",
-   "description": "Kyutai 100M-parameter CPU-friendly TTS package set for real-time local synthesis and small-footprint voice cloning in English, French, German, Italian, Portuguese, and Spanish.",
+   "description": "Kyutai 100M-parameter CPU-friendly TTS package set for real-time local synthesis and small-footprint voice cloning in English, French, German, Italian, Portuguese, and Spanish, plus Greek from the community fine-tune myned-ai/pocket-tts-greek.",
    "category": "tts",
    "status": "supported",
    "tasks": [
@@ -9693,7 +13374,8 @@
     "de",
     "it",
     "pt",
-    "es"
+    "es",
+    "el"
    ],
    "capabilities": [
     "clone"
@@ -9720,7 +13402,13 @@
      "files": [
       "PocketTTS-GGUF/english/pocket-tts-english-q8_0.gguf",
       "PocketTTS-GGUF/english/embeddings/alba.safetensors"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "pocket_tts_english_bf16",
@@ -9732,7 +13420,13 @@
      "files": [
       "PocketTTS-GGUF/english/pocket-tts-english-bf16.gguf",
       "PocketTTS-GGUF/english/embeddings/alba.safetensors"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "pocket_tts_french_q8_0",
@@ -9744,7 +13438,13 @@
      "files": [
       "PocketTTS-GGUF/french/pocket-tts-french-q8_0.gguf",
       "PocketTTS-GGUF/french/embeddings/cosette.safetensors"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "pocket_tts_french_bf16",
@@ -9756,7 +13456,13 @@
      "files": [
       "PocketTTS-GGUF/french/pocket-tts-french-bf16.gguf",
       "PocketTTS-GGUF/french/embeddings/cosette.safetensors"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "pocket_tts_german_q8_0",
@@ -9767,7 +13473,13 @@
      "strip_prefix": "PocketTTS-GGUF/german",
      "files": [
       "PocketTTS-GGUF/german/pocket-tts-german-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "pocket_tts_german_bf16",
@@ -9778,7 +13490,13 @@
      "strip_prefix": "PocketTTS-GGUF/german",
      "files": [
       "PocketTTS-GGUF/german/pocket-tts-german-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "pocket_tts_italian_q8_0",
@@ -9789,7 +13507,13 @@
      "strip_prefix": "PocketTTS-GGUF/italian",
      "files": [
       "PocketTTS-GGUF/italian/pocket-tts-italian-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "pocket_tts_italian_bf16",
@@ -9800,7 +13524,13 @@
      "strip_prefix": "PocketTTS-GGUF/italian",
      "files": [
       "PocketTTS-GGUF/italian/pocket-tts-italian-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "pocket_tts_portuguese_q8_0",
@@ -9811,7 +13541,13 @@
      "strip_prefix": "PocketTTS-GGUF/portuguese",
      "files": [
       "PocketTTS-GGUF/portuguese/pocket-tts-portuguese-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "pocket_tts_portuguese_bf16",
@@ -9822,7 +13558,13 @@
      "strip_prefix": "PocketTTS-GGUF/portuguese",
      "files": [
       "PocketTTS-GGUF/portuguese/pocket-tts-portuguese-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "pocket_tts_spanish_q8_0",
@@ -9833,7 +13575,13 @@
      "strip_prefix": "PocketTTS-GGUF/spanish",
      "files": [
       "PocketTTS-GGUF/spanish/pocket-tts-spanish-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "pocket_tts_spanish_bf16",
@@ -9844,7 +13592,49 @@
      "strip_prefix": "PocketTTS-GGUF/spanish",
      "files": [
       "PocketTTS-GGUF/spanish/pocket-tts-spanish-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "pocket_tts_greek_q8_0",
+     "display_name": "PocketTTS Greek Q8_0 GGUF (community)",
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "PocketTTS-GGUF/greek",
+     "strip_prefix": "PocketTTS-GGUF/greek",
+     "files": [
+      "PocketTTS-GGUF/greek/pocket-tts-greek-q8_0.gguf",
+      "PocketTTS-GGUF/greek/embeddings/eleni.safetensors"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "pocket_tts_greek_bf16",
+     "display_name": "PocketTTS Greek BF16 GGUF (community)",
+     "format": "gguf",
+     "precision": "bf16",
+     "target_directory": "PocketTTS-GGUF/greek",
+     "strip_prefix": "PocketTTS-GGUF/greek",
+     "files": [
+      "PocketTTS-GGUF/greek/pocket-tts-greek-bf16.gguf",
+      "PocketTTS-GGUF/greek/embeddings/eleni.safetensors"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "pocket_tts_english_safetensors",
@@ -9933,7 +13723,13 @@
      "files": [
       "PocketTTS-Small-GGUF/english-18m-refl/english-18m-refl-f32.gguf",
       "PocketTTS-Small-GGUF/english-18m-refl/embeddings/alba.safetensors"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "pocket_tts_small_english_18m_f32",
@@ -9945,7 +13741,13 @@
      "files": [
       "PocketTTS-Small-GGUF/english-18m/english-18m-f32.gguf",
       "PocketTTS-Small-GGUF/english-18m/embeddings/alba.safetensors"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "pocket_tts_small_english_7m_refl_f32",
@@ -9957,7 +13759,13 @@
      "files": [
       "PocketTTS-Small-GGUF/english-7m-refl/english-7m-refl-f32.gguf",
       "PocketTTS-Small-GGUF/english-7m-refl/embeddings/alba.safetensors"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "pocket_tts_small_english_7m_f32",
@@ -9969,7 +13777,13 @@
      "files": [
       "PocketTTS-Small-GGUF/english-7m/english-7m-f32.gguf",
       "PocketTTS-Small-GGUF/english-7m/embeddings/alba.safetensors"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "pocket_tts_small_english_2m_refl_f32",
@@ -9981,7 +13795,13 @@
      "files": [
       "PocketTTS-Small-GGUF/english-2m-refl/english-2m-refl-f32.gguf",
       "PocketTTS-Small-GGUF/english-2m-refl/embeddings/alba.safetensors"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "pocket_tts_small_english_2m_f32",
@@ -9993,7 +13813,13 @@
      "files": [
       "PocketTTS-Small-GGUF/english-2m/english-2m-f32.gguf",
       "PocketTTS-Small-GGUF/english-2m/embeddings/alba.safetensors"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -10051,7 +13877,13 @@
      "strip_prefix": "Qwen3-TTS-12Hz-1.7B-Base-GGUF",
      "files": [
       "Qwen3-TTS-12Hz-1.7B-Base-GGUF/qwen3-tts-12hz-1.7b-base-q8_0_v2.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "qwen3_tts_1_7b_base_bf16",
@@ -10062,7 +13894,13 @@
      "strip_prefix": "Qwen3-TTS-12Hz-1.7B-Base-GGUF",
      "files": [
       "Qwen3-TTS-12Hz-1.7B-Base-GGUF/qwen3-tts-12hz-1.7b-base-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "qwen3_tts_1_7b_base_orig",
@@ -10073,7 +13911,13 @@
      "strip_prefix": "Qwen3-TTS-12Hz-1.7B-Base-GGUF",
      "files": [
       "Qwen3-TTS-12Hz-1.7B-Base-GGUF/qwen3-tts-12hz-1.7b-base-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "qwen3_tts_1_7b_customvoice_q8_0",
@@ -10084,7 +13928,13 @@
      "strip_prefix": "Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF",
      "files": [
       "Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF/qwen3-tts-12hz-1.7b-customvoice-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "qwen3_tts_1_7b_customvoice_bf16",
@@ -10095,7 +13945,13 @@
      "strip_prefix": "Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF",
      "files": [
       "Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF/qwen3-tts-12hz-1.7b-customvoice-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "qwen3_tts_1_7b_voicedesign_q8_0",
@@ -10106,7 +13962,13 @@
      "strip_prefix": "Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF",
      "files": [
       "Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF/qwen3-tts-12hz-1.7b-voicedesign-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "qwen3_tts_1_7b_voicedesign_bf16",
@@ -10117,7 +13979,13 @@
      "strip_prefix": "Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF",
      "files": [
       "Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF/qwen3-tts-12hz-1.7b-voicedesign-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "qwen3_tts_0_6b_base_q8_0",
@@ -10128,7 +13996,13 @@
      "strip_prefix": "Qwen3-TTS-12Hz-0.6B-Base-GGUF",
      "files": [
       "Qwen3-TTS-12Hz-0.6B-Base-GGUF/qwen3-tts-12hz-0.6b-base-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "qwen3_tts_0_6b_base_bf16",
@@ -10139,7 +14013,13 @@
      "strip_prefix": "Qwen3-TTS-12Hz-0.6B-Base-GGUF",
      "files": [
       "Qwen3-TTS-12Hz-0.6B-Base-GGUF/qwen3-tts-12hz-0.6b-base-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "qwen3_tts_1_7b_base_safetensors",
@@ -10165,6 +14045,63 @@
      }
     },
     {
+     "id": "qwen3_tts_0_6b_customvoice_q8_0",
+     "display_name": "Qwen3 TTS 12Hz 0.6B CustomVoice Q8_0 GGUF",
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF",
+     "strip_prefix": "Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF",
+     "files": [
+      "Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF/qwen3-tts-12hz-0.6b-customvoice-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "estebanstifli/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "qwen3_tts_0_6b_customvoice_bf16",
+     "display_name": "Qwen3 TTS 12Hz 0.6B CustomVoice BF16 GGUF",
+     "format": "gguf",
+     "precision": "bf16",
+     "target_directory": "Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF",
+     "strip_prefix": "Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF",
+     "files": [
+      "Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF/qwen3-tts-12hz-0.6b-customvoice-bf16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "estebanstifli/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "qwen3_tts_0_6b_customvoice_safetensors",
+     "display_name": "Qwen3 TTS 12Hz 0.6B CustomVoice Safetensors",
+     "format": "safetensors",
+     "precision": "native",
+     "target_directory": "Qwen3-TTS-12Hz-0.6B-CustomVoice",
+     "files": [
+      "config.json",
+      "generation_config.json",
+      "model.safetensors",
+      "speech_tokenizer/config.json",
+      "speech_tokenizer/model.safetensors",
+      "tokenizer_config.json",
+      "vocab.json",
+      "merges.txt"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
      "id": "qwen3_tts_0_6b_base_speech_decoder_rk3588",
      "display_name": "Qwen3 TTS 12Hz 0.6B NPU Speech Decoder RKNN Pair (RK3588)",
      "description": "Pre-compiled RK3588 engine pair (chunk 16 for the first streaming group, chunk 64 for the rest) for the qwen3_tts RKNN speech decoder (qwen3_tts.exec_plan, artifacts.main/first); installs beside the 0.6B GGUF weights and is named by bare file name. Built by tools/rknn from the Qwen3-TTS-12Hz speech tokenizer decoder; see docs/build/rockchip-npu.md.",
@@ -10179,6 +14116,77 @@
      "download": {
       "kind": "huggingface_snapshot",
       "repo": "wOvANAI/rknn-tts-engines",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "reverb",
+   "name": "Reverb-TTS",
+   "description": "Software Mansion's 297M-parameter zero-shot voice-cloning TTS for seven languages: a pruned and retrained OmniVoice with prefix-cached masked-diffusion sampling. Reuses the OmniVoice text tokenizer and Higgs Audio v2 codec.",
+   "category": "tts",
+   "status": "experimental",
+   "tasks": [
+    "tts",
+    "clone"
+   ],
+   "modes": [
+    "offline"
+   ],
+   "languages": [
+    "en",
+    "de",
+    "fr",
+    "es",
+    "it",
+    "pl",
+    "pt"
+   ],
+   "capabilities": [
+    "clone",
+    "tts"
+   ],
+   "summary": "",
+   "tags": [
+    "TTS",
+    "Clone",
+    "GGUF"
+   ],
+   "docs": [
+    "docs/models/reverb.md"
+   ],
+   "packages": [
+    {
+     "id": "reverb_tts_q8_0",
+     "display_name": "Reverb-TTS Q8_0 GGUF",
+     "default": true,
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "Reverb-TTS-GGUF",
+     "files": [
+      "reverb-tts-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "JRufer/Reverb-TTS-GGUF",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "reverb_tts_f16",
+     "display_name": "Reverb-TTS F16 GGUF",
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "Reverb-TTS-GGUF",
+     "files": [
+      "reverb-tts-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "JRufer/Reverb-TTS-GGUF",
       "revision": "main",
       "gated": false
      }
@@ -10238,7 +14246,13 @@
      "files": [
       "gguf/heart-nano-f32.gguf",
       "gguf/config.json"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sanotts_heart_orig",
@@ -10251,7 +14265,13 @@
      "files": [
       "gguf/heart/heart-f32.gguf",
       "gguf/heart/config.json"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sanotts_amy_orig",
@@ -10264,7 +14284,13 @@
      "files": [
       "gguf/amy/amy-f32.gguf",
       "gguf/amy/config.json"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sanotts_hfc_orig",
@@ -10277,7 +14303,13 @@
      "files": [
       "gguf/hfc/hfc-f32.gguf",
       "gguf/hfc/config.json"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sanotts_kristin_orig",
@@ -10290,7 +14322,13 @@
      "files": [
       "gguf/kristin/kristin-f32.gguf",
       "gguf/kristin/config.json"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sanotts_vi_orig",
@@ -10303,7 +14341,13 @@
      "files": [
       "gguf/vi/vi-f32.gguf",
       "gguf/vi/config.json"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sanotts_id_orig",
@@ -10316,7 +14360,13 @@
      "files": [
       "gguf/id/id-f32.gguf",
       "gguf/id/config.json"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sanotts_cs_orig",
@@ -10329,7 +14379,13 @@
      "files": [
       "gguf/cs/cs-f32.gguf",
       "gguf/cs/config.json"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sanotts_de_orig",
@@ -10342,7 +14398,13 @@
      "files": [
       "gguf/de/de-f32.gguf",
       "gguf/de/config.json"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sanotts_es_orig",
@@ -10355,7 +14417,13 @@
      "files": [
       "gguf/es/es-f32.gguf",
       "gguf/es/config.json"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sanotts_fr_orig",
@@ -10368,7 +14436,13 @@
      "files": [
       "gguf/fr/fr-f32.gguf",
       "gguf/fr/config.json"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sanotts_it_orig",
@@ -10381,7 +14455,13 @@
      "files": [
       "gguf/it/it-f32.gguf",
       "gguf/it/config.json"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sanotts_pt_orig",
@@ -10394,7 +14474,13 @@
      "files": [
       "gguf/pt/pt-f32.gguf",
       "gguf/pt/config.json"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sanotts_ro_orig",
@@ -10407,7 +14493,13 @@
      "files": [
       "gguf/ro/ro-f32.gguf",
       "gguf/ro/config.json"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sanotts_ru_orig",
@@ -10420,7 +14512,13 @@
      "files": [
       "gguf/ru/ru-f32.gguf",
       "gguf/ru/config.json"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sanotts_tr_orig",
@@ -10433,7 +14531,13 @@
      "files": [
       "gguf/tr/tr-f32.gguf",
       "gguf/tr/config.json"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sanotts_ne_orig",
@@ -10446,7 +14550,13 @@
      "files": [
       "gguf/ne/ne-f32.gguf",
       "gguf/ne/config.json"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "sanotts_hi_orig",
@@ -10459,7 +14569,13 @@
      "files": [
       "gguf/hi/hi-f32.gguf",
       "gguf/hi/config.json"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -10501,7 +14617,13 @@
      "strip_prefix": "Soprano-1.1-80M-GGUF",
      "files": [
       "Soprano-1.1-80M-GGUF/soprano-1.1-80m-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "WalkingCat/Soprano-1.1-80M-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "soprano_1_1_80m_bf16",
@@ -10512,7 +14634,13 @@
      "strip_prefix": "Soprano-1.1-80M-GGUF",
      "files": [
       "Soprano-1.1-80M-GGUF/soprano-1.1-80m-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "WalkingCat/Soprano-1.1-80M-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -10659,7 +14787,13 @@
      "strip_prefix": "Supertonic-3-GGUF",
      "files": [
       "Supertonic-3-GGUF/supertonic-3-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "supertonic_3_f16",
@@ -10670,7 +14804,13 @@
      "strip_prefix": "Supertonic-3-GGUF",
      "files": [
       "Supertonic-3-GGUF/supertonic-3-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "supertonic_3_orig",
@@ -10682,7 +14822,13 @@
      "strip_prefix": "Supertonic-3-GGUF",
      "files": [
       "Supertonic-3-GGUF/supertonic-3-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "supertonic_3_safetensors",
@@ -10708,6 +14854,55 @@
      "download": {
       "kind": "huggingface_snapshot",
       "repo": "mlx-community/supertonic-3-mlx",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "tiny_voca",
+   "name": "tiny-voca",
+   "description": "A 4.5M-parameter English text-to-speech model with two voices and its own phonemizer (dizione). No external phonemizer is needed.",
+   "category": "tts",
+   "status": "community",
+   "tasks": [
+    "tts"
+   ],
+   "modes": [
+    "offline"
+   ],
+   "languages": [
+    "en"
+   ],
+   "capabilities": [
+    "tts"
+   ],
+   "summary": "",
+   "tags": [
+    "TTS",
+    "GGUF"
+   ],
+   "docs": [
+    "docs/models/tiny_voca.md",
+    "docs/tts.md",
+    "docs/gguf.md"
+   ],
+   "packages": [
+    {
+     "id": "tiny_voca_orig",
+     "display_name": "tiny-voca Original-Dtype GGUF",
+     "default": true,
+     "format": "gguf",
+     "precision": "orig",
+     "target_directory": "tiny-voca-GGUF",
+     "strip_prefix": "gguf",
+     "files": [
+      "gguf/tiny-voca-orig.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "n4ze3m/tiny-voca",
       "revision": "main",
       "gated": false
      }
@@ -10754,7 +14949,13 @@
      "strip_prefix": "VibeVoice-1.5B-GGUF",
      "files": [
       "VibeVoice-1.5B-GGUF/vibevoice-1.5b-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "vibevoice_1_5b_bf16",
@@ -10765,7 +14966,13 @@
      "strip_prefix": "VibeVoice-1.5B-GGUF",
      "files": [
       "VibeVoice-1.5B-GGUF/vibevoice-1.5b-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "vibevoice_7b_q8_0",
@@ -10796,7 +15003,8 @@
     "clone"
    ],
    "modes": [
-    "offline"
+    "offline",
+    "streaming"
    ],
    "languages": [
     "vi",
@@ -10834,7 +15042,7 @@
      "download": {
       "kind": "huggingface_snapshot",
       "repo": "pnnbao-ump/VieNeu-TTS-v3-Turbo",
-      "revision": "main",
+      "revision": "",
       "gated": false
      }
     },
@@ -10854,7 +15062,7 @@
      "download": {
       "kind": "huggingface_snapshot",
       "repo": "pnnbao-ump/VieNeu-TTS-v3-Turbo",
-      "revision": "main",
+      "revision": "",
       "gated": false
      }
     },
@@ -10870,7 +15078,7 @@
      "download": {
       "kind": "huggingface_snapshot",
       "repo": "phuocnguyen90/VieNeu-TTS-v3-Turbo-GGUF",
-      "revision": "main",
+      "revision": "",
       "gated": false
      }
     }
@@ -10922,7 +15130,13 @@
      "strip_prefix": "VoxCPM1-GGUF",
      "files": [
       "VoxCPM1-GGUF/voxcpm-0.5b-q8_0-audiovae-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -11002,7 +15216,13 @@
      "strip_prefix": "VoxCPM2-GGUF",
      "files": [
       "VoxCPM2-GGUF/voxcpm2-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "voxcpm2_bf16",
@@ -11013,7 +15233,13 @@
      "strip_prefix": "VoxCPM2-GGUF",
      "files": [
       "VoxCPM2-GGUF/voxcpm2-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "voxcpm2_orig",
@@ -11024,7 +15250,13 @@
      "strip_prefix": "VoxCPM2-GGUF",
      "files": [
       "VoxCPM2-GGUF/voxcpm2-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "voxcpm2_vocalrender_pro",
@@ -11035,7 +15267,13 @@
      "strip_prefix": "VoxCPM2-GGUF",
      "files": [
       "VoxCPM2-GGUF/finetune/vocalrender-pro-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "voxcpm2_safetensors",
@@ -11052,6 +15290,74 @@
      "download": {
       "kind": "huggingface_snapshot",
       "repo": "OpenBMB/VoxCPM2",
+      "revision": "main",
+      "gated": false
+     }
+    }
+   ]
+  },
+  {
+   "family": "voxmel_tts",
+   "name": "VoxMel",
+   "description": "Wavelet-factorized continuous autoregressive English and Mandarin speech synthesis and reference-audio voice cloning.",
+   "category": "tts",
+   "status": "supported",
+   "tasks": [
+    "tts",
+    "clone"
+   ],
+   "modes": [
+    "offline"
+   ],
+   "languages": [
+    "en",
+    "zh"
+   ],
+   "capabilities": [
+    "clone",
+    "tts"
+   ],
+   "summary": "",
+   "tags": [
+    "TTS",
+    "Clone"
+   ],
+   "docs": [
+    "docs/models/voxmel_tts.md"
+   ],
+   "packages": [
+    {
+     "id": "voxmel_tts_06b_f16",
+     "display_name": "VoxMel 0.6B F16",
+     "default": true,
+     "format": "gguf",
+     "precision": "f16",
+     "target_directory": "VoxMel-TTS-GGUF",
+     "strip_prefix": "VoxMel-TTS-GGUF",
+     "files": [
+      "VoxMel-TTS-GGUF/voxmel-tts-0.6b-f16.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
+    },
+    {
+     "id": "voxmel_tts_06b_q8_0",
+     "display_name": "VoxMel 0.6B Q8_0",
+     "default": false,
+     "format": "gguf",
+     "precision": "q8_0",
+     "target_directory": "VoxMel-TTS-GGUF",
+     "strip_prefix": "VoxMel-TTS-GGUF",
+     "files": [
+      "VoxMel-TTS-GGUF/voxmel-tts-0.6b-q8_0.gguf"
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
       "revision": "main",
       "gated": false
      }
@@ -11105,7 +15411,13 @@
      "strip_prefix": "Voxtral-4B-TTS-2603-GGUF",
      "files": [
       "Voxtral-4B-TTS-2603-GGUF/voxtral-4b-tts-2603-bf16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "voxtral_4b_tts_2603_q8_0",
@@ -11117,7 +15429,13 @@
      "strip_prefix": "Voxtral-4B-TTS-2603-GGUF",
      "files": [
       "Voxtral-4B-TTS-2603-GGUF/voxtral-4b-tts-2603-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -11181,7 +15499,7 @@
      "download": {
       "kind": "huggingface_snapshot",
       "repo": "onicubag/xTTSv2-GGUF",
-      "revision": "main",
+      "revision": "",
       "gated": false
      }
     },
@@ -11200,7 +15518,7 @@
      "download": {
       "kind": "huggingface_snapshot",
       "repo": "onicubag/xTTSv2-GGUF",
-      "revision": "main",
+      "revision": "",
       "gated": false
      }
     },
@@ -11220,7 +15538,7 @@
      "download": {
       "kind": "huggingface_snapshot",
       "repo": "onicubag/xTTSv2-GGUF",
-      "revision": "main",
+      "revision": "",
       "gated": false
      }
     }
@@ -11266,7 +15584,13 @@
      "target_directory": "ZipVoice-Distill-GGUF",
      "files": [
       "zipvoice-distill-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "davidxifeng/zipvoice-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "zipvoice_distill_q8_0",
@@ -11277,7 +15601,13 @@
      "target_directory": "ZipVoice-Distill-GGUF",
      "files": [
       "zipvoice-distill-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "davidxifeng/zipvoice-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -11333,7 +15663,13 @@
       "zonos2-q8_0.gguf",
       "dac.gguf",
       "spk-encoder.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Zyphra/ZONOS2-GGUF",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -11390,7 +15726,13 @@
       "gguf/backbone-ptq.gguf",
       "gguf/zac-keep2.gguf",
       "gguf/spk-encoder.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Zyphra/ZONOS3-Mini",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "zonos3_mini_ptq_raw_reference",
@@ -11406,7 +15748,13 @@
       "gguf/spk-encoder.gguf",
       "gguf/zac-encoder.gguf",
       "gguf/ssl-teacher.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "Zyphra/ZONOS3-Mini",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -11450,7 +15798,13 @@
      "strip_prefix": "MeanVC2-GGUF",
      "files": [
       "MeanVC2-GGUF/meanvc2-120ms-40ms-fp32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "meanvc2_120ms_40ms_q4_k",
@@ -11462,7 +15816,13 @@
      "strip_prefix": "MeanVC2-GGUF",
      "files": [
       "MeanVC2-GGUF/meanvc2-120ms-40ms-q4_k.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -11502,7 +15862,13 @@
      "strip_prefix": "RVC-GGUF",
      "files": [
       "RVC-GGUF/rvc-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -11547,7 +15913,13 @@
      "strip_prefix": "SeedVC-MLX-GGUF",
      "files": [
       "SeedVC-MLX-GGUF/seed-vc-mlx-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "seed_vc_mlx_f16",
@@ -11558,7 +15930,13 @@
      "strip_prefix": "SeedVC-MLX-GGUF",
      "files": [
       "SeedVC-MLX-GGUF/seed-vc-mlx-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "seed_vc_mlx_orig",
@@ -11569,7 +15947,13 @@
      "strip_prefix": "SeedVC-MLX-GGUF",
      "files": [
       "SeedVC-MLX-GGUF/seed-vc-mlx-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "seed_vc_mlx_safetensors",
@@ -11653,7 +16037,13 @@
      "strip_prefix": "Tone-Color-VC-GGUF",
      "files": [
       "Tone-Color-VC-GGUF/tone-color-vc-f32.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "tone_color_vc_f16",
@@ -11665,7 +16055,13 @@
      "strip_prefix": "Tone-Color-VC-GGUF",
      "files": [
       "Tone-Color-VC-GGUF/tone-color-vc-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   },
@@ -11721,7 +16117,13 @@
      "strip_prefix": "Vevo2-GGUF",
      "files": [
       "Vevo2-GGUF/vevo2-q8_0.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "vevo2_f16",
@@ -11732,7 +16134,13 @@
      "strip_prefix": "Vevo2-GGUF",
      "files": [
       "Vevo2-GGUF/vevo2-f16.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     },
     {
      "id": "vevo2_orig",
@@ -11743,7 +16151,13 @@
      "strip_prefix": "Vevo2-GGUF",
      "files": [
       "Vevo2-GGUF/vevo2-orig.gguf"
-     ]
+     ],
+     "download": {
+      "kind": "huggingface_snapshot",
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "gated": false
+     }
     }
    ]
   }
