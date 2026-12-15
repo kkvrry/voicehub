@@ -111,10 +111,10 @@
             <div class="assign-row">
               <span class="assign-label">引擎</span>
               <EngineSelect
-                v-if="engines.length"
+                v-if="availableEngines.length"
                 id="assign-engine"
                 :value="engineKey"
-                :options="engines"
+                :options="availableEngines"
                 label="引擎"
                 @change="pickEngine"
               />
@@ -123,14 +123,22 @@
               <span
                 v-else
                 class="assign-static"
-                :class="{ 'is-missing': isLocal }"
+                :class="{ 'is-missing': isLocal || isVcRole }"
                 :title="
-                  isLocal
-                    ? '这条音色要用参考音频克隆，当前没有引擎声明该能力'
-                    : '平台音色的引擎由它所属的平台决定'
+                  isVcRole
+                    ? '这个角色处于变声模式，但这条音色当前没有已启用且支持声音转换的引擎'
+                    : isLocal
+                      ? '这条音色要用参考音频克隆，当前没有引擎声明该能力'
+                      : '平台音色的引擎由它所属的平台决定'
                 "
               >
-                {{ isLocal ? '没有可用的引擎' : engineLabel || '随音色来源' }}
+                {{
+                  isVcRole
+                    ? '没有支持声音转换的引擎'
+                    : isLocal
+                      ? '没有可用的引擎'
+                      : engineLabel || '随音色来源'
+                }}
               </span>
             </div>
 
@@ -198,7 +206,7 @@
             <button class="sh-btn is-ghost" @click="close">取消</button>
             <button
               class="sh-btn is-primary"
-              :disabled="!role || (isLocal && !engines.length) || busy"
+              :disabled="!role || ((isLocal || isVcRole) && !availableEngines.length) || busy"
               :title="selectedAssigned ? `${scopeOne}已有音色，点下会用它覆盖` : ''"
               @click="submit"
             >
@@ -289,12 +297,19 @@ const openRoles = computed(() => roleList.value.filter((item) => !assignedName(i
 const setRoles = computed(() => roleList.value.filter((item) => assignedName(item.key)))
 /** 选中的目标本来就有音色：按钮改说「覆盖」，让这一下不是无声替换。 */
 const selectedAssigned = computed(() => Boolean(role.value && assignedName(role.value)))
-const selectedName = computed(
+const selectedRole = computed(
   () =>
     roleList.value.find(
       /** @param {any} item */ (item) => item.key === role.value
-    )?.name || ''
+    ) || null
 )
+const isVcRole = computed(() => selectedRole.value?.mode === 'rvc')
+const availableEngines = computed(() =>
+  isVcRole.value
+    ? engineList.value.filter(/** @param {any} item */ (item) => item.can_vc)
+    : engineList.value
+)
+const selectedName = computed(() => selectedRole.value?.name || '')
 const selectionTarget = computed(() =>
   selectedName.value ? `「${selectedName.value}」` : `选中的${scopeLabel.value}`
 )
@@ -441,11 +456,17 @@ watch(
 )
 
 /** 换目标时跟到它原来的引擎：同一个音色在不同引擎上听感差别很大。
- *  但只要用户自己点过引擎，就以他选的为准——不再被目标切换覆盖。 */
+ *  但只要用户自己点过引擎，就以他选的为准——除非目标切到变声模式使当前引擎不可用。 */
 watch(role, (key) => {
-  if (engineTouched.value) return
+  const list = availableEngines.value
   const current = props.assignments[key]?.engine
-  if (props.engines.some(/** @param {any} item */ (item) => item.key === current)) engineKey.value = current
+  if (!engineTouched.value && list.some(/** @param {any} item */ (item) => item.key === current)) {
+    engineKey.value = current
+    return
+  }
+  if (!list.some(/** @param {any} item */ (item) => item.key === engineKey.value)) {
+    engineKey.value = list[0]?.key || ''
+  }
 })
 
 /**

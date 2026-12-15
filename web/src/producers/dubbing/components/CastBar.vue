@@ -73,6 +73,13 @@
               aria-label="变声引擎"
               @change="onVcEngine(role, $event)"
             >
+              <option
+                v-if="hasDisabledVcEngine"
+                :value="role.engine"
+                disabled
+              >
+                {{ role.engine }}（未启用）
+              </option>
               <option v-for="item in vcEngines" :key="item.key" :value="item.key">
                 {{ item.label }}
               </option>
@@ -190,10 +197,24 @@ const role = computed(
   () => roles.value.find((/** @type {any} */ item) => item.id === roleOpen.value) || null
 )
 
+/**
+ * 引擎能力统一以 `engine.capabilities` 为准，兼容清单/精简结构的扁平布尔。
+ *
+ * @param {any} engine
+ */
+function canVc(engine) {
+  return Boolean(engine?.capabilities?.voice_conversion ?? engine?.can_vc)
+}
+
+/** @param {any} engine */
+function usesReferenceAudio(engine) {
+  return Boolean(engine?.capabilities?.reference_audio ?? engine?.uses_reference_audio)
+}
+
 /** 已启用且声明了声音转换能力的引擎（数据驱动，不写具体引擎名）。 */
 const vcEngines = computed(() =>
   (hostStore.engines || []).filter(
-    (/** @type {any} */ item) => item.enabled && item.can_vc
+    (/** @type {any} */ item) => item.enabled !== false && canVc(item)
   )
 )
 
@@ -210,7 +231,13 @@ const activeVcEngine = computed(() => {
 })
 
 /** 零样本变声引擎（如 CosyVoice3）直接复用音色库本地样例，不走平台清单下拉。 */
-const isRefVc = computed(() => Boolean(activeVcEngine.value?.uses_reference_audio))
+const isRefVc = computed(() => usesReferenceAudio(activeVcEngine.value))
+
+/** 角色上存的变声引擎目前未启用：在下拉里保留一条只读占位，避免出现空白选中态。 */
+const hasDisabledVcEngine = computed(() => {
+  const key = String(role.value?.engine || '')
+  return Boolean(key) && !vcEngines.value.some((/** @type {any} */ item) => item.key === key)
+})
 
 const voiceGroups = computed(() => {
   const groups = new Map()
@@ -240,11 +267,18 @@ function modeLabel(mode) {
 
 /** @param {any} role */
 async function loadVoices(role) {
+  const engineKey = String(role?.engine || activeVcEngine.value?.key || '')
+  if (!engineKey) {
+    vcVoices.value = []
+    vcReason.value = '请先在「引擎」页启用一台支持声音转换的引擎'
+    vcLoading.value = false
+    return
+  }
   const seq = ++vcLoadSeq
   vcLoading.value = true
   vcReason.value = ''
   try {
-    const data = await engineVoices(String(role?.engine || 'rvc'))
+    const data = await engineVoices(engineKey)
     if (seq !== vcLoadSeq) return
     vcVoices.value = data?.items || []
     vcReason.value = data?.ok ? '' : String(data?.reason || '')
@@ -292,7 +326,7 @@ function voiceLabel(role) {
 function openRole(role, event) {
   roleAnchor.value = event.currentTarget
   roleOpen.value = roleOpen.value === role.id ? '' : role.id
-  if (role.mode === 'rvc' && !vcEngineOf(String(role.engine || ''))?.uses_reference_audio) {
+  if (role.mode === 'rvc' && !usesReferenceAudio(vcEngineOf(String(role.engine || '')))) {
     void loadVoices(role)
   }
 }
@@ -319,7 +353,7 @@ async function onMode(role, value) {
   if (
     mode === 'rvc' &&
     updated &&
-    !vcEngineOf(String(updated.engine || ''))?.uses_reference_audio
+    !usesReferenceAudio(vcEngineOf(String(updated.engine || '')))
   ) {
     void loadVoices(updated)
   }
@@ -331,7 +365,7 @@ async function onVcEngine(role, event) {
   const engine = String(target?.value || '')
   if (!engine || engine === role.engine) return
   const updated = await patchRole(role, { engine })
-  if (updated && !vcEngineOf(engine)?.uses_reference_audio) {
+  if (updated && !usesReferenceAudio(vcEngineOf(engine))) {
     void loadVoices(updated)
   } else {
     vcVoices.value = []

@@ -1610,6 +1610,11 @@ class TestVoiceConversion:
     def _service(self, tmp_path: Path) -> DubbingService:
         return DubbingService(tmp_path / "svc", DubbingSettings())
 
+    @pytest.fixture(autouse=True)
+    def _no_live_engines(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """开发机可能真开着 audio.cpp 实例；这批用例只校验候选次序，不依赖运行态。"""
+        monkeypatch.setattr("app.usecase.engines.live_engine_keys", lambda *args: {})
+
     def test_rvc_role_converts_the_cue_and_reuses_it(
         self, tmp_path: Path, ffmpeg_ready: None, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1802,6 +1807,27 @@ class TestVoiceConversion:
         assert rebound["engine"] == "cosyvoice3"
         assert rebound["voice_id"] == "v-local-2"
         assert rebound["sample_mode"] == "emotion"
+
+    def test_vc_mode_defaults_to_enabled_vc_engine_over_disabled_rvc(
+        self, tmp_path: Path, ffmpeg_ready: None, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """只启用了 CosyVoice3、未启用 RVC 时，切到变声自动选中 CosyVoice3。"""
+        from app.engines.registry import list_engines
+        from app.usecase import engines as engines_usecase
+
+        cosy = list_engines()["cosyvoice3"]
+        monkeypatch.setattr(engines_usecase, "active_engines", lambda: {"cosyvoice3": cosy})
+        monkeypatch.setattr(engines_usecase, "live_engine_keys", lambda: set())
+
+        service = self._service(tmp_path)
+        source = make_tone(tmp_path / "source.wav", 1.0)
+        detail = service.create(name="已启用变声引擎", upload=source, suffix=".wav")
+        project_id = detail["project"]["id"]
+        role = detail["roles"][0]
+
+        vc_role = service.update_role(project_id, role["id"], {"mode": "rvc"})
+        assert vc_role["mode"] == "rvc"
+        assert vc_role["engine"] == "cosyvoice3"
 
 
 def make_video(path: Path, seconds: float) -> Path:

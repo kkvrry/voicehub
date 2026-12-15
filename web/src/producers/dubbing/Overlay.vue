@@ -37,12 +37,17 @@ const busy = ref(false)
 
 const voiceName = computed(() => voice.value?.shown_name || voice.value?.name || '')
 
-/** 可选引擎：由这条音色的 `engines` 声明，名称取宿主下发的引擎表。 */
+/** @param {any} engine */
+function canVc(engine) {
+  return Boolean(engine?.capabilities?.voice_conversion ?? engine?.can_vc)
+}
+
+/** 可选引擎：由这条音色的 `engines` 声明，名称与能力取宿主下发的引擎表。 */
 const engines = computed(() => {
   const list = Array.isArray(voice.value?.engines) ? voice.value.engines : []
   return list.map((/** @type {string} */ key) => {
     const known = (hostStore.engines || []).find((/** @type {any} */ item) => item.key === key)
-    return { key, label: known?.label || key }
+    return { key, label: known?.label || key, can_vc: canVc(known) }
   })
 })
 
@@ -110,7 +115,7 @@ async function submit(payload) {
     const selectedEngine = (hostStore.engines || []).find(
       (/** @type {any} */ item) => item.key === payload.engine
     )
-    if (!selectedEngine?.can_vc) {
+    if (!canVc(selectedEngine)) {
       say(
         `「${role.name}」当前为变声模式，${selectedEngine?.label || payload.engine} 不支持声音转换；请改选支持声音转换的引擎，或先将处理方式改回「配音」。`,
         { kind: 'warn' }

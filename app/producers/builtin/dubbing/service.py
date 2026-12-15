@@ -1690,23 +1690,41 @@ class DubbingService(_TranscribeMixin, _SynthMixin, _MixMixin):
         return keys[0] if keys else ""
 
     def _vc_engine_key(self) -> str:
-        """变声用的引擎：优先 ``rvc``，否则第一台声明了 ``voice_conversion`` 的。
+        """变声用的引擎：优先从已启用引擎里挑声明了 ``voice_conversion`` 的。
 
         变声不是 TTS，不能随手挑一台念文本的引擎——它拿到的是音频，不是文字。
+        已启用引擎里没有变声引擎时，再回落到已发现插件里声明了该能力的引擎
+        （优先专用变声引擎，不硬编码具体引擎名）。
         """
         try:
             from app.engines.registry import list_engines
+            from app.usecase.engines import active_engines, live_engine_keys
 
-            engines = list_engines()
+            active = active_engines()
+            all_engines = list_engines()
+            live = live_engine_keys()
         except Exception:  # noqa: BLE001 - 插件坏了不该让保存角色也失败
-            return "rvc"
-        preferred = engines.get("rvc")
-        if preferred is not None and preferred.capabilities().voice_conversion:
-            return preferred.key
-        for key, engine in sorted(engines.items()):
-            if engine.capabilities().voice_conversion:
-                return key
-        return "rvc"
+            return ""
+
+        def pick(pool: dict[str, Any]) -> str:
+            candidates = [
+                (key, engine)
+                for key, engine in sorted(pool.items())
+                if engine.capabilities().voice_conversion
+            ]
+            if not candidates:
+                return ""
+            # 优先正在运行的，再优先专用变声引擎（无需参考音频），其余按 key 稳定排序。
+            candidates.sort(
+                key=lambda item: (
+                    0 if item[0] in live else 1,
+                    0 if not item[1].capabilities().reference_audio else 1,
+                    item[0],
+                )
+            )
+            return candidates[0][0]
+
+        return pick(active) or pick(all_engines)
 
     def _is_vc_engine(self, key: str) -> bool:
         """这台引擎是不是变声引擎（插件卸载后返回 False）。"""
