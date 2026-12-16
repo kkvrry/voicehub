@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from app.engines.base import vc_model_id
 from app.infra.atomic import write_json
 from app.infra.loghub import CHANNEL
 from app.infra.process import CREATE_NO_WINDOW, guard_child
@@ -831,15 +832,29 @@ class RuntimeService:
         folder = catalog.package_dir(self.models_root(), package) if package else None
         if folder is not None and folder.is_dir():
             family = catalog.family(item.family, self.root)
+            tasks = [str(value) for value in (family.get("tasks") or [])] or ["tts"]
+            mode = MODE_OVERRIDES.get(item.family, "offline")
             models.append(
                 {
                     "id": item.model,
                     "family": item.family,
-                    "task": str((family.get("tasks") or ["tts"])[0]),
-                    "mode": MODE_OVERRIDES.get(item.family, "offline"),
+                    "task": tasks[0],
+                    "mode": mode,
                     "path": str(folder),
                 }
             )
+            # 同一权重按任务各挂一条：主条目是 TTS 时，变声必须另有一条 task=vc
+            # 的模型（/v1/tasks/run 按条目任务的处理器走，主条目会按 TTS 校验正文）。
+            if tasks[0] != "vc" and "vc" in tasks:
+                models.append(
+                    {
+                        "id": vc_model_id(item.model),
+                        "family": item.family,
+                        "task": "vc",
+                        "mode": mode,
+                        "path": str(folder),
+                    }
+                )
         payload = {
             "host": "127.0.0.1",
             "port": item.port,

@@ -372,6 +372,8 @@ POST /api/v1/synthesize
 
 `extra` 的边界：`SynthesizeIn` 在入口拒绝 `text` / `voice_id` / `emotion` / `format` 作为 `extra` 键（422 `invalid_request`）。这四项已由顶层显式承载；`as_values()` 末尾的 `update(extra)` 只留给 `reference_audio` / `reference_text` 这类覆盖口（见 `usecase/reference.py`）以及变声引擎（`voice_conversion=True`）的 `source_audio` 源音频路径，不能让 `extra` 变成第二份正文或音色。
 
+CosyVoice3 变声打 audio.cpp 的 `POST /v1/tasks/run`，`model` 发「主模型 id + `-vc`」：audio.cpp 按实例 `models` 条目的 `task` 选处理器，同一权重必须另注册一条 `task=vc` 的条目；插件托管的 audio.cpp 实例在生成配置时自动写入，重启实例后生效。
+
 ## 6. 并发与限流
 
 三个数分工：

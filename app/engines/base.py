@@ -51,6 +51,7 @@ __all__ = [
     "KIND_LOCAL",
     "ORPHAN_LABEL",
     "SECTION_LABELS",
+    "VC_MODEL_SUFFIX",
     "Capabilities",
     "CloneRequest",
     "EngineError",
@@ -67,7 +68,12 @@ __all__ = [
     "param_label",
     "supported_language_codes",
     "ui_hints",
+    "vc_model_id",
 ]
+
+#: audio.cpp 允许同一权重在实例里按任务各注册一条模型：同一模型的主条目（TTS 等）
+#: 之外再挂一条 ``task=vc`` 的变声条目，id 用主模型 id 加这个后缀（见 ``vc_model_id``）。
+VC_MODEL_SUFFIX = "-vc"
 
 #: 规范参数的中文名（唯一产地是 ``domain.request_spec``）。插件报"这次哪几项没落点"
 #: 时用它，免得每个插件再抄一份中文名。
@@ -86,6 +92,11 @@ DUAL_EXPRESSION_NOTE = (
 def param_label(key: str) -> str:
     """规范参数的界面名；不属于规范的键原样返回。"""
     return _SPEC_LABELS.get(key, key)
+
+
+def vc_model_id(model: str) -> str:
+    """同一模型的主条目之外的变声条目 id（audio.cpp 实例需注册 task=vc 的同名条目）。"""
+    return f"{model}{VC_MODEL_SUFFIX}"
 
 
 #: 语言代码 → 界面说法。唯一产地在 ``domain.models.LANGUAGE_CHOICES``；

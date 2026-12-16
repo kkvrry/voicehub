@@ -482,6 +482,42 @@ def test_config_includes_installed_model(
     assert payload["models"][0]["path"] == str(catalog.package_dir(service.models_dir, package))
 
 
+def test_config_registers_vc_companion_entry(
+    service: rt.RuntimeService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """主条目是 TTS 且家族支持 vc：同一实例配置里另挂 task=vc 的变声条目。"""
+    _enable_engine("cosyvoice3", base_url="http://127.0.0.1:18092", model="cosyvoice3")
+    _fake_exe(service)
+    package = _materialize(service.models_dir, "cosyvoice3")
+    monkeypatch.setattr(rt.ProcessPool, "spawn", lambda self, exe, config, env=None: (_Proc(), io.BytesIO()))
+    monkeypatch.setattr(rt.ProcessPool, "wait_ready", lambda self, port, timeout=10.0: True)
+    monkeypatch.setattr(rt.ProcessPool, "owned", lambda self, port: True)
+    service.start(18092)
+    payload = json.loads(service.pool.config_path(18092).read_text(encoding="utf-8"))
+    rows = {row["id"]: row for row in payload["models"]}
+    assert set(rows) == {"cosyvoice3", "cosyvoice3-vc"}
+    assert rows["cosyvoice3"]["task"] == "tts"
+    assert rows["cosyvoice3-vc"]["task"] == "vc"
+    assert rows["cosyvoice3-vc"]["family"] == "cosyvoice3"
+    assert rows["cosyvoice3-vc"]["path"] == str(catalog.package_dir(service.models_dir, package))
+
+
+def test_config_does_not_duplicate_vc_primary(
+    service: rt.RuntimeService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """主任务本身就是 vc 的家族（RVC）只写一条，不再追加 -vc 条。"""
+    _enable_engine("rvc", base_url="http://127.0.0.1:18105", model="rvc")
+    _fake_exe(service)
+    _materialize(service.models_dir, "rvc")
+    monkeypatch.setattr(rt.ProcessPool, "spawn", lambda self, exe, config, env=None: (_Proc(), io.BytesIO()))
+    monkeypatch.setattr(rt.ProcessPool, "wait_ready", lambda self, port, timeout=10.0: True)
+    monkeypatch.setattr(rt.ProcessPool, "owned", lambda self, port: True)
+    service.start(18105)
+    payload = json.loads(service.pool.config_path(18105).read_text(encoding="utf-8"))
+    assert [row["id"] for row in payload["models"]] == ["rvc"]
+    assert payload["models"][0]["task"] == "vc"
+
+
 def test_sense_asr_starts_in_streaming_mode(
     service: rt.RuntimeService, monkeypatch: pytest.MonkeyPatch
 ) -> None:

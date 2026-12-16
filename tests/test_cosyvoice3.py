@@ -595,7 +595,7 @@ class TestVoiceConversion:
         call = fake_http.calls[0]
         assert call["path"] == "/v1/tasks/run"
         assert call["json"] == {
-            "model": "cosyvoice3",
+            "model": "cosyvoice3-vc",
             "task": "vc",
             "request": {
                 "audio": str(src),
@@ -607,6 +607,22 @@ class TestVoiceConversion:
         joined = " ".join(result.notes)
         assert "seed=42" in joined
         assert "情绪" in joined
+
+    def test_vc_unknown_model_id_explains_task_vc_entry(
+        self, fake_http, tmp_path: pathlib.Path
+    ) -> None:
+        src = tmp_path / "source.wav"
+        src.write_bytes(_wav(512))
+        fake_http.response = _FakeResponse(
+            status_code=400,
+            content_type="application/json",
+            json_body={"error": {"message": "unknown model id: cosyvoice3-vc"}},
+        )
+        req = SynthesisRequest(
+            text="", voice_id="v1", reference_audio=_REF, extra={"source_audio": str(src)}
+        )
+        with pytest.raises(EngineError, match=r"task=vc.*cosyvoice3-vc"):
+            asyncio.run(_engine().synthesize(_cfg(), req))
 
     def test_vc_missing_source_or_reference_is_refused(self, tmp_path: pathlib.Path) -> None:
         ghost = str(tmp_path / "missing.wav")

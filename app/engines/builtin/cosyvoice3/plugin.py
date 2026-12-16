@@ -66,6 +66,7 @@ from app.engines.base import (
     SynthesisResult,
     SynthesisSpec,
     param_label,
+    vc_model_id,
 )
 from app.engines.builtin.cosyvoice3 import client
 from app.engines.builtin.cosyvoice3.settings import CosyVoice3Settings
@@ -106,7 +107,10 @@ MAPPING = EngineMapping(
     cautions=(
         "模板由插件按输入选：有引导指令走 instruct、开了跨语种走 cross_lingual、否则 zero_shot。",
         "种子省略时引擎用定值 1986；要每次不同必须由插件抽样发送。",
-        "提供 source_audio 时走 /v1/tasks/run（task=vc）零样本声音转换（需 audio.cpp 0.9.8+），忽略文本与指令。",
+        (
+            "提供 source_audio 时走 /v1/tasks/run（task=vc）零样本声音转换（需 audio.cpp 0.9.8+），"
+            "实例须另注册 task=vc 的同权重条目（模型 id 为「主模型 id + -vc」），忽略文本与指令。"
+        ),
     ),
 )
 
@@ -672,7 +676,7 @@ class CosyVoice3Engine(EnginePlugin):
         seed, seed_note = resolve_seed(raw_seed if _provided(raw_seed) else cfg.seed)
 
         body: dict[str, Any] = {
-            "model": cfg.model,
+            "model": vc_model_id(cfg.model),
             "task": "vc",
             "request": {
                 "audio": str(source),
@@ -699,7 +703,17 @@ class CosyVoice3Engine(EnginePlugin):
         assert isinstance(cfg, CosyVoice3Settings)
         if str(req.extra.get("source_audio") or "").strip():
             body, notes = self.build_vc_body_with_notes(cfg, req)
-            result = await client.convert(cfg, body, label=self.label)
+            try:
+                result = await client.convert(cfg, body, label=self.label)
+            except EngineError as exc:
+                model = body["model"]
+                if "unknown model id" in str(exc) and model in str(exc):
+                    raise EngineError(
+                        f"CosyVoice3 变声需要实例里有一条 task=vc 的模型「{model}」："
+                        "插件托管的实例会自动写入，重启该实例后再试；"
+                        "外部服务请在同一实例里补上这条模型。"
+                    ) from exc
+                raise
         else:
             body, notes = self.build_body_with_notes(cfg, req)
             result = await client.synthesize(cfg, body, label=self.label)
