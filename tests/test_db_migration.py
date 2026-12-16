@@ -99,6 +99,43 @@ class TestMigrations:
         HubDB(path)
         assert "origin_id" in _columns(path, "voices")
 
+    def test_legacy_dialect_labels_move_to_province_names(self, tmp_path: Path):
+        """存量方言标签按省名统一：描述/标签改写，语言字段从旧说法归到方言码。"""
+        path = tmp_path / "hub.db"
+        HubDB(path)
+        conn = sqlite3.connect(str(path))
+        conn.execute(
+            "INSERT INTO voices (id, source, name, language, tags, description)"
+            " VALUES ('v1', 'local', '年', '成都话', '[\"成都话\", \"慵懒\"]', '（成都话配音）')"
+        )
+        conn.execute(
+            "INSERT INTO voices (id, source, name, language, tags, description)"
+            " VALUES ('v2', 'local', '令', '西安话', '[\"戏谑\"]', '（西安话配音）')"
+        )
+        conn.execute(
+            "INSERT INTO samples (voice_id, file, tags) VALUES ('v1', 'a.wav', '[\"郑州话\"]')"
+        )
+        conn.execute("PRAGMA user_version = 2")
+        conn.commit()
+        conn.close()
+
+        HubDB(path)
+        conn = sqlite3.connect(str(path))
+        try:
+            rows = conn.execute(
+                "SELECT id, language, tags, description FROM voices ORDER BY id"
+            ).fetchall()
+            sample_tags = conn.execute("SELECT tags FROM samples").fetchone()[0]
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+        finally:
+            conn.close()
+        assert rows == [
+            ("v1", "cmn-cd", '["四川话", "慵懒"]', "（四川话配音）"),
+            ("v2", "cmn-xa", '["戏谑"]', "（陕西话配音）"),
+        ]
+        assert sample_tags == '["河南话"]'
+        assert version == 3
+
     def test_origin_backfill_asks_for_one_rescan(self, tmp_path: Path):
         """补列时把本地行的扫描指纹清掉：不清就整条复用旧行，sidecar 里的归属读不回来。
 

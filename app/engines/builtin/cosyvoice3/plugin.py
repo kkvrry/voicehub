@@ -72,6 +72,7 @@ from app.engines.builtin.cosyvoice3 import client
 from app.engines.builtin.cosyvoice3.settings import CosyVoice3Settings
 from app.engines.mapping import EngineMapping, ParamMapping, apply_mapping
 from app.engines.seed import resolve_seed as _resolve_seed
+from app.engines.traits import detect_language
 from app.infra.loghub import CHANNEL
 
 __all__ = ["MAPPING", "RANDOM_SEED", "TEMPLATES", "CosyVoice3Engine", "resolve_seed"]
@@ -202,9 +203,6 @@ _LANGUAGE_INSTRUCTIONS: dict[str, str] = {
     "nan-qz": "用泉州话说这句话。",
     "hsn-cs": "用长沙话说这句话。",
 }
-
-#: 语言那一格可能收到代码（``cmn-cd``）或界面说法（``成都话``）：两者都认。
-_LANGUAGE_BY_LABEL: dict[str, str] = {label: code for code, label in LANGUAGE_CHOICES}
 
 #: 方言代码 → 界面说法（能力表与 ``dialects`` 用）。
 _DIALECT_LABELS: tuple[str, ...] = tuple(
@@ -553,7 +551,8 @@ class CosyVoice3Engine(EnginePlugin):
                 engine="cosyvoice3",
             )
         raw_language = str(values.get("language") or "").strip()
-        language = _LANGUAGE_BY_LABEL.get(raw_language, raw_language)
+        # 代码、省名说法与旧城市别名（成都话 / 西安话）都按统一词表归到方言码。
+        language = detect_language(raw_language) or raw_language
         parts: list[str] = []
         dialect = _LANGUAGE_INSTRUCTIONS.get(language, "")
         if dialect:

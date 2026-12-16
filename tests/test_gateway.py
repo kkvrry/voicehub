@@ -981,7 +981,7 @@ def test_an_unsupported_language_is_dropped_not_sent():
     assert "language" not in settled.extra
     code, message = notes[0]
     assert code == "language_ignored"
-    assert "西安话" in message and "按不指定" in message
+    assert "陕西话" in message and "按不指定" in message
 
 
 def test_a_supported_language_is_left_alone():
@@ -995,7 +995,7 @@ def test_a_supported_language_is_left_alone():
 
 def test_a_language_outside_the_shared_table_is_left_to_the_plugin():
     """统一词表不收的代码不替引擎关门：600+ 语言的引擎可能认得它。"""
-    request = _param_request(language="th")
+    request = _param_request(language="eo")
     settled, notes = _settle_language(FakeLanguageEngine(), request)
     assert settled is request
     assert notes == ()

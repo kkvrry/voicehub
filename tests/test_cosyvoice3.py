@@ -199,7 +199,8 @@ class TestCapabilities:
         for code in ("zh", "yue", "cmn-cd", "cmn-xa", "wuu-sz", "nan-qz", "en", "ja"):
             assert code in caps.languages
         assert "粤语" in caps.dialects
-        assert "成都话" in caps.dialects
+        assert "四川话" in caps.dialects
+        assert "陕西话" in caps.dialects
 
     def test_single_concurrency(self):
         assert _engine().capabilities().max_concurrency == 1
@@ -345,8 +346,13 @@ class TestBody:
         assert body["options"]["instruct"] == "用四川话说这句话。"
 
     def test_a_dialect_label_is_accepted_too(self):
-        body = _engine().build_body(_cfg(), _req(extra={"language": "成都话"}))
-        assert body["options"]["instruct"] == "用四川话说这句话。"
+        # 界面用省名说法；旧城市写法作为别名仍认，归到同一个方言点。
+        for label in ("四川话", "成都话"):
+            body = _engine().build_body(_cfg(), _req(extra={"language": label}))
+            assert body["options"]["instruct"] == "用四川话说这句话。", label
+        for label in ("陕西话", "西安话"):
+            body = _engine().build_body(_cfg(), _req(extra={"language": label}))
+            assert body["options"]["instruct"] == "用西安话说这句话。", label
 
     def test_mandarin_adds_no_instruction(self):
         body = _engine().build_body(_cfg(), _req(extra={"language": "zh"}))

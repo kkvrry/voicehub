@@ -22,7 +22,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from app.domain.models import SOURCE_LOCAL, Sample, Voice
+from app.domain.models import LEGACY_DIALECT_LABELS, SOURCE_LOCAL, Sample, Voice
 from app.infra.sqlite import connect as sqlite_connect
 
 __all__ = ["UNCATEGORIZED", "HubDB", "path_key"]
@@ -113,7 +113,8 @@ _MIGRATIONS: tuple[tuple[str, str, str], ...] = (
 
 #: 平台样例统一入库后的库版本号（存在 SQLite 内置 ``PRAGMA user_version``，不新建表）。
 #: 老库（version < 2）若已有 ``folder = ''`` 的平台行，启动时触发一次后台同步把磁盘样例入库。
-_SCHEMA_VERSION = 2
+#: version 3：存量方言标签改成省名通用说法（语言字段归到方言码）。
+_SCHEMA_VERSION = 3
 
 #: 「这条本地行不是一条独立的本地音色，而是某条平台音色的样例目录」。
 #:
@@ -426,6 +427,25 @@ def _filters(
     return sql, args
 
 
+def _migrate_dialect_labels(conn: sqlite3.Connection) -> None:
+    """存量方言标签按省名通用说法更新（声音描述 / 标签），语言字段归到方言码。"""
+    for city, province, code in LEGACY_DIALECT_LABELS:
+        for table, column in (
+            ("voices", "description"),
+            ("voices", "tags"),
+            ("samples", "tags"),
+        ):
+            conn.execute(
+                f'UPDATE "{table}" SET "{column}" = replace("{column}", ?, ?)'
+                f' WHERE "{column}" LIKE ?',
+                (city, province, f"%{city}%"),
+            )
+        conn.execute(
+            "UPDATE voices SET language = ? WHERE language IN (?, ?)",
+            (code, city, province),
+        )
+
+
 class HubDB:
     """``hub.db`` 的唯一入口。线程安全靠**每操作一连接**（SQLite 的 WAL 够本机用）。"""
 
@@ -468,6 +488,8 @@ class HubDB:
             ).fetchone()
             if has_unsynced_platform is not None:
                 rebuild = True
+            if version < 3:
+                _migrate_dialect_labels(conn)
             conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
         return rebuild
 

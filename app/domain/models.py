@@ -21,6 +21,7 @@ __all__ = [
     "GENDER_CHOICES",
     "LANGUAGES",
     "LANGUAGE_CHOICES",
+    "LEGACY_DIALECT_LABELS",
     "SOURCE_LOCAL",
     "TIMBRES",
     "TIMBRE_CHOICES",
@@ -251,6 +252,14 @@ AGES: tuple[str, ...] = tuple(value for value, _ in AGE_CHOICES)
 
 #: 语言的合法取值。只用于渲染候选与筛选，不参与校验（认不出即空串）。
 LANGUAGES: tuple[str, ...] = tuple(value for value, _ in LANGUAGE_CHOICES)
+
+#: 旧城市方言标签 → ``(省名通用说法, 方言码)``：存量音色描述/标签改写用省名，
+#: 语言字段归到方言码；新写库与界面显示只认 :data:`LANGUAGE_CHOICES`。
+LEGACY_DIALECT_LABELS: tuple[tuple[str, str, str], ...] = (
+    ("成都话", "四川话", "cmn-cd"),
+    ("西安话", "陕西话", "cmn-xa"),
+    ("郑州话", "河南话", "cmn-zz"),
+)
 
 #: 情绪的合法取值。"自动补值"层用它判断主样例的情绪候选（文件名剩余段可能不是情绪）。
 EMOTIONS: tuple[str, ...] = tuple(value for value, _ in EMOTION_CHOICES)
