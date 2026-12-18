@@ -622,6 +622,219 @@ def test_batch_assigns_the_narrator(client, seed_platform_voice, monkeypatch) ->
     assert data["detail"]["voices"]["旁白"]["voice_id"] == voice.id
 
 
+def test_batch_design_failure_reports_the_real_reason(client, monkeypatch) -> None:
+    """设计音色全部跳过时把逐项原因带出来，不能只说「角色可能已被指定」。"""
+    from app.engines.base import EngineError
+    from app.producers.builtin.audiobook import voice_ops
+    from app.producers.builtin.audiobook.assist import voice_assign as voice_assign_task
+
+    monkeypatch.setattr(
+        voice_assign_task,
+        "engine_caps",
+        lambda: {"minimax": {"ready": True, "reference": True, "design": True}},
+    )
+
+    async def refuse(*args, **kwargs):
+        raise EngineError("音色描述至少 3 个字：一句话说清音色。")
+
+    monkeypatch.setattr(voice_ops.engines_uc, "clone_voice", refuse)
+    created = client.post(
+        "/api/v1/producers/audiobook/projects", json={"name": "样书", "text": SAMPLE}
+    ).json()
+    base = f"/api/v1/producers/audiobook/projects/{created['id']}"
+    client.post(f"{base}/split", json={"pattern_key": "general"})
+    client.post(f"{base}/steps/sentences", json={})
+
+    response = client.put(
+        f"{base}/voices/batch",
+        json={
+            "assignments": [
+                {
+                    "speaker": "旁白",
+                    "engine": "minimax",
+                    "voice_id": "",
+                    "mode": "design",
+                    "design_prompt": "短",
+                }
+            ],
+            "overwrite": True,
+        },
+    )
+
+    assert response.status_code == 400
+    message = response.json()["detail"]
+    assert message.startswith("没有可应用的分配：")
+    assert "「旁白」音色设计失败：音色描述至少 3 个字" in message
+
+
+def test_editing_design_description_updates_the_existing_voice(client, monkeypatch) -> None:
+    """改已指定设计音色的描述只写库字段：不向引擎重新设计、不新建音色。"""
+    from app.producers.builtin.audiobook import voice_ops
+    from app.producers.builtin.audiobook.assist import voice_assign as voice_assign_task
+
+    monkeypatch.setattr(
+        voice_assign_task,
+        "engine_caps",
+        lambda: {"breeze_tts": {"ready": True, "reference": True, "design": True}},
+    )
+    created = client.post(
+        "/api/v1/producers/audiobook/projects", json={"name": "样书", "text": SAMPLE}
+    ).json()
+    base = f"/api/v1/producers/audiobook/projects/{created['id']}"
+    client.post(f"{base}/split", json={"pattern_key": "general"})
+    client.post(f"{base}/steps/sentences", json={})
+
+    def design(prompt: str):
+        return client.put(
+            f"{base}/voices/batch",
+            json={
+                "assignments": [
+                    {
+                        "speaker": "旁白",
+                        "engine": "breeze_tts",
+                        "mode": "design",
+                        "design_prompt": prompt,
+                    }
+                ],
+                "overwrite": True,
+            },
+        )
+
+    first = design("低沉的老者。")
+    assert first.status_code == 200
+    voice_id = first.json()["rows"][0]["voice_id"]
+    library = client.app.state.library
+    old_rev = voice_assign_task.design_revision(library, voice_id)
+
+    async def refuse(*args, **kwargs):
+        raise AssertionError("改描述不应重新调用音色设计")
+
+    monkeypatch.setattr(voice_ops.engines_uc, "clone_voice", refuse)
+    second = design("低沉的年轻女子。")
+
+    assert second.status_code == 200, second.text
+    assert second.json()["rows"][0]["voice_id"] == voice_id
+    voice = library.get_voice(voice_id)
+    assert voice.payload["design_prompt"] == "低沉的年轻女子。"
+    assert voice.description == "低沉的年轻女子。"
+    assert voice_assign_task.design_revision(library, voice_id) != old_rev
+
+
+def test_editing_platform_saved_design_description_only_writes_the_field(
+    client, monkeypatch
+) -> None:
+    """平台已保存 id 的设计音色（BreezeTTS Cloud 那类）改描述只改库里那句，不联网设计。"""
+    from app.engines.base import VoiceMeta
+    from app.producers.builtin.audiobook import voice_ops
+    from app.producers.builtin.audiobook.assist import voice_assign as voice_assign_task
+
+    monkeypatch.setattr(
+        voice_assign_task,
+        "engine_caps",
+        lambda: {"minimax": {"ready": True, "reference": True, "design": True}},
+    )
+    library = client.app.state.library
+    voice = library.add_platform_voice(
+        "minimax",
+        VoiceMeta(id="VX_DESIGN", name="旁白 设计"),
+        payload={"design_prompt": "低沉的老者。", "voice_id": "VX_DESIGN"},
+    )
+    created = client.post(
+        "/api/v1/producers/audiobook/projects", json={"name": "样书", "text": SAMPLE}
+    ).json()
+    base = f"/api/v1/producers/audiobook/projects/{created['id']}"
+    client.post(f"{base}/split", json={"pattern_key": "general"})
+    client.post(f"{base}/steps/sentences", json={})
+    first = client.put(
+        f"{base}/voices/batch",
+        json={
+            "assignments": [
+                {
+                    "speaker": "旁白",
+                    "engine": "minimax",
+                    "voice_id": voice.id,
+                    "mode": "preset",
+                }
+            ],
+            "overwrite": True,
+        },
+    )
+    assert first.status_code == 200, first.text
+
+    async def refuse(*args, **kwargs):
+        raise AssertionError("改描述不应重新调用音色设计")
+
+    monkeypatch.setattr(voice_ops.engines_uc, "clone_voice", refuse)
+    second = client.put(
+        f"{base}/voices/batch",
+        json={
+            "assignments": [
+                {
+                    "speaker": "旁白",
+                    "engine": "minimax",
+                    "mode": "design",
+                    "design_prompt": "低沉的年轻女子。",
+                }
+            ],
+            "overwrite": True,
+        },
+    )
+
+    assert second.status_code == 200, second.text
+    assert second.json()["rows"][0]["voice_id"] == voice.id
+    assert library.get_voice(voice.id).payload["design_prompt"] == "低沉的年轻女子。"
+
+
+def test_editing_chapter_design_description_updates_the_existing_voice(client, monkeypatch) -> None:
+    """按章分配同理：改已有设计描述走写库，不重新设计。"""
+    from app.producers.builtin.audiobook import voice_ops
+    from app.producers.builtin.audiobook.assist import voice_assign as voice_assign_task
+
+    monkeypatch.setattr(
+        voice_assign_task,
+        "engine_caps",
+        lambda: {"breeze_tts": {"ready": True, "reference": True, "design": True}},
+    )
+    created = client.post(
+        "/api/v1/producers/audiobook/projects",
+        json={"name": "样书", "text": "第一章 甲\n他推门。\n\n第二章 乙\n天黑以后。\n"},
+    ).json()
+    base = f"/api/v1/producers/audiobook/projects/{created['id']}"
+    client.post(f"{base}/split", json={"pattern_key": "general"})
+    detail = client.post(f"{base}/steps/sentences", json={}).json()
+    chapter_id = detail["chapters"][0]["id"]
+
+    def design(prompt: str):
+        return client.put(
+            f"{base}/chapter-voices",
+            json={
+                "assignments": [
+                    {
+                        "chapter_id": chapter_id,
+                        "engine": "breeze_tts",
+                        "mode": "design",
+                        "design_prompt": prompt,
+                    }
+                ]
+            },
+        )
+
+    first = design("沉稳的男声。")
+    assert first.status_code == 200
+    voice_id = first.json()["rows"][0]["voice_id"]
+
+    async def refuse(*args, **kwargs):
+        raise AssertionError("改描述不应重新调用音色设计")
+
+    monkeypatch.setattr(voice_ops.engines_uc, "clone_voice", refuse)
+    second = design("清脆的少年声。")
+
+    assert second.status_code == 200, second.text
+    assert second.json()["rows"][0]["voice_id"] == voice_id
+    library = client.app.state.library
+    assert library.get_voice(voice_id).payload["design_prompt"] == "清脆的少年声。"
+
+
 def test_chapter_voices_apply_to_the_whole_book(
     client, seed_platform_voice, monkeypatch
 ) -> None:

@@ -29,6 +29,52 @@ def _resolve_library(service: AudiobookService, library: Any) -> Any:
     return library if library is not None else service.library
 
 
+def _edit_design_voice(
+    lib: Any,
+    current_voice_id: str,
+    engine: str,
+    design_prompt: str,
+    info: dict[str, Any],
+) -> Any:
+    """当前音色本来就是设计音色、且能落到目标引擎时，就地改描述（只写库）。
+
+    设计音色的描述不属于「重新设计一次」的引擎调用：它是库里这条音色的一个字段。
+    只在没有可复用的现有音色（原本不是设计音色、换了台用不了的引擎）时才新建。
+    """
+    if not current_voice_id or lib is None:
+        return None
+    try:
+        voice = lib.get_voice(current_voice_id)
+    except LibraryError:
+        return None
+    payload = getattr(voice, "payload", None) or {}
+    old_prompt = str(payload.get("design_prompt") or "").strip()
+    if not old_prompt:
+        return None
+    if engine not in voice_assign_task.allowed_engines(voice, info):
+        return None
+    if old_prompt == design_prompt:
+        return voice
+    return lib.update_voice(voice.id, {"description": design_prompt})
+
+
+def _unapplied_error(skipped: list[dict[str, str]], fallback: str) -> str:
+    """一条都没应用时把逐项跳过原因带出来，不只报一句笼统的可能原因。"""
+    details: list[str] = []
+    for item in skipped:
+        who = str(item.get("speaker") or item.get("chapter_id") or "").strip()
+        reason = str(item.get("reason") or "").strip()
+        if not reason:
+            continue
+        line = f"「{who}」{reason}" if who else reason
+        if line not in details:
+            details.append(line)
+    if not details:
+        return fallback
+    more = f"（另 {len(details) - 5} 项）" if len(details) > 5 else ""
+    return "没有可应用的分配：" + "；".join(details[:5]) + more
+
+
 def set_voice(
     service: AudiobookService,
     project_id: str,
@@ -102,6 +148,7 @@ async def apply_voices(
     overwrite = bool(body.get("overwrite"))
     lib = _resolve_library(service, library)
     speakers = service.store.speakers(project_id)
+    voice_map = service.store.voice_map(project_id)
     known = {str(item["speaker"]) for item in speakers}
     unassigned = {
         str(item["speaker"])
@@ -112,7 +159,7 @@ async def apply_voices(
     # ``row["speaker"] or 旁白`` 取音色，所以它同样是一条可指定的映射。
     if service.store.narration_rows(project_id) or not speakers:
         known.add(NARRATOR)
-        narrator = service.store.voice_map(project_id).get(NARRATOR) or {}
+        narrator = voice_map.get(NARRATOR) or {}
         if not str(narrator.get("voice_id") or "").strip():
             unassigned.add(NARRATOR)
     info = voice_assign_task.engine_caps()
@@ -148,16 +195,27 @@ async def apply_voices(
             if not design_prompt:
                 skipped.append({"speaker": speaker, "reason": "音色设计缺少描述。"})
                 continue
+            current_id = str((voice_map.get(speaker) or {}).get("voice_id") or "").strip()
             try:
-                meta = await engines_uc.clone_voice(
-                    lib,
-                    engine,
-                    CloneRequest(name=f"{speaker} 设计", design_prompt=design_prompt),
+                existing = _edit_design_voice(
+                    lib, current_id, engine, design_prompt, info
                 )
-            except Exception as exc:  # noqa: BLE001 - 单个角色失败不拖垮整批
-                skipped.append({"speaker": speaker, "reason": f"音色设计失败：{exc}"})
+            except LibraryError as exc:
+                skipped.append({"speaker": speaker, "reason": f"音色描述修改失败：{exc}"})
                 continue
-            voice_id = platform_voice_id(engine, meta.id)
+            if existing is not None:
+                voice_id = existing.id
+            else:
+                try:
+                    meta = await engines_uc.clone_voice(
+                        lib,
+                        engine,
+                        CloneRequest(name=f"{speaker} 设计", design_prompt=design_prompt),
+                    )
+                except Exception as exc:  # noqa: BLE001 - 单个角色失败不拖垮整批
+                    skipped.append({"speaker": speaker, "reason": f"音色设计失败：{exc}"})
+                    continue
+                voice_id = platform_voice_id(engine, meta.id)
         elif not voice_id:
             skipped.append({"speaker": speaker, "reason": "缺少音色。"})
             continue
@@ -180,7 +238,11 @@ async def apply_voices(
             }
         )
     if not rows:
-        raise ProducerError("没有可应用的分配：角色可能已被指定，或音色已不在库中。")
+        raise ProducerError(
+            _unapplied_error(
+                skipped, "没有可应用的分配：角色可能已被指定，或音色已不在库中。"
+            )
+        )
     changed = service.store.set_voices(project_id, rows)
     service.store.invalidate_speakers(project_id, changed)
     CHANNEL.info(
@@ -223,6 +285,7 @@ async def apply_chapter_voices(
         raise ProducerError("一次最多应用 500 章。")
     lib = _resolve_library(service, library)
     chapters = {str(item["id"]): item for item in service.store.chapters(project_id)}
+    chapter_voice_map = service.store.chapter_voice_map(project_id)
     info = voice_assign_task.engine_caps()
     rows: list[dict[str, Any]] = []
     skipped: list[dict[str, str]] = []
@@ -254,18 +317,35 @@ async def apply_chapter_voices(
             if not design_prompt:
                 skipped.append({"chapter_id": chapter_id, "reason": "音色设计缺少描述。"})
                 continue
+            current_id = str(
+                (chapter_voice_map.get(chapter_id) or {}).get("voice_id") or ""
+            ).strip()
             try:
-                meta = await engines_uc.clone_voice(
-                    lib,
-                    engine,
-                    CloneRequest(
-                        name=f"{chapter['title']} 设计", design_prompt=design_prompt
-                    ),
+                existing = _edit_design_voice(
+                    lib, current_id, engine, design_prompt, info
                 )
-            except Exception as exc:  # noqa: BLE001 - 单章失败不拖垮整批
-                skipped.append({"chapter_id": chapter_id, "reason": f"音色设计失败：{exc}"})
+            except LibraryError as exc:
+                skipped.append(
+                    {"chapter_id": chapter_id, "reason": f"音色描述修改失败：{exc}"}
+                )
                 continue
-            voice_id = platform_voice_id(engine, meta.id)
+            if existing is not None:
+                voice_id = existing.id
+            else:
+                try:
+                    meta = await engines_uc.clone_voice(
+                        lib,
+                        engine,
+                        CloneRequest(
+                            name=f"{chapter['title']} 设计", design_prompt=design_prompt
+                        ),
+                    )
+                except Exception as exc:  # noqa: BLE001 - 单章失败不拖垮整批
+                    skipped.append(
+                        {"chapter_id": chapter_id, "reason": f"音色设计失败：{exc}"}
+                    )
+                    continue
+                voice_id = platform_voice_id(engine, meta.id)
         elif not voice_id:
             skipped.append({"chapter_id": chapter_id, "reason": "缺少音色。"})
             continue
@@ -287,7 +367,11 @@ async def apply_chapter_voices(
             }
         )
     if not rows:
-        raise ProducerError("没有可应用的分配：章节可能已不存在，或音色已不在库中。")
+        raise ProducerError(
+            _unapplied_error(
+                skipped, "没有可应用的分配：章节可能已不存在，或音色已不在库中。"
+            )
+        )
     changed = service.store.set_chapter_voices(project_id, rows)
     service.store.invalidate_chapters(project_id, changed)
     CHANNEL.info(
