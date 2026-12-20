@@ -71,8 +71,7 @@
           {{ pair[1] }}
         </option>
       </select>
-      <!-- 清除筛选紧挨着它要清的那一排：先清筛选，再决定看不看隐藏的。 -->
-      <ActionButton v-if="hasFilters" size="sm" @click="clearFilters">清除筛选</ActionButton>
+      <!-- 清除筛选收进顶栏搜索框的筛选键旁（图标只在有筛选时出现），这里不再占一颗文字按钮。 -->
       <!-- 开关用在「一开就多出一批」的地方；勾选框是另一种时代的控件 -->
       <label class="lib-switch">
         <ToggleSwitch v-model="store.showHidden" label="显示已隐藏" />
@@ -113,7 +112,6 @@ import { computed, watch } from 'vue'
 import { ChevronDown, ChevronUp, Loader2, Play } from 'lucide-vue-next'
 import { actions, store, visibleVoices, vocab } from '../store'
 import { useSettingsStore } from '../store/settings'
-import ActionButton from './ui/ActionButton.vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
 
 const settings = useSettingsStore()
@@ -135,11 +133,6 @@ const title = computed(() => {
   if (selection.kind === 'local') return selection.category || '本地音色'
   if (selection.kind === 'design') return '设计音色'
   return '全部音色'
-})
-
-const hasFilters = computed(() => {
-  const f = store.filters
-  return Boolean(f.q || f.gender || f.age || f.language || f.tag)
 })
 
 /** 能放进队列的那些：没有主样例的音色进了队列也只是空等。 */
@@ -173,15 +166,6 @@ async function pickTag(tag) {
 /** 「全部」= 不筛标签。已经是全部时什么都不做（免得白跑一次请求）。 */
 async function showAll() {
   if (!store.filters.tag) return
-  store.filters.tag = ''
-  await actions.loadVoices()
-}
-
-async function clearFilters() {
-  store.filters.q = ''
-  store.filters.gender = ''
-  store.filters.age = ''
-  store.filters.language = ''
   store.filters.tag = ''
   await actions.loadVoices()
 }

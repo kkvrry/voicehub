@@ -413,7 +413,7 @@ class CosyVoice3Engine(EnginePlugin):
             # 没有情绪枚举——情绪由插件翻成一句 instruct，那是"翻译"，
             # 不是原生支持。
             emotion_control=False,
-            # 长文本由服务端自己分块（``text_chunk_size`` 默认 600 字符，超出按句切、
+            # 长文本由服务端自己分块（插件默认下发 ``text_chunk_size=100``，超出按句切、
             # 逐段合成再拼），所以没有"发不出去"的上限；0 = 不拦。
             max_chars=0,
             # 本机单模型服务：并发只会让第二条排队。
@@ -621,8 +621,7 @@ class CosyVoice3Engine(EnginePlugin):
         # ---- 解码参数：设置里的默认值随请求落进 options ----
         options["top_k"] = int(cfg.top_k)
         options["num_inference_steps"] = int(cfg.num_inference_steps)
-        if int(cfg.text_chunk_size or 0) > 0:
-            options["text_chunk_size"] = int(cfg.text_chunk_size)
+        options["text_chunk_size"] = int(cfg.text_chunk_size)
 
         # ---- 种子：-1 = 随机（引擎的默认是定值 1986，必须由插件抽） ----
         raw_seed = values.get("seed")

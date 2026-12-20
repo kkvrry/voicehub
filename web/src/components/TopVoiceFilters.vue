@@ -17,6 +17,18 @@
       <span v-if="activeCount" class="top-filter-badge">{{ activeCount }}</span>
     </button>
 
+    <!-- 清除筛选收成一枚图标，紧跟在筛选键后面；有任一筛选（含搜索词）时才出现。 -->
+    <button
+      v-if="hasFilters"
+      type="button"
+      class="top-filter-btn"
+      title="清除筛选"
+      aria-label="清除筛选"
+      @click="clearFilters"
+    >
+      <ListX :size="15" :stroke-width="1.8" />
+    </button>
+
     <Popover :open="open" :anchor="anchorEl" :width="330" label="筛选音色" @close="open = false">
       <div class="vpop-head">
         筛选音色
@@ -128,10 +140,6 @@
         </div>
         <p v-else class="tf-empty">当前范围内还没有标签。</p>
       </section>
-
-      <button v-if="activeCount" type="button" class="vpop-clear" @click="clearFilters">
-        清除筛选
-      </button>
     </Popover>
   </div>
 </template>
@@ -139,7 +147,7 @@
 <script setup>
 // @ts-check
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ListFilter } from 'lucide-vue-next'
+import { ListFilter, ListX } from 'lucide-vue-next'
 import { actions, store, vocab } from '../store'
 import { useSettingsStore } from '../store/settings'
 import { comboFromEvent, recorder } from '../settings/keymap'
@@ -157,6 +165,12 @@ const activeCount = computed(
     Number(Boolean(store.filters.language)) +
     Number(Boolean(store.filters.tag))
 )
+
+/** 清除筛选的作用范围：属性筛选 + 搜索词（与原先筛选栏那颗按钮同一口径）。 */
+const hasFilters = computed(() => {
+  const f = store.filters
+  return Boolean(f.q || f.gender || f.age || f.language || f.tag)
+})
 
 /** 标题里带上键位：这枚按钮是面板唯一常驻的入口，快捷方式只能落在这儿才被发现。 */
 const title = computed(() => {
@@ -225,6 +239,7 @@ async function pickTag(value) {
 }
 
 async function clearFilters() {
+  store.filters.q = ''
   store.filters.gender = ''
   store.filters.age = ''
   store.filters.language = ''

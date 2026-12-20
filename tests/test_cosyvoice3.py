@@ -163,7 +163,7 @@ class TestSettings:
         # 引擎省略种子时用定值 1986，所以插件默认必须是"随机"才有差异。
         assert cfg.seed == -1
         assert cfg.cross_lingual is False
-        assert cfg.text_chunk_size == 0  # 0 = 用引擎默认 600
+        assert cfg.text_chunk_size == 100  # 默认分块 100 字（旧配置的 0 也按 100）
 
     def test_host_fills_in_a_missing_scheme(self):
         assert _cfg(base_url="127.0.0.1:18092").host == "http://127.0.0.1:18092"
@@ -244,9 +244,10 @@ class TestBody:
         assert body["options"]["top_k"] == 12
         assert body["options"]["num_inference_steps"] == 16
 
-    def test_text_chunk_size_is_omitted_when_zero(self):
+    def test_text_chunk_size_defaults_to_hundred(self):
         body = _engine().build_body(_cfg(), _req())
-        assert "text_chunk_size" not in body["options"]
+        assert body["options"]["text_chunk_size"] == 100
+        assert _cfg(text_chunk_size=0).text_chunk_size == 100
         assert (
             _engine().build_body(_cfg(text_chunk_size=300), _req())["options"]["text_chunk_size"]
             == 300

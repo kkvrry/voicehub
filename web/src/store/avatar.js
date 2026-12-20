@@ -44,41 +44,7 @@ function sourceLabel(source) {
   return store.avatarSources.find((item) => item.key === source)?.label || ''
 }
 
-/** 顶栏命令入口：先让用户选来源，再按当前列表补头像。 */
-export async function matchAvatars() {
-  if (store.avatarJob.running) return
-  const targets = avatarTargets()
-  if (!targets.length) {
-    say('当前列表里的音色都已有头像。')
-    return
-  }
-  try {
-    await ensureAvatarSources()
-  } catch (error) {
-    say(errorText(error), { kind: 'error' })
-    return
-  }
-  store.avatarMatch.total = targets.length
-  store.avatarMatch.source = ''
-  store.avatarMatch.open = true
-}
-
-export function closeAvatarMatch() {
-  store.avatarMatch.open = false
-}
-
-/** 弹层里的「开始匹配」：来源必选，不替用户挑。 */
-export async function startAvatarMatch() {
-  const source = store.avatarMatch.source
-  if (!source) {
-    say('先选择一个头像来源。', { kind: 'warn' })
-    return
-  }
-  const targets = avatarTargets()
-  store.avatarMatch.open = false
-  await generateAvatars(targets, source)
-}
-
+/** 串行补齐这批音色的头像（来源已由命令弹层选好；进度走全局 avatarJob）。 */
 /** @param {any[]} voices @param {string} source */
 export async function generateAvatars(voices, source) {
   if (store.avatarJob.running) return

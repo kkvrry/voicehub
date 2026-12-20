@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.engines.base import ui_hints
 
@@ -66,11 +66,21 @@ class CosyVoice3Settings(BaseModel):
         json_schema_extra=ui_hints("随机种子", group="生成", widget="number"),
     )
     text_chunk_size: int = Field(
-        default=0,
+        default=100,
         ge=0,
-        description="长文本每块最多多少个字符。0 = 用引擎默认（600）。",
+        description="长文本每块最多多少个字符；默认 100，超出按句切分后逐段合成再拼。0 按 100 处理。",
         json_schema_extra=ui_hints("分块字数", group="长文本", widget="number"),
     )
+
+    @field_validator("text_chunk_size", mode="before")
+    @classmethod
+    def _default_chunk(cls, value: object) -> int:
+        """旧配置里的 0 原意是「用引擎默认 600」；默认已改 100，按 100 处理。"""
+        try:
+            size = int(value)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return 100
+        return 100 if size <= 0 else size
     timeout: float = Field(
         default=600.0,
         gt=0,

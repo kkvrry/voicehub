@@ -18,6 +18,10 @@ const RETRY_MS = 1500
 /** 退避上限：服务没起时别每 1.5 秒撞一次，日志里全是连接失败。 */
 const RETRY_MAX_MS = 30_000
 
+/** 收到的新行先攒一小段再统一进 store：生成音频时一秒几十条，
+ *  每条各触发一次整表重渲染会把界面主线程占满（平板上输入框都点不响）。 */
+const FLUSH_MS = 100
+
 /** @type {EventSource | null} */
 let stream = null
 /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -25,6 +29,10 @@ let retryTimer
 let retryMs = RETRY_MS
 /** 读到的最大 `seq`：连接自己的游标，store 里那份 `cursor` 只是给界面看的同一个值。 */
 let lastSeq = 0
+/** @type {any[]} 待写进视图的行（见 FLUSH_MS）。 */
+let pending = []
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let flushTimer
 
 /** 增量统计：级别计数与来源表跟着 `lines` 同进同出。
  *
@@ -65,16 +73,30 @@ function tally(line, step) {
 
 /**
  * 收下一条，按 `seq` 去重——快照与流的重叠段、重连后重发的那一段都在这里被吃掉。
+ * 只入待写队列，到点由 `flush` 一次性写进 store（同一帧里合并成一次重渲染）。
  * @param {any} line
  */
 function claim(line) {
   const seq = Number(line?.seq) || 0
   if (seq && seq <= lastSeq) return
   if (seq) lastSeq = seq
+  pending.push(line)
+  if (!flushTimer) flushTimer = setTimeout(flush, FLUSH_MS)
+}
+
+/** 把攒下的行一次写进视图；环形超出部分同步扣统计。 */
+function flush() {
+  clearTimeout(flushTimer)
+  flushTimer = undefined
+  if (!pending.length) return
+  const batch = pending
+  pending = []
   /** @type {any[]} */
   const lines = store.logs.lines
-  lines.push(line)
-  tally(line, 1)
+  for (const line of batch) {
+    lines.push(line)
+    tally(line, 1)
+  }
   if (lines.length > KEEP) {
     // 环转过一圈：被挤掉的是最旧的那些，统计跟着减，角标才不会只涨不落。
     for (const gone of lines.splice(0, lines.length - KEEP)) tally(gone, -1)
@@ -144,6 +166,10 @@ export function openLogs() {
 /** 清屏只清视图：库里与文件里仍是全量。把"我暂时不想看"做成"删掉历史"
  *  是这一块最容易犯、也最没法挽回的误删。游标不动，新行照旧接得上。 */
 export function clearLogs() {
+  // 还没写进视图的那批也一起丢掉：否则清屏后它们又冒出来。
+  clearTimeout(flushTimer)
+  flushTimer = undefined
+  pending = []
   store.logs.lines.splice(0)
   stats.total = 0
   stats.warning = 0

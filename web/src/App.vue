@@ -82,7 +82,7 @@
     </template>
   </AppChrome>
 
-  <AvatarMatchDialog />
+  <CommandDialog />
 
   <Transition name="toast-pop">
     <div
@@ -192,7 +192,7 @@ const LlmPanel = defineAsyncComponent(() => import('./components/LlmPanel.vue'))
 const SynthPanel = defineAsyncComponent(() => import('./components/SynthPanel.vue'))
 const AudioLibrary = defineAsyncComponent(() => import('./components/AudioLibrary.vue'))
 const AudioRail = defineAsyncComponent(() => import('./components/AudioRail.vue'))
-const AvatarMatchDialog = defineAsyncComponent(() => import('./components/AvatarMatchDialog.vue'))
+const CommandDialog = defineAsyncComponent(() => import('./commands/CommandDialog.vue'))
 const LogView = defineAsyncComponent(() => import('./components/LogView.vue'))
 
 /** 设置屏是壳内的一屏：壳的形态（mode）与主区内容跟着它换，壳本身不换。 */
@@ -227,7 +227,7 @@ const searchQuery = computed({
 const searchPlaceholder = computed(() => {
   if (isSettings.value) return '搜索设置项，例如「头像」「目录」'
   if (store.view === 'audio') return '搜索文本、文件名或音色……'
-  return '搜索音色、描述……'
+  return '搜索音色、描述，输入 / 调出命令'
 })
 
 /** 回车只在设置屏有意义：跳到第一个命中的设置项。 */

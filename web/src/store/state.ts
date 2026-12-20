@@ -55,12 +55,6 @@ export interface AvatarJobState {
   stopping: boolean
 }
 
-export interface AvatarMatchState {
-  open: boolean
-  total: number
-  source: string
-}
-
 export interface AsrJobState {
   running: boolean
   done: number
@@ -193,8 +187,6 @@ export interface AppState {
   avatarJob: AvatarJobState
   /** 头像来源清单（后端下发：具体站点，前端不写死）。取到一次就留着。 */
   avatarSources: AvatarSource[]
-  /** 「匹配头像」的来源选择弹层：`total` 是这次要补的音色数。 */
-  avatarMatch: AvatarMatchState
   /** 正在挑头像的那条音色（卡片右键与详情共用） */
   avatarPick: VoiceItem | null
   /** 连接时补逐字稿那一轮的进度（toast 里显示，可停止）。 */
@@ -272,7 +264,6 @@ export const store: AppState = reactive<AppState>({
     stopping: false,
   },
   avatarSources: [],
-  avatarMatch: { open: false, total: 0, source: '' },
   avatarPick: null,
   asrJob: {
     running: false,

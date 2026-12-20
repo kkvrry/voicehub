@@ -57,27 +57,14 @@
           <span>正文</span>
         </div>
         <div v-if="!shown.length" class="empty-line">当前条件下没有日志。</div>
-        <div
+        <LogRow
           v-for="l in shown"
           :key="l.seq || l.at + l.message"
-          class="ln"
-          :class="l.level"
-          @contextmenu="openLineMenu(l, $event)"
-        >
-          <!-- 只显示到秒；完整时间在 title 里，要贴给别人用「导出」那一份。 -->
-          <span class="at" :title="l.at">{{ logClock(l.at) }}</span>
-          <span class="lv">{{ levelText(l.level) }}</span>
-          <span class="src" :title="l.source || 'unknown'">{{ l.source || 'unknown' }}</span>
-          <span class="msg">
-            <template v-if="needleText">
-              <template v-for="(part, index) in highlightParts(l.message)" :key="index">
-                <mark v-if="part.hit" class="log-hit">{{ part.text }}</mark>
-                <template v-else>{{ part.text }}</template>
-              </template>
-            </template>
-            <template v-else>{{ l.message }}</template>
-          </span>
-        </div>
+          :line="l"
+          :needle-text="needleText"
+          :needle-lower="needleLower"
+          @menu="openLineMenu(l, $event)"
+        />
       </div>
     </PanelCard>
   </div>
@@ -89,6 +76,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { store, actions } from '../store'
 import ActionButton from './ui/ActionButton.vue'
 import ChipToggle from './ui/ChipToggle.vue'
+import LogRow from './LogRow.vue'
 import PanelCard from './ui/PanelCard.vue'
 import { openObjectMenu } from '../composables/contextMenu'
 
@@ -100,34 +88,12 @@ const LEVELS = [
   { key: 'error', label: '错误', on: true },
 ]
 
-/** 级别在行内只占两个汉字，与勾选框同一套词。 */
-const LEVEL_LABEL = { debug: '调试', info: '信息', warning: '警告', error: '错误' }
-
 const levels = ref(LEVELS.map((l) => ({ ...l })))
 const source = ref('')
 const needle = ref('')
 /** 用户向上滚开过 = 暂停跟随；回到底部自动恢复，不给"继续"按钮。 */
 const pinned = ref(true)
 const box = ref(/** @type {any} */ (null))
-
-/**
- * 只显示到秒：日期在这一页里没人看，挤掉的是正文的位置。
- *
- * @param {any} iso
- */
-function logClock(iso) {
-  const at = new Date(iso)
-  if (Number.isNaN(at.getTime())) return '--:--:--'
-  const pad = (/** @type {number} */ n) => String(n).padStart(2, '0')
-  return `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`
-}
-
-/**
- * @param {any} level
- */
-function levelText(level) {
-  return /** @type {Record<string, string>} */ (LEVEL_LABEL)[level] || level || ''
-}
 
 /**
  * 级别 chip 的色调跟行内的左边框一致：警告橙、错误红，其余中性。
@@ -159,29 +125,6 @@ const shown = computed(() => {
     return true
   })
 })
-
-/**
- * 把正文按搜索词切成命中段与普通段；没有搜索词时整段原样返回。
- * @param {any} message
- * @returns {{ text: string, hit: boolean }[]}
- */
-function highlightParts(message) {
-  const value = String(message || '')
-  const need = needleLower.value
-  if (!need) return [{ text: value, hit: false }]
-  const parts = []
-  let from = 0
-  while (from < value.length) {
-    const at = value.toLowerCase().indexOf(need, from)
-    if (at < 0) break
-    if (at > from) parts.push({ text: value.slice(from, at), hit: false })
-    const end = at + needleText.value.length
-    parts.push({ text: value.slice(at, end), hit: true })
-    from = end
-  }
-  if (from < value.length) parts.push({ text: value.slice(from), hit: false })
-  return parts
-}
 
 /** @param {any} line @param {MouseEvent} event */
 function openLineMenu(line, event) {
