@@ -151,7 +151,7 @@ object VoiceManager {
         val analysis: Map<Int, Speech> = if (dialogueItems.isEmpty()) {
             emptyMap()
         } else {
-            val hash = sha1(paragraphs.joinToString("\u0001"))
+            val hash = sha1(paragraphs.joinToString("\u0001") { trimParagraph(it) })
             val cached = readAnalysis(bookKey, chapter.index, hash, dialogueItems.size)
             if (cached != null) {
                 cached
@@ -266,9 +266,13 @@ object VoiceManager {
         }
     }
 
-    /** 段落缓存键只由段落原文决定：已缓存段永远直接复用，换音色/引擎/分角色只作用于未缓存段 */
+    /** 去掉首尾空白与全角缩进，使缓存键不受阅读样式的段首缩进影响 */
+    private fun trimParagraph(text: String): String =
+        text.trim { it.code <= 0x20 || it == '　' }
+
+    /** 段落缓存键只由段落原文（去首尾空白/缩进）决定：已缓存段永远直接复用，换音色/引擎/分角色/样式缩进均不失效 */
     private fun paragraphKey(paragraph: PreparedParagraph): String =
-        sha1(paragraph.text).take(10)
+        sha1(trimParagraph(paragraph.text)).take(10)
 
     suspend fun paragraphAudio(
         prepared: PreparedChapter,

@@ -180,7 +180,7 @@ abstract class BaseReadAloudService : BaseService(),
         execute(executeContext = IO) {
             textChapter = ReadBook.curTextChapter
             val textChapter = textChapter ?: return@execute
-            readAloudByPage = getPrefBoolean(PreferKey.readAloudByPage)
+            readAloudByPage = shouldReadAloudByPage()
             contentList = textChapter.getNeedReadAloud(0, readAloudByPage, 0)
                 .split("\n")
                 .filter { it.isNotEmpty() }
@@ -222,6 +222,9 @@ abstract class BaseReadAloudService : BaseService(),
             AppLog.put("启动朗读出错\n${it.localizedMessage}", it, true)
         }
     }
+
+    protected open fun shouldReadAloudByPage(): Boolean =
+        getPrefBoolean(PreferKey.readAloudByPage)
 
     open fun onBeforeDestroy() {}
 

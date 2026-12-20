@@ -318,21 +318,21 @@ class TocActivity : VMBaseActivity<ActivityChapterListBinding, TocViewModel>(),
             toastOnUi("正在处理语音")
             return
         }
-        val bookKey = VoiceManager.bookKey(book)
         lifecycleScope.launch {
             val data = withContext(Dispatchers.IO) {
                 val chapters = appDb.bookChapterDao.getChapterList(book.bookUrl).filter { !it.isVolume }
-                val cached = VoiceManager.listChapterCaches(bookKey).map { it.first }.toSet()
-                chapters to cached
+                val statuses = VoiceManager.chapterStatuses(book)
+                chapters to statuses
             }
             val chapters = data.first
-            val cachedIndexes = data.second
+            val statuses = data.second
             if (chapters.isEmpty()) {
                 toastOnUi("没有可缓存的章节")
                 return@launch
             }
             val titles = chapters.map {
-                val flag = if (it.index in cachedIndexes) "（已缓存）" else ""
+                val status = statuses[it.index]
+                val flag = if (status != null) "（$status）" else ""
                 "${it.index + 1}. ${it.title}$flag"
             }.toTypedArray()
             val checked = BooleanArray(chapters.size) { chapters[it].index == book.durChapterIndex }

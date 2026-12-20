@@ -11,7 +11,6 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.EventBus
-import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
@@ -19,7 +18,6 @@ import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.model.ReadBook
-import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.observeEvent
 import io.legado.app.utils.servicePendingIntent
 import io.legado.app.utils.toastOnUiLegacy
@@ -100,6 +98,8 @@ class VoiceReadAloudService : BaseReadAloudService(), Player.Listener {
         playIndexJob?.cancel()
         exoPlayer.release()
     }
+
+    override fun shouldReadAloudByPage(): Boolean = false
 
     override fun onBeforeDestroy() {
         if (!pause) syncPlaybackPosition(true)
@@ -329,8 +329,7 @@ class VoiceReadAloudService : BaseReadAloudService(), Player.Listener {
     private fun resolveNextChapter(book: Book, current: BookChapter): Pair<BookChapter, List<String>>? {
         val inMemory = ReadBook.nextTextChapter
         if (inMemory != null && !inMemory.chapter.isVolume && inMemory.chapter.index > current.index) {
-            val byPage = getPrefBoolean(PreferKey.readAloudByPage)
-            val list = inMemory.getNeedReadAloud(0, byPage, 0)
+            val list = inMemory.getNeedReadAloud(0, false, 0)
                 .split("\n")
                 .filter { it.isNotEmpty() }
             if (list.isNotEmpty()) return inMemory.chapter to list
