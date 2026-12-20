@@ -284,7 +284,5 @@ data/                config.json、hub.db、项目库、缓存、录音
 
 VoiceHub 服务端与前端采用 [MIT](LICENSE) © 2026 kkvrry：可自由使用、修改、分发，包括商用，保留版权与许可声明即可。项目自身的运行依赖均为宽松许可（MIT / BSD / Apache-2.0），不引入 copyleft 义务。
 
-配套 Android 阅读听书客户端位于 `legado/` 目录，基于上游 [Legado](https://github.com/gedoor/legado) 修改，单独遵循 [`legado/LICENSE`](legado/LICENSE)（GNU GPL v3）。客户端与 VoiceHub 仅通过 HTTP 接口通信，互不传染许可协议。
-
 注意：本许可证只覆盖本仓库的代码。通过插件接入的 TTS 引擎、模型权重与云服务（如 GPT-SoVITS、
 IndexTTS2、MiniMax、MiMo）各有各的许可与商用条款，需自行确认 —— 本项目不下载也不分发这些权重。
