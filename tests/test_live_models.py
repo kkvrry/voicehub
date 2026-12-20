@@ -118,3 +118,182 @@ def test_cloud_engine_with_key_is_available(
     assert catalog[cloud]["running"] is False
     assert catalog[cloud]["available"] is True
     assert engines.settings_payload(cloud)["available"] is True
+
+
+def test_live_models_discovers_via_producer_protocol(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """核心仅通过 ProducerPlugin 宿主契约发现运行态模型与族名别名，不依赖具体插件 key。"""
+    from fastapi import APIRouter
+
+    from app.producers import registry as producer_registry
+    from app.producers.base import ProducerPlugin
+
+    class DummyRuntime(ProducerPlugin):
+        key = "dummy_runtime"
+        label = "Dummy Runtime"
+
+        def service(self, root: Path) -> Any:
+            return object()
+
+        def router(self, service: Any) -> APIRouter:
+            return APIRouter()
+
+        def live_models(self, service: Any) -> list[dict[str, Any]]:
+            return list(service.fetch())
+
+        def model_family_aliases(self) -> dict[str, str]:
+            return {"indextts2": "custom_idx_family"}
+
+    class NonProvider(ProducerPlugin):
+        key = "plain_producer"
+        label = "Plain"
+
+        def service(self, root: Path) -> Any:
+            return object()
+
+        def router(self, service: Any) -> APIRouter:
+            return APIRouter()
+
+    class FakeService:
+        def fetch(self) -> list[dict[str, Any]]:
+            return [
+                {
+                    "id": "m1",
+                    "family": "custom_idx_family",
+                    "url": "http://127.0.0.1:19999",
+                }
+            ]
+
+    started_lookups: list[str] = []
+
+    def fake_started(key: str) -> Any:
+        started_lookups.append(key)
+        return FakeService() if key == "dummy_runtime" else None
+
+    plugins = [NonProvider(), DummyRuntime()]
+    monkeypatch.setattr(producer_registry, "discover", lambda: plugins)
+    monkeypatch.setattr(producer_usecase, "started_service", fake_started)
+    live_models.invalidate()
+
+    rows = live_models.running_models(fresh=True)
+    assert started_lookups == ["dummy_runtime"]
+    assert rows == [{"id": "m1", "family": "custom_idx_family", "url": "http://127.0.0.1:19999"}]
+
+    keys = live_models.live_engine_keys(["indextts2", "cosyvoice3"], fresh=True)
+    assert list(keys) == ["indextts2"]
+    assert keys["indextts2"]["url"] == "http://127.0.0.1:19999"
+
+
+def test_live_models_degrades_gracefully_when_no_provider_installed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """移除 audiocpp 等运行时插件后，探测返回空表而不报错。"""
+    from app.producers import registry as producer_registry
+
+    monkeypatch.setattr(producer_registry, "discover", list)
+    live_models.invalidate()
+
+    assert live_models.running_models(fresh=True) == []
+    assert live_models.live_engine_keys(["indextts2", "cosyvoice3"], fresh=True) == {}
+
+
+def test_family_aliases_cached_until_invalidated_or_fresh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """_family_aliases() 缓存已发现的别名表，避免每次 live_engine_keys() 重复调用 discover()。"""
+    from fastapi import APIRouter
+
+    from app.producers import registry as producer_registry
+    from app.producers.base import ProducerPlugin
+
+    class AliasPlugin(ProducerPlugin):
+        key = "alias_probe"
+        label = "Alias Probe"
+
+        def service(self, root: Path) -> Any:
+            return object()
+
+        def router(self, service: Any) -> APIRouter:
+            return APIRouter()
+
+        def model_family_aliases(self) -> dict[str, str]:
+            return {"indextts2": "cached_idx_family"}
+
+    discover_calls = 0
+
+    def fake_discover() -> list[ProducerPlugin]:
+        nonlocal discover_calls
+        discover_calls += 1
+        return [AliasPlugin()]
+
+    monkeypatch.setattr(producer_registry, "discover", fake_discover)
+    monkeypatch.setattr(
+        live_models,
+        "running_models",
+        lambda **_: [{"id": "m1", "family": "cached_idx_family", "url": "http://127.0.0.1:18101"}],
+    )
+    live_models.invalidate()
+
+    first = live_models.live_engine_keys(["indextts2"])
+    second = live_models.live_engine_keys(["indextts2"])
+    assert list(first) == ["indextts2"]
+    assert list(second) == ["indextts2"]
+    assert discover_calls == 1
+
+    # fresh=True 主动刷新别名缓存
+    live_models.live_engine_keys(["indextts2"], fresh=True)
+    assert discover_calls == 2
+
+    # invalidate() 清空后再次查询只触发一次 discover()
+    live_models.invalidate()
+    live_models.live_engine_keys(["indextts2"])
+    live_models.live_engine_keys(["indextts2"])
+    assert discover_calls == 3
+
+
+def test_family_aliases_does_not_cache_transient_discovery_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """discover() 临时异常时退回空表，但不能把空表写死进缓存。"""
+    from app.producers import registry as producer_registry
+
+    attempts = 0
+
+    def flaky_discover() -> list[Any]:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("transient error")
+        return []
+
+    monkeypatch.setattr(producer_registry, "discover", flaky_discover)
+    live_models.invalidate()
+
+    assert live_models._family_aliases() == {}
+    assert live_models._family_aliases() == {}
+    assert attempts == 2
+    # 第二次成功后已缓存，第三次不重复调用
+    assert live_models._family_aliases() == {}
+    assert attempts == 2
+
+
+def test_core_layers_never_import_builtin_producers() -> None:
+    """架构边界：核心层禁止直接 import app.producers.builtin.*。"""
+    import ast
+
+    repo_root = Path(__file__).resolve().parent.parent
+    offenders: list[str] = []
+    for rel in ("app/api", "app/usecase", "app/domain", "app/infra"):
+        for py in (repo_root / rel).rglob("*.py"):
+            tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(py))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        if alias.name.startswith("app.producers.builtin"):
+                            offenders.append(f"{py.relative_to(repo_root)}:{node.lineno}")
+                elif isinstance(node, ast.ImportFrom):
+                    mod = node.module or ""
+                    if mod.startswith("app.producers.builtin"):
+                        offenders.append(f"{py.relative_to(repo_root)}:{node.lineno}")
+    assert offenders == []

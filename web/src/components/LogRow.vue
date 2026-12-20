@@ -18,41 +18,55 @@
   </div>
 </template>
 
-<script setup>
-// @ts-check
-defineEmits(['menu'])
-const props = defineProps({
-  line: { type: Object, required: true },
-  needleText: { type: String, default: '' },
-  needleLower: { type: String, default: '' },
-})
+<script setup lang="ts">
+import type { LogLine } from '../types/api'
+
+defineEmits<{
+  menu: [event: MouseEvent]
+}>()
+
+const props = withDefaults(
+  defineProps<{
+    line: LogLine
+    needleText?: string
+    needleLower?: string
+  }>(),
+  {
+    needleText: '',
+    needleLower: '',
+  }
+)
+
+interface HighlightPart {
+  text: string
+  hit: boolean
+}
 
 /** 级别在行内只占两个汉字，与勾选框同一套词。 */
-const LEVEL_LABEL = { debug: '调试', info: '信息', warning: '警告', error: '错误' }
+const LEVEL_LABEL: Record<string, string> = {
+  debug: '调试',
+  info: '信息',
+  warning: '警告',
+  error: '错误',
+}
 
-/** @param {string} iso */
-function logClock(iso) {
+function logClock(iso: string): string {
   const at = new Date(iso)
   if (Number.isNaN(at.getTime())) return '--:--:--'
-  const pad = (/** @type {number} */ n) => String(n).padStart(2, '0')
+  const pad = (n: number) => String(n).padStart(2, '0')
   return `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`
 }
 
-/** @param {any} level */
-function levelText(level) {
-  return /** @type {Record<string, string>} */ (LEVEL_LABEL)[level] || level || ''
+function levelText(level: string): string {
+  return LEVEL_LABEL[level] || level || ''
 }
 
-/**
- * 把正文按搜索词切成命中段与普通段；没有搜索词时整段原样返回。
- * @param {any} message
- * @returns {{ text: string, hit: boolean }[]}
- */
-function highlightParts(message) {
+/** 把正文按搜索词切成命中段与普通段；没有搜索词时整段原样返回。 */
+function highlightParts(message: string): HighlightPart[] {
   const value = String(message || '')
   const need = props.needleLower
   if (!need) return [{ text: value, hit: false }]
-  const parts = []
+  const parts: HighlightPart[] = []
   let from = 0
   while (from < value.length) {
     const at = value.toLowerCase().indexOf(need, from)

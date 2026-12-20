@@ -2,8 +2,8 @@
 // 顶栏斜杠命令：在搜索框里输入 / 后按关键字匹配，回车执行。命令集中登记，
 // 顶栏只负责输入、候选与执行，不认识具体业务。新增命令在任一命令模块里
 // 调 registerCommands() 登记；带字段的命令只声明字段，弹层由 CommandDialog 统一渲染。
-import { libraryCommands } from './library.js'
-import { openCommand } from './dialog.js'
+import { libraryCommands } from './library'
+import { openCommand } from './dialog'
 
 /** @typedef {{ id: string, label: string, hint: string, keywords: string[], run: () => void }} Command */
 

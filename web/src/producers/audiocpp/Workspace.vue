@@ -1,5 +1,5 @@
 <template>
-  <section class="app-panel">
+  <section class="app-panel acp-workspace">
     <header class="panel-head">
       <div class="panel-head-main">
         <div class="engine-title">
@@ -125,6 +125,20 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+/* audio.cpp 是单列运行时管理页：没有结构树与音色栏，整页收到一列表单的宽度，
+   不然宽屏上实例行的状态和端口会被推到屏幕两端。 */
+.acp-workspace {
+  width: 100%;
+  max-width: var(--sh-page-max);
+  margin-inline: auto;
+}
+/* 导航列占了左侧半格：把这一半从左边让掉，窄下来的页面才落在屏幕中间。 */
+@media (min-width: 1600px) and (max-width: 2399.98px) {
+  .acp-workspace {
+    margin-left: max(0px, calc((100% - var(--sh-page-max)) / 2 - var(--sh-nav-w) / 2));
+    margin-right: auto;
+  }
+}
 .acp-stack {
   display: flex;
   flex-direction: column;

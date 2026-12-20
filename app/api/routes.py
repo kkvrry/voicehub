@@ -21,6 +21,7 @@ from app.api.sections import (
     library,
     openai_compat,
     producers,
+    storage,
     studio,
     system,
 )
@@ -39,5 +40,6 @@ def build_router(service: LibraryService, *, version: str = "0.1.0") -> APIRoute
     capture.register(router, service, version)
     audio.register(router, service, version)
     openai_compat.register(router, service, version)
+    storage.register(router, service, version)
     producers.register(router, service, version)
     return router

@@ -83,7 +83,7 @@
 
     <LexiconAiPrompts />
 
-    <Teleport to="body">
+    <Teleport :to="overlayTarget">
       <Transition name="vh-modal">
         <div v-if="dialog" class="vh-root" @click.self="closeDialog">
           <div ref="panelEl" class="vh-modal sh-dialog" role="dialog" aria-modal="true" :aria-label="dialogTitle">
@@ -364,6 +364,7 @@ import SettingsSection from '../ui/SettingsSection.vue'
 import TextField from '../../components/ui/TextField.vue'
 import LexiconAiPrompts from './LexiconAiPrompts.vue'
 import { useModalA11y } from '../../composables/modalA11y'
+import { overlayTarget } from '../../composables/overlayTarget'
 
 /** 情绪：`rows` 是当前摆出来的行，`deleted` 是删掉的默认词（可恢复）。
  *  行带 `origin` 与默认词原名 `key`，保存时据此算 hidden / renamed / custom。 */

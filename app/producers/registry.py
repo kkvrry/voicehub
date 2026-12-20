@@ -15,7 +15,7 @@ from pathlib import Path
 from app.infra.plugin_registry import discover as _discover
 from app.producers.base import ProducerPlugin
 
-__all__ = ["discover", "require"]
+__all__ = ["discover", "live_model_providers", "require"]
 
 _BUILTIN = Path(__file__).resolve().parent / "builtin"
 _BUILTIN_PKG = "app.producers.builtin"
@@ -33,6 +33,15 @@ def discover() -> list[ProducerPlugin]:
         sort_key=lambda plugin: (plugin.order, plugin.key),
     )
     return list(found.values())
+
+
+def live_model_providers() -> list[ProducerPlugin]:
+    """声明了运行中模型探测能力的已安装生产方，按 ``order`` / ``key`` 排序。"""
+    return [
+        plugin
+        for plugin in discover()
+        if type(plugin).live_models is not ProducerPlugin.live_models
+    ]
 
 
 def require(key: str) -> ProducerPlugin:

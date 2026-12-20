@@ -1,0 +1,443 @@
+/* ============================================================================
+ * 外观共享结构层（paper / celadon / stage 共用）
+ *
+ * 只承载三套自定义外观（paper / celadon / stage）共用的结构覆写与令牌参数化规则，
+ * 不含原色（classic）与玻璃（glass）分支，也不含任何生产方（producer）内部 DOM 选择器。
+ * 顺序必须在 main.ts 中位于 look-paper / look-celadon / look-stage 之前，
+ * 让各外观文件中的同特异性规则按层叠顺序自然覆盖。
+ * ==========================================================================*/
+
+/* ----------------------------------------------------------- 纸 / 瓷 / 舞台 -- */
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .sh-ambient {
+  display: none;
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .sh-brand-mark::after {
+  display: none;
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .sh-theme-toggle {
+  box-shadow: none;
+}
+
+/* ---- 标题与分组文案 ---- */
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .sh-page-head h1 {
+  font-family: var(--look-head-font);
+  font-weight: var(--look-head-weight);
+  letter-spacing: var(--look-head-track);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .sh-sec-title {
+  font-family: var(--look-head-font);
+  font-size: 17px;
+  font-weight: var(--look-head-weight);
+  letter-spacing: var(--look-head-track);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .sh-sec-sub {
+  color: var(--sh-text-3);
+  letter-spacing: 0.01em;
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .sh-card-title {
+  font-family: var(--look-head-font);
+  font-weight: var(--look-head-weight);
+  letter-spacing: var(--look-head-track);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .sh-card-foot {
+  border-top: 1px solid var(--sh-line-soft);
+  background: transparent;
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .sh-row {
+  border-top: 1px solid var(--sh-line-soft);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .sh-row-title {
+  font-size: 12.8px;
+  font-weight: 600;
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell :is(.sh-row-desc, .sh-hint) {
+  color: var(--sh-text-3);
+}
+
+/* ---- 按钮与表单控件 ---- */
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell :is(.sh-btn, .btn),
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell :is(.sh-btn.is-icon, .icon-btn) {
+  border-radius: var(--look-r-btn);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage'])
+  .app-shell
+  :is(.sh-btn.is-primary, .btn.primary) {
+  color: var(--sh-accent-contrast);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell select.sh-field {
+  background-image: var(--look-select-arrow);
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .sh-seg-btn:hover {
+  color: var(--sh-text);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .sh-slider-value {
+  font-variant-numeric: tabular-nums;
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .sh-swatch {
+  border-radius: var(--look-r-swatch);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .sh-kbd {
+  border-radius: var(--look-r-kbd);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage'])
+  .app-shell
+  :is(.sh-chip, .tag-chip, .mark-chip, .tag-opt, .vh-pill, .sh-nav-badge) {
+  border-radius: var(--look-r-chip);
+}
+
+/* ---- 弹层与侧栏树 ---- */
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .vpop {
+  border-radius: var(--look-r-menu);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .vpop-clear {
+  border-radius: var(--look-r-menu-item);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .sh-sidebar .tree-item {
+  border-radius: var(--look-r-tree);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .sh-sidebar .tree-item.active {
+  background: var(--sh-accent-soft);
+  box-shadow: inset var(--look-tree-bar, 3px) 0 0 var(--sh-accent);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage'])
+  .app-shell
+  .sh-sidebar
+  .audio-rail
+  .tree-item
+  > .count {
+  border: 1px solid var(--sh-line-soft);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .rail-cover {
+  border-radius: var(--look-r-rail-cover);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .chip-panel {
+  border-radius: var(--look-r-chip-panel);
+  background: transparent;
+}
+
+/* ---- 弹窗与播放器 ---- */
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .vh-modal {
+  border-radius: var(--look-r-modal);
+  background: var(--sh-panel);
+  box-shadow: var(--sh-shadow-2);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .vh-hero {
+  background: transparent;
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .vh-cover {
+  border-radius: var(--look-r-cover);
+  box-shadow: none;
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .vh-title {
+  font-family: var(--look-head-font);
+  font-size: 22px;
+  font-weight: var(--look-head-weight);
+  letter-spacing: var(--look-head-track);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .assign-title,
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .audition > h3 {
+  font-family: var(--look-head-font);
+  font-size: var(--look-dialog-title-size);
+  font-weight: var(--look-head-weight);
+  letter-spacing: var(--look-head-track);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage'])
+  .app-shell
+  :is(.vh-title.is-editable, .vh-title-input) {
+  border-radius: var(--look-r-title-edit);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .pb-btn {
+  border-radius: var(--look-r-pb-btn);
+}
+
+/* --------------------------------------------------------------- 纸墨 + 素瓷 -- */
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-topbar {
+  background: var(--sh-panel);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-theme-toggle:hover {
+  box-shadow: none;
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-banner {
+  background: var(--sh-warn-soft);
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-nav {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-nav-item {
+  font-size: 10px;
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-nav-item:hover {
+  background: var(--sh-accent-soft);
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-nav-item.is-active {
+  border-color: transparent;
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-nav-item.is-active svg,
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-rail-item.is-active svg {
+  color: var(--sh-accent);
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-rail-title {
+  font-size: 9.4px;
+  letter-spacing: 0.14em;
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-rail-item.is-active {
+  border-color: transparent;
+  font-weight: 600;
+  box-shadow: none;
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-page-head h1 {
+  font-size: 26px;
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-card {
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-panel);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-card-title {
+  font-size: 14.6px;
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-sec .sh-card > .sh-card-head {
+  border-bottom: 1px solid var(--sh-line-soft);
+  padding-bottom: 10px;
+}
+
+:root:is([data-look='paper'], [data-look='celadon'])
+  .app-shell
+  :is(.sh-btn.is-primary, .btn.primary):hover:not(:disabled) {
+  filter: none;
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-btn.acp-run {
+  color: var(--sh-accent-contrast);
+  background: var(--sh-accent);
+  border-color: var(--sh-accent);
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-btn.acp-run:hover:not(:disabled) {
+  color: var(--sh-accent-contrast);
+  background: var(--sh-accent-2);
+  border-color: var(--sh-accent-2);
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-btn.acp-run.is-stop {
+  color: var(--sh-danger);
+  background: var(--sh-danger-soft);
+  border-color: var(--sh-danger-soft);
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-btn.acp-run.is-stop:hover:not(:disabled) {
+  color: var(--sh-danger);
+  background: color-mix(in srgb, var(--sh-danger) 18%, transparent);
+  border-color: transparent;
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .sh-seg-btn {
+  font-size: 11.5px;
+}
+
+:root:is([data-look='paper'], [data-look='celadon'])
+  .app-shell
+  .sh-slider
+  input[type='range']::-webkit-slider-runnable-track,
+:root:is([data-look='paper'], [data-look='celadon'])
+  .app-shell
+  .sh-slider
+  input[type='range']::-moz-range-track {
+  height: var(--look-track-h);
+  border-radius: var(--look-r-track);
+  background: var(--sh-track);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'])
+  .app-shell
+  .sh-slider
+  input[type='range']::-moz-range-progress {
+  height: var(--look-track-h);
+  border-radius: var(--look-r-track);
+  background: var(--sh-accent);
+}
+
+:root:is([data-look='paper'], [data-look='celadon'])
+  .app-shell
+  .sh-slider
+  input[type='range']:hover::-webkit-slider-thumb {
+  transform: none;
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .vpop,
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .empty,
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .synth-side {
+  background: var(--sh-panel);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .app-shell .vh-root {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root:is([data-look='paper'], [data-look='celadon']) .toast {
+  border: 1px solid var(--sh-line);
+  background: var(--sh-toast-bg);
+  color: var(--sh-toast-text);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: var(--sh-shadow-pop);
+}
+
+/* --------------------------------------------------------------- 素瓷 + 舞台 -- */
+:root:is([data-look='celadon'], [data-look='stage']) .app-shell .sh-topbar {
+  border-bottom: 1px solid var(--sh-line-soft);
+}
+
+:root:is([data-look='celadon'], [data-look='stage']) .app-shell .sh-nav,
+:root:is([data-look='celadon'], [data-look='stage']) .app-shell .sh-rail {
+  border-right: 1px solid var(--sh-line-soft);
+}
+
+:root:is([data-look='celadon'], [data-look='stage']) .app-shell .sh-nav-item {
+  color: var(--sh-text-3);
+}
+
+:root:is([data-look='celadon'], [data-look='stage']) .app-shell .sh-sec-icon,
+:root:is([data-look='celadon'], [data-look='stage']) .app-shell .sh-card-icon,
+:root:is([data-look='celadon'], [data-look='stage']) .app-shell .empty-icon {
+  background: var(--sh-accent-soft);
+  color: var(--sh-accent);
+}
+
+:root:is([data-look='celadon'], [data-look='stage']) .app-shell .sh-btn.is-soft {
+  background: var(--sh-accent-soft);
+  color: var(--sh-accent);
+}
+
+:root:is([data-look='celadon'], [data-look='stage']) .app-shell .sh-btn.is-soft:hover:not(:disabled) {
+  background: var(--sh-accent-soft-2);
+}
+
+:root:is([data-look='celadon'], [data-look='stage']) .app-shell .sh-toggle {
+  background: var(--sh-track);
+}
+
+:root:is([data-look='celadon'], [data-look='stage']) .app-shell .sh-toggle[aria-checked='true'] {
+  border-color: transparent;
+}
+
+:root:is([data-look='celadon'], [data-look='stage']) .app-shell .sh-toggle[aria-checked='true']::after {
+  background: var(--sh-accent-contrast);
+}
+
+:root:is([data-look='celadon'], [data-look='stage']) .app-shell .sh-seg-btn[aria-checked='true'] {
+  color: var(--sh-accent);
+}
+
+:root:is([data-look='celadon'], [data-look='stage']) .app-shell .rail-card.on .rail-name {
+  color: var(--sh-accent);
+}
+
+:root:is([data-look='celadon'], [data-look='stage']) .app-shell .vh-hero {
+  border-bottom: 1px solid var(--sh-line-soft);
+}
+
+/* --------------------------------------------------------------- 纸墨 + 舞台 -- */
+:root:is([data-look='paper'], [data-look='stage']) .app-shell .sh-theme-toggle:hover,
+:root:is([data-look='paper'], [data-look='stage']) .app-shell .sh-seg-btn:hover {
+  background: var(--sh-hover);
+}
+
+:root:is([data-look='paper'], [data-look='stage']) .app-shell .sh-nav-item.is-active::before {
+  background: var(--sh-accent);
+  opacity: 1;
+}
+
+:root:is([data-look='paper'], [data-look='stage']) .app-shell .card-name {
+  font-family: var(--sh-font-serif);
+}
+
+:root:is([data-look='paper'], [data-look='stage']) .app-shell .sample:hover {
+  border-color: var(--sh-line-strong);
+  box-shadow: none;
+}
+
+:root:is([data-look='paper'], [data-look='stage']) .app-shell .sample.is-main::before {
+  top: 7px;
+  bottom: 7px;
+  width: 2px;
+  background: var(--sh-accent);
+}
+
+:root:is([data-look='paper'], [data-look='stage']) .app-shell .sample-play-btn {
+  background: var(--sh-accent);
+  color: var(--sh-accent-contrast);
+}
+
+:root:is([data-look='paper'], [data-look='stage']) .app-shell .sample-play-btn:hover {
+  background: var(--sh-accent-2);
+}
+
+:root:is([data-look='paper'], [data-look='stage']) .app-shell .sample.is-playing .sample-play-btn,
+:root:is([data-look='paper'], [data-look='stage']) .app-shell .sample-play-btn.is-on {
+  background: var(--sh-accent-2);
+}
+
+:root:is([data-look='paper'], [data-look='stage']) .app-shell .sample-main {
+  background: transparent;
+}
+
+:root:is([data-look='paper'], [data-look='stage']) .app-shell .sample-main:hover:not(:disabled) {
+  background: var(--sh-accent-soft);
+}
+
+:root:is([data-look='paper'], [data-look='stage']) .app-shell .sample-main.is-on {
+  border-color: var(--sh-accent);
+  background: var(--sh-accent);
+  color: var(--sh-accent-contrast);
+}

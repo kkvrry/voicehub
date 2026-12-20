@@ -131,12 +131,68 @@ def _quiet_proactor_noise() -> None:
 
 
 @contextlib.asynccontextmanager
-async def _lifespan(_app: FastAPI):
-    """启动时清临时录音并装事件循环噪音过滤；退出时停生产方服务并关闭复用的 HTTP 客户端。"""
+async def _lifespan(app: FastAPI):
+    """启动时拿实例锁、清临时录音、做密钥迁移并启动已启用生产方；退出时停服务并释锁。"""
     _quiet_proactor_noise()
     with contextlib.suppress(OSError):
         recordings.clear()
+
+    app_data_dir: Path = getattr(app.state, "data_dir", None) or data_dir()
+    owned_lock: InstanceLock | None = None
+    external_lock: InstanceLock | None = getattr(app.state, "_instance_lock", None)
+    if external_lock is not None:
+        locked_out = not external_lock.held and external_lock.busy
+    else:
+        owned_lock = InstanceLock(app_data_dir / "service.lock")
+        have_lock = owned_lock.acquire()
+        locked_out = not have_lock and owned_lock.busy
+
     try:
+        if locked_out:
+            CHANNEL.warning(
+                f"数据目录已被另一个实例占用（{app_data_dir}）：本次不启动生产方服务。",
+                source="app",
+            )
+
+        # 旧配置里的明文密钥在服务起来时换成 DPAPI 密文；失败不拦住启动。
+        from app.usecase.migrate_secrets import migrate as migrate_secrets
+
+        try:
+            migrate_secrets()
+        except Exception as exc:  # noqa: BLE001 - 配置迁移是尽力而为
+            CHANNEL.warning(f"明文密钥迁移失败，配置保持原样：{exc}", source="config")
+
+        service: LibraryService | None = getattr(app.state, "library", None)
+        db: HubDB | None = getattr(app.state, "db", None)
+        plugins = getattr(app.state, "producer_plugins", ())
+
+        if service is not None:
+            # 「连接时自动识别」：启动后等扫描把样例写进库，再补一批逐字稿。
+            # 开关关着时这里直接返回，不起线程。
+            asr_usecase.maybe_fill(service, delay=6)
+
+        if not locked_out:
+            from app.usecase.producers import is_enabled, runtime_for
+
+            for plugin in plugins:
+                # 停用的插件到这里为止：构造函数里可能有自动启动（audio.cpp 会拉起实例），
+                # 先构造再拦等于没停。路由挂着只为运行期启用；停用期间访问由代理回一句话。
+                # 没拿到数据目录锁（已有实例在跑）时也不起：第二个进程只该退出，不该抢占
+                # 同一份库、拉起第二套本机服务。
+                if is_enabled(plugin.key):
+                    started = runtime_for(plugin).get()
+                    if service is not None:
+                        # 有生产方要读音色库（有声书的详情要判断设计音色有没有改过描述）。
+                        attach = getattr(started, "attach_library", None)
+                        if callable(attach):
+                            attach(service)
+
+        if service is not None and db is not None and db.rebuild_needed:
+            # 刚补上「平台音色归属」那一列：老行得重读一次 sidecar 才有值，
+            # 否则平台音色要等到用户哪天手动重扫才"有可以播的样例"。后台跑，不挡启动。
+            with contextlib.suppress(LibraryError):  # 已经在扫（409）就让它扫完
+                service.start_scan()
+
         yield
     finally:
         from app.engines import http_pool
@@ -149,6 +205,9 @@ async def _lifespan(_app: FastAPI):
             await http_pool.aclose()
         with contextlib.suppress(Exception):
             await llm_http.aclose()
+        if owned_lock is not None:
+            with contextlib.suppress(Exception):
+                owned_lock.release()
 
 
 def _cors_origins() -> list[str]:
@@ -160,23 +219,11 @@ def _cors_origins() -> list[str]:
     return list(dict.fromkeys(extra))
 
 
-def create_app(*, host: str | None = None) -> FastAPI:
+def create_app(
+    *, host: str | None = None, instance_lock: InstanceLock | None = None
+) -> FastAPI:
     # 必须先装日志：启动阶段的 warning 才能进入界面。
     install_logging()
-
-    if _LOCKED_OUT:
-        CHANNEL.warning(
-            f"数据目录已被另一个实例占用（{data_dir()}）：本次不启动生产方服务。",
-            source="app",
-        )
-
-    # 旧配置里的明文密钥在服务起来时换成 DPAPI 密文；失败不拦住启动。
-    from app.usecase.migrate_secrets import migrate as migrate_secrets
-
-    try:
-        migrate_secrets()
-    except Exception as exc:  # noqa: BLE001 - 配置迁移是尽力而为
-        CHANNEL.warning(f"明文密钥迁移失败，配置保持原样：{exc}", source="config")
 
     app = FastAPI(
         lifespan=_lifespan,
@@ -253,39 +300,30 @@ def create_app(*, host: str | None = None) -> FastAPI:
         expose_headers=["X-Request-Id"],
     )
 
-    db = HubDB(data_dir() / "hub.db")
+    current_data_dir = data_dir()
+    db = HubDB(current_data_dir / "hub.db")
     service = LibraryService(db)
+    app.state.data_dir = current_data_dir
+    app.state.db = db
     app.state.library = service
+    app.state._instance_lock = instance_lock
     router = build_router(service, version=VERSION)
     app.include_router(router, prefix="/api/v1")
 
-    # 「连接时自动识别」：启动后等扫描把样例写进库，再补一批逐字稿。
-    # 开关关着时这里直接返回，不起线程。
-    asr_usecase.maybe_fill(service, delay=6)
-
     # 生产方插件自带路由：挂在自己的前缀下，宿主不接管其内部契约。
     from app.producers.registry import discover as discover_producers
-    from app.usecase.producers import is_enabled, reset_runtimes, runtime_for
+    from app.usecase.producers import reset_runtimes, runtime_for
 
     # 建 app = 新一轮：旧实例（可能是上一个测试数据目录的）一律收掉。
     reset_runtimes()
     plugins = list(discover_producers())
+    app.state.producer_plugins = plugins
     for plugin in plugins:
         runtime = runtime_for(plugin)
         app.include_router(
             plugin.router(runtime),
             prefix=f"/api/v1/producers/{plugin.key}",
         )
-        # 停用的插件到这里为止：构造函数里可能有自动启动（audio.cpp 会拉起实例），
-        # 先构造再拦等于没停。路由挂着只为运行期启用；停用期间访问由代理回一句话。
-        # 没拿到数据目录锁（已有实例在跑）时也不起：第二个进程只该退出，不该抢占
-        # 同一份库、拉起第二套本机服务。
-        if not _LOCKED_OUT and is_enabled(plugin.key):
-            started = runtime.get()
-            # 有生产方要读音色库（有声书的详情要判断设计音色有没有改过描述）。
-            attach = getattr(started, "attach_library", None)
-            if callable(attach):
-                attach(service)
     # 扫描后置任务：有声书把目录移动后失效的本地音色引用按唯一同名重绑回项目。
     for plugin in plugins:
         after_scan = getattr(plugin, "after_library_scan", None)
@@ -296,11 +334,6 @@ def create_app(*, host: str | None = None) -> FastAPI:
                 runtime_for(plugin), service
             )
         )
-    if db.rebuild_needed:
-        # 刚补上「平台音色归属」那一列：老行得重读一次 sidecar 才有值，
-        # 否则平台音色要等到用户哪天手动重扫才"有可以播的样例"。后台跑，不挡启动。
-        with contextlib.suppress(LibraryError):  # 已经在扫（409）就让它扫完
-            service.start_scan()
     if _STATIC.is_dir():
         app.mount("/", StaticFiles(directory=str(_STATIC), html=True), name="web")
     else:
@@ -313,15 +346,17 @@ def create_app(*, host: str | None = None) -> FastAPI:
     return app
 
 
-#: 同一份数据目录只允许一个服务进程。锁在导入时就要拿：``create_app()`` 会构造
-#: 生产方服务（有声书打开 ``projects.db``、audio.cpp 可能拉起实例），等端口检查
-#: 到再来已经晚了。锁由操作系统持有，进程退出即释放。
-_LOCK = InstanceLock(data_dir() / "service.lock")
-_HAVE_LOCK = _LOCK.acquire()
-#: 只有"锁被别人拿着"才是第二个实例。数据目录不可写导致的拿锁失败不拦启动。
-_LOCKED_OUT = not _HAVE_LOCK and _LOCK.busy
+_DEFAULT_APP: FastAPI | None = None
 
-app = create_app()
+
+def __getattr__(name: str) -> Any:
+    """按需构造默认 ASGI 应用：兼容 ``uvicorn app.main:app``，导入本身不触发初始化。"""
+    global _DEFAULT_APP
+    if name == "app":
+        if _DEFAULT_APP is None:
+            _DEFAULT_APP = create_app()
+        return _DEFAULT_APP
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _port_in_use(host: str, port: int) -> bool:
@@ -336,16 +371,6 @@ def _port_in_use(host: str, port: int) -> bool:
 
 def main() -> None:
     import uvicorn
-
-    if _LOCKED_OUT:
-        owner = _LOCK.owner_pid()
-        print(
-            f"[VoiceHub] 数据目录已被另一个实例占用：{data_dir()}"
-            + (f"（进程 {owner}）" if owner else ""),
-            flush=True,
-        )
-        print("[VoiceHub] 同一份数据只能开一个服务；先结束旧进程再启动。", flush=True)
-        return
 
     parser = argparse.ArgumentParser(description="VoiceHub 音色库服务")
     # 默认值必须是 None：否则环境变量与配置文件都失去生效机会（顺序见 resolve_port）。
@@ -384,103 +409,124 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    port = resolve_port(args.port)
-    host = resolve_host(args.host)
-    # `/service` 回答"现在生效什么"：端口、地址与协议都可能被命令行盖掉，
-    # 必须在绑定之前把实际值记进 HTTP 层，现读配置会答错。
-    from app.api.views import set_bind_host, set_bind_port, set_bind_scheme
-
-    set_bind_host(host)
-    set_bind_port(port)
-    wildcard = host in WILDCARD_HOSTS
-    browser_host = "127.0.0.1" if wildcard else ("[::1]" if host == "::1" else host)
-    # 对局域网开放就顺带把连接变成安全上下文：浏览器只在 https / localhost 下给麦克风，
-    # 平板用 http://192.168.x.x 打开时连 navigator.mediaDevices 都没有。
-    # 只监听回环时不这样做——在本机给自己添一次证书警告没有好处。三层的顺序见 resolve_https。
-    scheme = "http"
-    ssl_files: tuple[Path, Path] | None = None
-    if resolve_https(args.https, host):
-        from app.infra.tls import CertError, ensure_cert
-
-        try:
-            ssl_files = ensure_cert(data_dir() / "certs", lan_addresses())
-            scheme = "https"
-        except CertError as exc:
-            print(f"[VoiceHub] 自签证书没签成，仍用 http（麦克风在局域网下不可用）：{exc}", flush=True)
-            print("[VoiceHub] 确实要用 http：加 --no-https，或把设置里的 https 设为关闭。", flush=True)
-    set_bind_scheme(scheme)
-    url = f"{scheme}://{browser_host}:{port}/"
-    if scheme == "https":
+    #: 同一份数据目录只允许一个服务进程。数据目录不可写导致的拿锁失败不拦启动。
+    lock = InstanceLock(data_dir() / "service.lock")
+    have_lock = lock.acquire()
+    if not have_lock and lock.busy:
+        owner = lock.owner_pid()
         print(
-            "[VoiceHub] 已启用 https（自签证书）：浏览器第一次会提示\"不受信任\"，选择继续访问即可。",
+            f"[VoiceHub] 数据目录已被另一个实例占用：{data_dir()}"
+            + (f"（进程 {owner}）" if owner else ""),
             flush=True,
         )
-        print("[VoiceHub] 想改回 http：加 --no-https，或在设置页把 https 设为关闭。", flush=True)
-    if _port_in_use(host, port):
-        CHANNEL.warning(
-            f"端口 {port} 已被占用——多半是服务已经在跑：{url}", source="app", port=port
-        )
-        print(f"[VoiceHub] 端口 {port} 已被占用——服务可能已在运行：{url}", flush=True)
-        print("[VoiceHub] 重启需先结束旧进程；换端口可任选其一：", flush=True)
-        print(f"[VoiceHub]   · 命令行加 --port {port + 1}", flush=True)
-        print(f"[VoiceHub]   · 设环境变量 VOICEHUB_PORT={port + 1}", flush=True)
-        print("[VoiceHub]   · 改 config.json 里的 \"port\"（在服务数据目录下）", flush=True)
-        if not args.no_browser:
-            webbrowser.open(url)
+        print("[VoiceHub] 同一份数据只能开一个服务；先结束旧进程再启动。", flush=True)
         return
 
-    CHANNEL.info(
-        f"服务启动：{url}",
-        source="app",
-        port=port,
-        host=host,
-        data_dir=str(data_dir()),
-    )
-    print(f"[VoiceHub] 运行中：{url}", flush=True)
-    from app.api.auth import resolve_token
-
-    token_on = bool(resolve_token())
-    if wildcard:
-        for address in lan_addresses():
-            print(f"[VoiceHub] 局域网：{scheme}://{address}:{port}/", flush=True)
-        if token_on:
-            print("[VoiceHub] 已启用访问令牌：其它设备首次打开要在 /login 输入。", flush=True)
-        else:
-            print(
-                "[VoiceHub] 注意：接口无身份校验，仅限可信网络使用；"
-                "要加锁可在 config.json 里设 access_token。",
-                flush=True,
-            )
-    elif not is_loopback_host(host):
-        print(f"[VoiceHub] 监听：{url}", flush=True)
-        if token_on:
-            print("[VoiceHub] 已启用访问令牌：其它设备首次打开要在 /login 输入。", flush=True)
-        else:
-            print(
-                "[VoiceHub] 注意：接口无身份校验，仅限可信网络使用；"
-                "要加锁可在 config.json 里设 access_token。",
-                flush=True,
-            )
-    if not args.no_browser:
-        webbrowser.open(url)
-
-    # 只在"回环与否"跟模块级 app 不一致时重建：CORS 的放行范围由它决定。
-    server = (
-        app
-        if is_loopback_host(host) == is_loopback_host(resolve_host(None))
-        else create_app(host=host)
-    )
     try:
-        uvicorn.run(
-            server,
-            host=host,
+        install_logging()
+        port = resolve_port(args.port)
+        host = resolve_host(args.host)
+        # `/service` 回答"现在生效什么"：端口、地址与协议都可能被命令行盖掉，
+        # 必须在绑定之前把实际值记进 HTTP 层，现读配置会答错。
+        from app.api.views import set_bind_host, set_bind_port, set_bind_scheme
+
+        set_bind_host(host)
+        set_bind_port(port)
+        wildcard = host in WILDCARD_HOSTS
+        browser_host = "127.0.0.1" if wildcard else ("[::1]" if host == "::1" else host)
+        # 对局域网开放就顺带把连接变成安全上下文：浏览器只在 https / localhost 下给麦克风，
+        # 平板用 http://192.168.x.x 打开时连 navigator.mediaDevices 都没有。
+        # 只监听回环时不这样做——在本机给自己添一次证书警告没有好处。三层的顺序见 resolve_https。
+        scheme = "http"
+        ssl_files: tuple[Path, Path] | None = None
+        if resolve_https(args.https, host):
+            from app.infra.tls import CertError, ensure_cert
+
+            try:
+                ssl_files = ensure_cert(data_dir() / "certs", lan_addresses())
+                scheme = "https"
+            except CertError as exc:
+                print(
+                    f"[VoiceHub] 自签证书没签成，仍用 http（麦克风在局域网下不可用）：{exc}",
+                    flush=True,
+                )
+                print(
+                    "[VoiceHub] 确实要用 http：加 --no-https，或把设置里的 https 设为关闭。",
+                    flush=True,
+                )
+        set_bind_scheme(scheme)
+        url = f"{scheme}://{browser_host}:{port}/"
+        if scheme == "https":
+            print(
+                "[VoiceHub] 已启用 https（自签证书）：浏览器第一次会提示\"不受信任\"，选择继续访问即可。",
+                flush=True,
+            )
+            print(
+                "[VoiceHub] 想改回 http：加 --no-https，或在设置页把 https 设为关闭。",
+                flush=True,
+            )
+        if _port_in_use(host, port):
+            CHANNEL.warning(
+                f"端口 {port} 已被占用——多半是服务已经在跑：{url}", source="app", port=port
+            )
+            print(f"[VoiceHub] 端口 {port} 已被占用——服务可能已在运行：{url}", flush=True)
+            print("[VoiceHub] 重启需先结束旧进程；换端口可任选其一：", flush=True)
+            print(f"[VoiceHub]   · 命令行加 --port {port + 1}", flush=True)
+            print(f"[VoiceHub]   · 设环境变量 VOICEHUB_PORT={port + 1}", flush=True)
+            print("[VoiceHub]   · 改 config.json 里的 \"port\"（在服务数据目录下）", flush=True)
+            if not args.no_browser:
+                webbrowser.open(url)
+            return
+
+        CHANNEL.info(
+            f"服务启动：{url}",
+            source="app",
             port=port,
-            log_level="warning",
-            ssl_certfile=str(ssl_files[0]) if ssl_files else None,
-            ssl_keyfile=str(ssl_files[1]) if ssl_files else None,
+            host=host,
+            data_dir=str(data_dir()),
         )
+        print(f"[VoiceHub] 运行中：{url}", flush=True)
+        from app.api.auth import resolve_token
+
+        token_on = bool(resolve_token())
+        if wildcard:
+            for address in lan_addresses():
+                print(f"[VoiceHub] 局域网：{scheme}://{address}:{port}/", flush=True)
+            if token_on:
+                print("[VoiceHub] 已启用访问令牌：其它设备首次打开要在 /login 输入。", flush=True)
+            else:
+                print(
+                    "[VoiceHub] 注意：接口无身份校验，仅限可信网络使用；"
+                    "要加锁可在 config.json 里设 access_token。",
+                    flush=True,
+                )
+        elif not is_loopback_host(host):
+            print(f"[VoiceHub] 监听：{url}", flush=True)
+            if token_on:
+                print("[VoiceHub] 已启用访问令牌：其它设备首次打开要在 /login 输入。", flush=True)
+            else:
+                print(
+                    "[VoiceHub] 注意：接口无身份校验，仅限可信网络使用；"
+                    "要加锁可在 config.json 里设 access_token。",
+                    flush=True,
+                )
+        if not args.no_browser:
+            webbrowser.open(url)
+
+        server = create_app(host=host, instance_lock=lock)
+        try:
+            uvicorn.run(
+                server,
+                host=host,
+                port=port,
+                log_level="warning",
+                ssl_certfile=str(ssl_files[0]) if ssl_files else None,
+                ssl_keyfile=str(ssl_files[1]) if ssl_files else None,
+            )
+        finally:
+            CHANNEL.info("服务退出。", source="app")
     finally:
-        CHANNEL.info("服务退出。", source="app")
+        lock.release()
 
 
 if __name__ == "__main__":

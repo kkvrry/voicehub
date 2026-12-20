@@ -32,6 +32,19 @@ def test_changing_the_listen_scope_from_the_lan_is_refused(client: TestClient) -
     assert resp.json()["error"]["code"] == "local_only"
 
 
+def test_changing_scan_folders_from_the_lan_is_refused(client: TestClient, tmp_path) -> None:
+    """修改扫描根会指向宿主机任意目录并触发重扫，只能在本机发起。"""
+    folder = tmp_path / "voices"
+    folder.mkdir()
+    lan = _lan(client)
+    resp = lan.put("/api/v1/folders", json={"folders": [str(folder)]})
+    assert resp.status_code == 403
+    assert resp.json()["error"]["code"] == "local_only"
+    # 本机调用保持可用。
+    local_resp = client.put("/api/v1/folders", json={"folders": [str(folder)]})
+    assert local_resp.status_code == 200
+
+
 def test_changing_the_output_dir_from_the_lan_is_refused(
     client: TestClient, tmp_path
 ) -> None:

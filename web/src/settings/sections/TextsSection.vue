@@ -22,7 +22,7 @@
       </div>
     </SettingCard>
 
-    <Teleport to="body">
+    <Teleport :to="overlayTarget">
       <Transition name="vh-modal">
         <div v-if="dialogOpen" class="vh-root" @click.self="closeDialog">
           <div ref="panelEl" class="vh-modal sh-dialog" role="dialog" aria-modal="true" aria-labelledby="vh-texts-title">
@@ -133,6 +133,7 @@ import ActionButton from '../../components/ui/ActionButton.vue'
 import SettingCard from '../ui/SettingCard.vue'
 import SettingsSection from '../ui/SettingsSection.vue'
 import { useModalA11y } from '../../composables/modalA11y'
+import { overlayTarget } from '../../composables/overlayTarget'
 
 interface TextGroup {
   name: string

@@ -9,7 +9,7 @@ from fastapi import APIRouter
 
 from app.producers.base import ProducerPlugin
 from app.producers.builtin.audiocpp.api import build_router
-from app.producers.builtin.audiocpp.runtime import RuntimeService
+from app.producers.builtin.audiocpp.runtime import FAMILY_ALIASES, RuntimeService
 
 __all__ = ["AudiocppRuntime"]
 
@@ -34,3 +34,9 @@ class AudiocppRuntime(ProducerPlugin):
 
     def router(self, service: Any) -> APIRouter:
         return build_router(service)
+
+    def live_models(self, service: Any) -> list[dict[str, Any]]:
+        return list(service.running_models())
+
+    def model_family_aliases(self) -> dict[str, str]:
+        return dict(FAMILY_ALIASES)

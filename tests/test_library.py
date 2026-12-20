@@ -510,6 +510,103 @@ class TestGeneratedIndexCache:
         make_wav(root / engine.label / "顾青" / "默认.wav", seconds=0.3)
         assert "顾青" in service._generated_index(engine.key).by_name
 
+    def test_generated_index_coalesces_concurrent_scans(
+        self, service, generated_output, monkeypatch
+    ):
+        """冷缓存并发读取同一引擎时只扫描一次磁盘，不发生缓存击穿。"""
+        import threading
+
+        from app.usecase.library import LibraryService
+
+        engine, _root = generated_output
+        original = LibraryService._scan_generated
+        entered = threading.Event()
+        release = threading.Event()
+        calls: list[Path] = []
+
+        def slow_scan(path: Path):
+            calls.append(path)
+            entered.set()
+            release.wait(timeout=5)
+            return original(path)
+
+        monkeypatch.setattr(LibraryService, "_scan_generated", staticmethod(slow_scan))
+
+        results: list[object] = []
+        errors: list[Exception] = []
+
+        def worker() -> None:
+            try:
+                results.append(service._generated_index(engine.key))
+            except Exception as exc:  # noqa: BLE001 - 仅测试线程失败诊断
+                errors.append(exc)
+
+        t1 = threading.Thread(target=worker)
+        t2 = threading.Thread(target=worker)
+        t1.start()
+        assert entered.wait(timeout=5)
+        t2.start()
+        # 给第二个线程一点时间进入按引擎扫描锁等待，再放行第一次扫描。
+        time.sleep(0.05)
+        release.set()
+        t1.join(timeout=5)
+        t2.join(timeout=5)
+
+        assert not errors
+        assert len(calls) == 1
+        assert len(results) == 2
+        assert results[0] is results[1]
+
+    def test_in_flight_scan_does_not_overwrite_invalidation(
+        self, service, generated_output, monkeypatch
+    ):
+        """扫描进行中收到 invalidate_generated() 时，旧扫描结果不得回写缓存。"""
+        import threading
+
+        from conftest import make_wav
+
+        from app.usecase.library import LibraryService
+
+        engine, root = generated_output
+        original = LibraryService._scan_generated
+        entered = threading.Event()
+        release = threading.Event()
+        scan_count = 0
+
+        def controlled_scan(path: Path):
+            nonlocal scan_count
+            scan_count += 1
+            snapshot = original(path)
+            if scan_count == 1:
+                entered.set()
+                release.wait(timeout=5)
+            return snapshot
+
+        monkeypatch.setattr(LibraryService, "_scan_generated", staticmethod(controlled_scan))
+
+        stale_out: list[object] = []
+
+        def slow_reader() -> None:
+            stale_out.append(service._generated_index(engine.key))
+
+        t = threading.Thread(target=slow_reader)
+        t.start()
+        assert entered.wait(timeout=5)
+
+        # 往已有目录写新文件（不改根目录 mtime，仅靠 invalidate_generated 触发失效），
+        # 并验证 invalidate_generated 在扫描进行中不会死锁或阻塞。
+        make_wav(root / engine.label / "林晚" / "新增.wav", seconds=0.2)
+        service.invalidate_generated(engine.key)
+        release.set()
+        t.join(timeout=5)
+
+        assert scan_count == 1
+        assert len(stale_out) == 1
+        # 下一次读取必须重扫并看到新文件，而不能命中旧扫描回写的缓存。
+        fresh = service._generated_index(engine.key)
+        assert scan_count == 2
+        assert any(p.name == "新增.wav" for p in fresh.by_name["林晚"])
+
 
 class TestPlatformSamplesInsideTheLibrary:
     """平台音色的样例就躺在扫描根里（生成时落进那个文件夹）。

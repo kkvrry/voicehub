@@ -1,5 +1,5 @@
 <template>
-  <Teleport to="body">
+  <Teleport :to="overlayTarget">
     <Transition name="vh-modal">
       <div v-if="open" class="vh-root" @click.self="close">
         <div ref="panelEl" class="vh-modal sh-dialog" role="dialog" aria-modal="true" :aria-label="plugin.label">
@@ -55,6 +55,7 @@ import { X } from 'lucide-vue-next'
 import ActionButton from '../../components/ui/ActionButton.vue'
 import ProducerConfig from './ProducerConfig.vue'
 import { useModalA11y } from '../../composables/modalA11y'
+import { overlayTarget } from '../../composables/overlayTarget'
 
 /** 插件自描述的整包：表单只认 schema，其余字段透传给表单组件。 */
 interface PluginSchema {

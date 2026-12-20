@@ -3514,18 +3514,6 @@ select.sh-field {
   max-width: 1800px;
   margin-inline: auto;
 }
-/* audio.cpp 是单列运行时管理页：没有结构树与音色栏，整页收到一列表单的宽度，
-   不然宽屏上实例行的状态和端口会被推到屏幕两端。 */
-.app-page[data-page='producer'][data-producer='audiocpp'] {
-  max-width: var(--sh-page-max);
-}
-/* 导航列占了左侧半格：把这一半从左边让掉，窄下来的页面才落在屏幕中间。 */
-@media (min-width: 1600px) and (max-width: 2399.98px) {
-  .app-page[data-page='producer'][data-producer='audiocpp'] {
-    margin-left: max(0px, calc((100% - var(--sh-page-max)) / 2 - var(--sh-nav-w) / 2));
-    margin-right: auto;
-  }
-}
 
 /* 宽屏（2K / 4K）：三栏工作台（结构树 / 音色卡片 / 正文）整块居中，
    不再让内容贴着左栏、右边空一大片。卡片列与生成页同一档宽度。 */

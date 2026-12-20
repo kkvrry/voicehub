@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app.llm.base import ChatMessage, ChatRequest, LlmError
+from app.llm.base import ChatMessage, ChatRequest, LlmError, openai_messages
 from app.llm.builtin.deepseek.client import endpoint, read_error
 from app.llm.builtin.deepseek.plugin import DeepseekProvider
 from app.llm.builtin.deepseek.settings import DeepseekSettings
@@ -318,6 +318,38 @@ def test_tool_call_messages_keep_id_and_empty_content() -> None:
         "content": "搜到一条",
         "tool_call_id": "call-1",
     }
+
+
+def test_openai_messages_shared_by_providers() -> None:
+    """``openai_messages`` 统一负责校验与序列化，DeepSeek 与 LM Studio 共享同一口径。"""
+    with pytest.raises(LlmError, match="没有任何消息"):
+        openai_messages(ChatRequest(messages=()))
+    with pytest.raises(LlmError, match="全是空的"):
+        openai_messages(ChatRequest(messages=(ChatMessage("user", "   "), ChatMessage("assistant", []))))
+
+    # 非 user 消息可以带纯文本内容块；空内容消息会被跳过。
+    req = ChatRequest(
+        messages=(
+            ChatMessage("system", [{"type": "text", "text": "规则"}]),
+            ChatMessage("user", "   "),
+            ChatMessage("user", "你好"),
+        )
+    )
+    expected = [
+        {"role": "system", "content": [{"type": "text", "text": "规则"}]},
+        {"role": "user", "content": "你好"},
+    ]
+    assert openai_messages(req) == expected
+    ds_body, _ = DeepseekProvider().build_body(DeepseekSettings(), req)
+    lm_body, _ = LmStudioProvider().build_body(LmStudioSettings(), req, "qwen3-8b")
+    assert ds_body["messages"] == expected
+    assert lm_body["messages"] == expected
+
+    bad_img = ChatRequest(
+        messages=(ChatMessage("assistant", [{"type": "image_url", "image_url": {"url": "x"}}]),)
+    )
+    with pytest.raises(LlmError, match="user"):
+        LmStudioProvider().build_body(LmStudioSettings(), bad_img, "qwen3-8b")
 
 
 def test_endpoint_accepts_root_or_v1() -> None:

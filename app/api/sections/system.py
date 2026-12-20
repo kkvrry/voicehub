@@ -330,7 +330,8 @@ def register(router: APIRouter, service: LibraryService, version: str) -> None:
         return {"object": "folder_list", "folders": service.folders()}
 
     @router.put("/folders", summary="保存扫描根并重扫", tags=["library"])
-    def save_folders(body: FoldersIn) -> dict[str, Any]:
+    def save_folders(request: Request, body: FoldersIn) -> dict[str, Any]:
+        require_local(request)
         return {"object": "scan_result", **service.save_folders(body.folders)}
 
     @router.post("/scan", summary="重新扫描（后台执行）", tags=["library"])

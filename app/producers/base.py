@@ -145,6 +145,21 @@ class ProducerPlugin(ABC):
         """打开某个配置字段指向的目录；不支持的字段抛 ``KeyError``。"""
         raise KeyError(field)
 
+    def live_models(self, service: Any) -> list[dict[str, Any]]:
+        """从已构造的服务实例读取运行中的模型列表；默认不提供（返回空表）。
+
+        每条记录形如 ``{"id", "family", "task", "path", "package", "url"}``。
+        宿主只在服务已经构造时传入 ``service``，不会为了读状态提前构造服务。
+        """
+        return []
+
+    def model_family_aliases(self) -> dict[str, str]:
+        """引擎 key → 运行时模型族名的别名映射；默认空表。
+
+        仅声明引擎 key 与运行时族名不同名时的映射（其余按去非字母数字同名匹配）。
+        """
+        return {}
+
     def describe(self) -> dict[str, Any]:
         """自描述：界面据此画导航、步骤条与设置分组，不写任何分支。"""
         schema_cls = self.settings_schema()

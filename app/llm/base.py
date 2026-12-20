@@ -46,6 +46,7 @@ __all__ = [
     "ModelMeta",
     "describe_abilities",
     "describe_chat",
+    "openai_messages",
     "ui_hints",
 ]
 
@@ -323,6 +324,40 @@ class LlmProvider(ABC):
             "settings_schema": self.settings_schema().model_json_schema(),
             "secret_fields": sorted(self.secret_fields()),
         }
+
+
+def openai_messages(req: ChatRequest) -> list[dict[str, Any]]:
+    """把统一对话请求的消息数组序列化为 OpenAI 兼容的 ``messages`` 列表。"""
+    if not req.messages:
+        raise LlmError("对话请求里没有任何消息。")
+    out: list[dict[str, Any]] = []
+    for message in req.messages:
+        role = (message.role or "").strip()
+        if role not in ROLES:
+            raise LlmError(f"不认识的角色「{role}」；只接受 {' / '.join(ROLES)}。")
+        calls = [dict(call) for call in message.tool_calls]
+        content = message.content
+        if isinstance(content, str):
+            # 工具调用那一轮的内容本来就是空的：有 tool_calls 就不能当成空消息丢掉。
+            if not content.strip() and not calls:
+                continue
+        elif isinstance(content, list):
+            if not content:
+                continue
+            # OpenAI 同形服务只允许 user 消息带图：在这儿拦，报出来的话比 400 原话短。
+            if role != "user" and any(part.get("type") != "text" for part in content):
+                raise LlmError("图片只能放在 user 消息里。")
+        else:
+            continue
+        row: dict[str, Any] = {"role": role, "content": content}
+        if calls:
+            row["tool_calls"] = calls
+        if message.tool_call_id:
+            row["tool_call_id"] = message.tool_call_id
+        out.append(row)
+    if not out:
+        raise LlmError("对话请求里的消息内容全是空的。")
+    return out
 
 
 def describe_abilities(keys: tuple[str, ...] | list[str]) -> list[dict[str, str]]:

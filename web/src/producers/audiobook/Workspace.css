@@ -1065,3 +1065,662 @@ select.field-sm {
     padding: 10px 12px 0;
   }
 }
+
+/* ============================================================================
+ * 外观皮肤覆盖（paper / celadon / stage）
+ * 归属 audiobook 自身工作区，不泄漏到宿主 look-*.css。
+ * 使用 :global(...) 保持与宿主皮肤相同的选择器作用域与权重（含子组件 Rail /
+ * SpeakerField 与 Teleport 弹窗）。
+ * ==========================================================================*/
+
+/* ---- 三套自定义外观共用 ---- */
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .rail-book-name) {
+  font-family: var(--look-head-font);
+  font-size: 13.6px;
+  letter-spacing: 0.02em;
+}
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .chapter-head) {
+  padding-bottom: 8px;
+}
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .chapter-name) {
+  font-family: var(--look-head-font);
+  font-size: 16px;
+  font-weight: var(--look-head-weight);
+  letter-spacing: 0.02em;
+}
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .rows-tools) {
+  border-bottom: 1px solid var(--sh-line-soft);
+}
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .filter-btn.is-active .filter-count) {
+  color: var(--sh-accent);
+}
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .rows th + th),
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .rows td + td) {
+  border-left: 0;
+}
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .rows td) {
+  border-bottom: 1px solid var(--sh-line-soft);
+}
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .rows tbody tr.is-dialogue .speaker-input) {
+  color: var(--sh-ok);
+  font-weight: 600;
+}
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .speaker-menu) {
+  border-radius: var(--look-r-menu);
+  border-color: var(--sh-line);
+  background: var(--sh-panel);
+  box-shadow: var(--sh-shadow-pop);
+}
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .speaker-menu button) {
+  border-radius: var(--look-r-menu-item);
+}
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .chapter-line) {
+  border-bottom: 1px solid var(--sh-line-soft);
+}
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .mark-token) {
+  background: var(--sh-accent-soft);
+  color: var(--sh-accent);
+}
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .producer-job .job-kind) {
+  color: var(--sh-accent);
+}
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .voice-panel .role-name) {
+  font-family: var(--look-head-font);
+  font-size: 12.8px;
+}
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell :is(.options-title, .split-title, .preview-title, .analysis-title, .confirm-title, .params-title, .merge-title)) {
+  font-family: var(--look-head-font);
+  font-size: var(--look-dialog-title-size);
+  font-weight: var(--look-head-weight);
+  letter-spacing: var(--look-head-track);
+}
+
+/* ---- 纸墨 + 素瓷共用 ---- */
+:global(:root:is([data-look='paper'], [data-look='celadon']) .app-shell .rows tbody tr.is-dialogue td) {
+  background: color-mix(in srgb, var(--sh-ok) 20%, var(--sh-panel));
+}
+:global(:root:is([data-look='paper'], [data-look='celadon']) .app-shell .rows tbody tr.is-dialogue td:first-child) {
+  box-shadow: inset 3px 0 0 var(--sh-ok);
+}
+
+/* ---- 纸墨 + 舞台共用 ---- */
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .producer-rail) {
+  border-top-color: var(--sh-line);
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .rail-book) {
+  border-bottom-color: var(--sh-line);
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .rail-book-meta) {
+  letter-spacing: 0.06em;
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .producer-rail .chapter-row + .chapter-row) {
+  border-top: 1px solid var(--sh-line-soft);
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .producer-main) {
+  box-shadow: none;
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .chapter-head) {
+  border-bottom: 1px solid var(--sh-line);
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .chapter-name::before) {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 8px;
+  vertical-align: 2px;
+  background: var(--sh-accent);
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .chapter-meta) {
+  letter-spacing: 0.02em;
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .rows-filter) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  gap: 12px;
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .filter-btn) {
+  border-radius: 0;
+  padding: 3px 1px 5px;
+  border-bottom: 2px solid transparent;
+  color: var(--sh-text-3);
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .filter-btn:hover) {
+  background: transparent;
+  color: var(--sh-text);
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .filter-btn.is-active) {
+  background: transparent;
+  color: var(--sh-text);
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .ord-btn) {
+  font-family: var(--sh-font-serif);
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .audio-btn:not(.is-generate):not(.is-danger):not(.is-stale)) {
+  background: var(--sh-accent);
+  color: var(--sh-accent-contrast);
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .audio-btn:not(.is-generate):not(.is-danger):not(.is-stale):hover) {
+  background: var(--sh-accent-2);
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .audio-btn.is-generate) {
+  background: transparent;
+  color: var(--sh-accent);
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .audio-btn.is-generate:hover) {
+  background: var(--sh-accent);
+  color: var(--sh-accent-contrast);
+  border-style: solid;
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .audio-btn.is-danger) {
+  background: transparent;
+  color: var(--sh-danger);
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell :is(.chapter-source-lines, .chapter-source-text)) {
+  border-color: var(--sh-line);
+  background: var(--sh-field);
+  font-family: var(--sh-font-serif);
+  font-size: 12.8px;
+  line-height: 1.9;
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .chapter-line.is-dialogue) {
+  background: color-mix(in srgb, var(--sh-ok) 14%, transparent);
+}
+:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .chapter-line-ord) {
+  font-family: var(--sh-font-serif);
+}
+
+/* ---- 素瓷 + 舞台共用 ---- */
+:global(:root:is([data-look='celadon'], [data-look='stage']) .app-shell .mark-token) {
+  border-radius: 5px;
+}
+
+/* ---- 纸墨（paper）---- */
+:global(:root[data-look='paper'] .app-shell .rail-book-mark) {
+  background: var(--sh-toast-bg);
+  color: var(--sh-toast-text);
+  box-shadow: inset 3px 0 0 var(--sh-accent);
+}
+:global(:root[data-look='paper'] .app-shell .producer-rail .chapter-item) {
+  border-radius: 0;
+  border-left: 2px solid transparent;
+  padding-left: 6px;
+}
+:global(:root[data-look='paper'] .app-shell .producer-rail .chapter-row.is-active .chapter-item) {
+  background: transparent;
+  color: var(--sh-text);
+  border-left-color: var(--sh-accent);
+}
+:global(:root[data-look='paper'] .app-shell .producer-rail .chapter-title) {
+  font-family: var(--sh-font-serif);
+  font-size: 12.4px;
+}
+:global(:root[data-look='paper'] .app-shell .producer-rail .chapter-ord) {
+  font-family: var(--sh-font-serif);
+  font-size: 10px;
+}
+:global(:root[data-look='paper'] .app-shell .producer-main),
+:global(:root[data-look='paper'] .app-shell .producer-side) {
+  border-radius: 3px;
+  border-color: var(--sh-line);
+  background: var(--sh-panel);
+}
+:global(:root[data-look='paper'] .app-shell .view-switch) {
+  border-radius: 2px;
+  border-color: var(--sh-line);
+  background: transparent;
+  padding: 1px;
+}
+:global(:root[data-look='paper'] .app-shell .view-switch-btn) {
+  border-radius: 1px;
+}
+:global(:root[data-look='paper'] .app-shell .view-switch-btn.on) {
+  background: var(--sh-text);
+  color: var(--sh-panel);
+}
+:global(:root[data-look='paper'] .app-shell .filter-btn.is-active) {
+  border-bottom-color: var(--sh-text);
+}
+:global(:root[data-look='paper'] .app-shell .rows-batch) {
+  border-radius: 2px;
+  border-color: var(--sh-accent-ring);
+  background: var(--sh-accent-soft);
+}
+:global(:root[data-look='paper'] .app-shell .batch-input),
+:global(:root[data-look='paper'] .app-shell .field-sm) {
+  border-radius: 2px;
+  border-color: var(--sh-line);
+  background-color: var(--sh-field);
+}
+:global(:root[data-look='paper'] .app-shell .rows-wrap) {
+  border-top: 1px solid var(--sh-line);
+  background: var(--sh-panel);
+}
+:global(:root[data-look='paper'] .app-shell .rows thead th) {
+  height: 40px;
+  background: var(--sh-panel);
+  border-bottom: 1px solid var(--sh-text);
+  color: var(--sh-text-2);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+:global(:root[data-look='paper'] .app-shell .ord-btn) {
+  border-radius: 1px;
+}
+:global(:root[data-look='paper'] .app-shell .ord-btn:hover) {
+  border-color: var(--sh-line);
+  background: transparent;
+}
+:global(:root[data-look='paper'] .app-shell .ord-btn.is-selected) {
+  background: var(--sh-text);
+  color: var(--sh-panel);
+}
+:global(:root[data-look='paper'] .app-shell .row-input),
+:global(:root[data-look='paper'] .app-shell .mark-mirror) {
+  border-radius: 1px;
+}
+:global(:root[data-look='paper'] .app-shell .row-input:focus) {
+  background: var(--sh-panel);
+  box-shadow: none;
+}
+:global(:root[data-look='paper'] .app-shell .row-text-area) {
+  border-radius: 2px;
+  border-color: var(--sh-line);
+  background: var(--sh-field);
+  font-family: var(--sh-font-serif);
+  font-size: 12.8px;
+  line-height: 1.85;
+}
+:global(:root[data-look='paper'] .app-shell .speaker-field) {
+  border-radius: 2px;
+  border-color: var(--sh-line);
+  background: var(--sh-field);
+}
+:global(:root[data-look='paper'] .app-shell .speaker-menu) {
+  border-radius: 2px;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:global(:root[data-look='paper'] .app-shell .audio-btn) {
+  border-radius: 2px;
+}
+:global(:root[data-look='paper'] .app-shell .audio-btn:not(.is-generate):not(.is-danger):not(.is-stale):hover) {
+  filter: none;
+}
+:global(:root[data-look='paper'] .app-shell .audio-btn.is-generate) {
+  border: 1px dashed var(--sh-accent);
+}
+:global(:root[data-look='paper'] .app-shell .audio-btn.is-danger) {
+  border: 1px solid var(--sh-danger);
+}
+:global(:root[data-look='paper'] .app-shell .chapter-source-lines),
+:global(:root[data-look='paper'] .app-shell .chapter-source-text) {
+  border-radius: 2px;
+}
+:global(:root[data-look='paper'] .app-shell .chapter-line.is-dialogue) {
+  border-radius: 0;
+  box-shadow: inset 3px 0 0 var(--sh-ok);
+}
+:global(:root[data-look='paper'] .app-shell .mark-token) {
+  border-radius: 1px;
+}
+:global(:root[data-look='paper'] .app-shell .producer-job) {
+  border-radius: 2px;
+  border-color: var(--sh-line);
+  background: var(--sh-accent-soft);
+}
+
+/* ---- 素瓷（celadon）---- */
+:global(:root[data-look='celadon'] .app-shell .producer-rail) {
+  border-top-color: var(--sh-line-soft);
+}
+:global(:root[data-look='celadon'] .app-shell .rail-book) {
+  border-bottom-color: var(--sh-line-soft);
+}
+:global(:root[data-look='celadon'] .app-shell .rail-book-mark) {
+  border-radius: 9px;
+  background: var(--sh-accent-soft);
+  color: var(--sh-accent);
+  box-shadow: none;
+}
+:global(:root[data-look='celadon'] .app-shell .rail-book-name) {
+  font-weight: 650;
+}
+:global(:root[data-look='celadon'] .app-shell .rail-book-meta) {
+  letter-spacing: 0.03em;
+}
+:global(:root[data-look='celadon'] .app-shell .producer-rail .chapter-item) {
+  border-radius: 8px;
+}
+:global(:root[data-look='celadon'] .app-shell .producer-rail .chapter-row + .chapter-row) {
+  border-top: 0;
+}
+:global(:root[data-look='celadon'] .app-shell .producer-rail .chapter-row.is-active .chapter-item) {
+  background: var(--sh-panel);
+  color: var(--sh-text);
+  box-shadow: inset 2px 0 0 var(--sh-accent-2), var(--sh-inset-hi), var(--sh-shadow-1);
+}
+:global(:root[data-look='celadon'] .app-shell .producer-rail .chapter-title) {
+  font-family: var(--sh-font);
+  font-size: 12px;
+}
+:global(:root[data-look='celadon'] .app-shell .producer-rail .chapter-ord) {
+  font-family: var(--sh-font-mono);
+  font-size: 9.5px;
+}
+:global(:root[data-look='celadon'] .app-shell .producer-main),
+:global(:root[data-look='celadon'] .app-shell .producer-side) {
+  border-radius: 15px;
+  border-color: var(--sh-line-soft);
+  background: var(--sh-panel);
+}
+:global(:root[data-look='celadon'] .app-shell .producer-main) {
+  box-shadow: var(--sh-inset-hi), var(--sh-shadow-1);
+}
+:global(:root[data-look='celadon'] .app-shell .chapter-head) {
+  border-bottom: 1px solid var(--sh-line-soft);
+}
+:global(:root[data-look='celadon'] .app-shell .chapter-meta) {
+  letter-spacing: 0.01em;
+}
+:global(:root[data-look='celadon'] .app-shell .view-switch) {
+  border-radius: 10px;
+  border-color: transparent;
+  background: var(--sh-field);
+  padding: 2px;
+}
+:global(:root[data-look='celadon'] .app-shell .view-switch-btn) {
+  border-radius: 8px;
+}
+:global(:root[data-look='celadon'] .app-shell .view-switch-btn.on) {
+  background: var(--sh-panel);
+  color: var(--sh-accent);
+  box-shadow: 0 2px 8px -5px rgba(16, 38, 32, 0.4);
+}
+:global(:root[data-look='celadon'][data-theme='dark'] .app-shell .view-switch-btn.on) {
+  background: var(--sh-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--sh-accent-ring);
+}
+:global(:root[data-look='celadon'] .app-shell .rows-filter) {
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--sh-field);
+  padding: 3px;
+  gap: 3px;
+}
+:global(:root[data-look='celadon'] .app-shell .filter-btn) {
+  border-radius: 8px;
+  padding: 5px 9px;
+  color: var(--sh-text-4);
+}
+:global(:root[data-look='celadon'] .app-shell .filter-btn:hover) {
+  background: var(--sh-accent-soft);
+  color: var(--sh-text);
+}
+:global(:root[data-look='celadon'] .app-shell .filter-btn.is-active) {
+  background: var(--sh-panel);
+  color: var(--sh-text);
+  font-weight: 600;
+  box-shadow: 0 2px 8px -5px rgba(16, 38, 32, 0.4);
+}
+:global(:root[data-look='celadon'][data-theme='dark'] .app-shell .filter-btn.is-active) {
+  background: var(--sh-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--sh-accent-ring);
+}
+:global(:root[data-look='celadon'] .app-shell .rows-batch) {
+  border-radius: 10px;
+  border-color: var(--sh-accent-ring);
+  background: var(--sh-accent-soft);
+}
+:global(:root[data-look='celadon'] .app-shell .batch-input),
+:global(:root[data-look='celadon'] .app-shell .field-sm) {
+  border-radius: 8px;
+  border-color: transparent;
+  background-color: var(--sh-field);
+}
+:global(:root[data-look='celadon'] .app-shell .rows-wrap) {
+  border-top: 1px solid var(--sh-line-soft);
+  background: var(--sh-panel);
+}
+:global(:root[data-look='celadon'] .app-shell .rows thead th) {
+  height: 40px;
+  background: var(--sh-glass-soft);
+  border-bottom: 1px solid var(--sh-line);
+  color: var(--sh-text-2);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+:global(:root[data-look='celadon'] .app-shell .ord-btn) {
+  border-radius: 7px;
+  font-family: var(--sh-font-mono);
+  font-size: 10px;
+}
+:global(:root[data-look='celadon'] .app-shell .ord-btn:hover) {
+  border-color: transparent;
+  background: var(--sh-accent-soft);
+}
+:global(:root[data-look='celadon'] .app-shell .ord-btn.is-selected) {
+  background: var(--sh-accent-soft);
+  color: var(--sh-accent);
+}
+:global(:root[data-look='celadon'] .app-shell .row-input),
+:global(:root[data-look='celadon'] .app-shell .mark-mirror) {
+  border-radius: 8px;
+}
+:global(:root[data-look='celadon'] .app-shell .row-input:focus) {
+  background: var(--sh-field-focus);
+  box-shadow: 0 0 0 3px var(--sh-accent-ring);
+}
+:global(:root[data-look='celadon'] .app-shell .row-text-area) {
+  border-radius: 9px;
+  border-color: transparent;
+  background-color: var(--sh-field);
+  font-size: 12.8px;
+  line-height: 1.75;
+}
+:global(:root[data-look='celadon'] .app-shell .speaker-field) {
+  border-radius: 8px;
+  border-color: transparent;
+  background-color: var(--sh-field);
+}
+:global(:root[data-look='celadon'] .app-shell .speaker-menu) {
+  border-color: var(--sh-line-soft);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: var(--sh-inset-hi), var(--sh-shadow-pop);
+}
+:global(:root[data-look='celadon'] .app-shell .speaker-menu button:hover) {
+  background: var(--sh-accent-soft);
+  color: var(--sh-accent);
+}
+:global(:root[data-look='celadon'] .app-shell .audio-btn) {
+  border-radius: 50%;
+}
+:global(:root[data-look='celadon'] .app-shell .audio-btn:not(.is-generate):not(.is-danger):not(.is-stale)) {
+  background: var(--sh-accent-soft);
+  color: var(--sh-accent);
+}
+:global(:root[data-look='celadon'] .app-shell .audio-btn:not(.is-generate):not(.is-danger):not(.is-stale):hover) {
+  filter: none;
+  background: var(--sh-accent-soft-2);
+}
+:global(:root[data-look='celadon'] .app-shell .audio-btn.is-generate) {
+  background: transparent;
+  color: var(--sh-accent);
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--sh-accent-ring);
+}
+:global(:root[data-look='celadon'] .app-shell .audio-btn.is-generate:hover) {
+  background: var(--sh-accent-soft);
+  color: var(--sh-accent);
+  border-style: solid;
+}
+:global(:root[data-look='celadon'] .app-shell .audio-btn.is-danger) {
+  background: var(--sh-danger-soft);
+  border: 0;
+  color: var(--sh-danger);
+}
+:global(:root[data-look='celadon'] .app-shell .chapter-source-lines),
+:global(:root[data-look='celadon'] .app-shell .chapter-source-text) {
+  border-radius: 12px;
+  border-color: var(--sh-line-soft);
+  background: var(--sh-glass-soft);
+  font-size: 12.8px;
+  line-height: 1.85;
+}
+:global(:root[data-look='celadon'] .app-shell .chapter-line.is-dialogue) {
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, var(--sh-ok) 14%, transparent);
+  box-shadow: inset 2px 0 0 var(--sh-ok);
+}
+:global(:root[data-look='celadon'] .app-shell .chapter-line-ord) {
+  font-family: var(--sh-font-mono);
+  font-size: 10px;
+}
+:global(:root[data-look='celadon'] .app-shell .voice-panel .role-name) {
+  font-weight: 600;
+}
+:global(:root[data-look='celadon'] .app-shell .producer-job) {
+  border-radius: 10px;
+  border-color: var(--sh-accent-ring);
+  background: var(--sh-accent-soft);
+}
+
+/* ---- 舞台（stage）---- */
+:global(:root[data-look='stage'] .app-shell .rail-book-mark) {
+  border-radius: var(--sh-r-xs);
+  background: var(--sh-accent);
+  color: var(--sh-accent-contrast);
+  box-shadow: none;
+}
+:global(:root[data-look='stage'] .app-shell .producer-rail .chapter-item) {
+  border-left: 2px solid transparent;
+  border-radius: 0 var(--sh-r-xs) var(--sh-r-xs) 0;
+}
+:global(:root[data-look='stage'] .app-shell .producer-rail .chapter-row.is-active .chapter-item) {
+  border-left-color: var(--sh-accent);
+  background: var(--sh-accent-soft);
+  color: var(--sh-text);
+}
+:global(:root[data-look='stage'] .app-shell .producer-rail .chapter-title),
+:global(:root[data-look='stage'] .app-shell .producer-rail .chapter-ord) {
+  font-family: var(--sh-font-serif);
+}
+:global(:root[data-look='stage'] .app-shell .producer-main),
+:global(:root[data-look='stage'] .app-shell .producer-side) {
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-r-lg);
+  background: color-mix(in srgb, var(--sh-panel) 86%, transparent);
+}
+:global(:root[data-look='stage'] .app-shell .chapter-name::before) {
+  border-radius: 50%;
+}
+:global(:root[data-look='stage'] .app-shell .view-switch) {
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-r-sm);
+  background: var(--sh-glass-soft);
+}
+:global(:root[data-look='stage'] .app-shell .view-switch-btn) {
+  border-radius: calc(var(--sh-r-sm) - 2px);
+}
+:global(:root[data-look='stage'] .app-shell .view-switch-btn.on) {
+  background: var(--sh-accent-soft);
+  color: var(--sh-accent);
+}
+:global(:root[data-look='stage'] .app-shell .filter-btn.is-active) {
+  border-bottom-color: var(--sh-accent);
+}
+:global(:root[data-look='stage'] .app-shell .rows-batch) {
+  border: 1px solid var(--sh-accent-ring);
+  border-radius: var(--sh-r-sm);
+  background: var(--sh-accent-soft);
+}
+:global(:root[data-look='stage'] .app-shell .rows-wrap) {
+  border-top: 1px solid var(--sh-line);
+  background: transparent;
+}
+:global(:root[data-look='stage'] .app-shell .rows thead th) {
+  border-bottom: 1px solid var(--sh-line);
+  background: var(--sh-glass-strong);
+  color: var(--sh-text-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+}
+:global(:root[data-look='stage'] .app-shell .rows tbody tr.is-dialogue td) {
+  background: color-mix(in srgb, var(--sh-ok) 16%, transparent);
+}
+:global(:root[data-look='stage'] .app-shell .rows tbody tr.is-dialogue td:first-child) {
+  box-shadow: inset 2px 0 0 var(--sh-ok);
+}
+:global(:root[data-look='stage'] .app-shell :is(.field-sm, .batch-input, .row-input, .mark-mirror)) {
+  border-color: var(--sh-line);
+  border-radius: var(--sh-r-sm);
+  background-color: var(--sh-field);
+}
+:global(:root[data-look='stage'] .app-shell .row-input:focus) {
+  background: var(--sh-field-focus);
+}
+:global(:root[data-look='stage'] .app-shell .row-text-area) {
+  border-color: var(--sh-line);
+  border-radius: var(--sh-r-sm);
+  background: var(--sh-field);
+  font-family: var(--sh-font-serif);
+}
+:global(:root[data-look='stage'] .app-shell .ord-btn) {
+  border-radius: var(--sh-r-2xs);
+}
+:global(:root[data-look='stage'] .app-shell .ord-btn.is-selected) {
+  background: var(--sh-accent);
+  color: var(--sh-accent-contrast);
+}
+:global(:root[data-look='stage'] .app-shell .speaker-menu) {
+  border: 1px solid var(--sh-line);
+  background: var(--sh-glass-strong);
+  backdrop-filter: blur(var(--sh-blur-strong)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--sh-blur-strong)) saturate(140%);
+}
+:global(:root[data-look='stage'] .app-shell .audio-btn:not(.is-generate):not(.is-danger):not(.is-stale):hover) {
+  filter: brightness(1.08);
+}
+:global(:root[data-look='stage'] .app-shell .audio-btn.is-generate) {
+  border: 1px dashed color-mix(in srgb, var(--sh-accent) 60%, transparent);
+}
+:global(:root[data-look='stage'] .app-shell .audio-btn.is-danger) {
+  border: 1px solid color-mix(in srgb, var(--sh-danger) 45%, transparent);
+}
+:global(:root[data-look='stage'] .app-shell :is(.chapter-source-lines, .chapter-source-text)) {
+  border-radius: var(--sh-r-md);
+}
+:global(:root[data-look='stage'] .app-shell .chapter-line.is-dialogue) {
+  box-shadow: inset 2px 0 0 var(--sh-ok);
+}
+:global(:root[data-look='stage'] .app-shell .producer-job) {
+  border: 1px solid color-mix(in srgb, var(--sh-accent) 24%, transparent);
+  border-radius: var(--sh-r-md);
+  background: var(--sh-accent-soft);
+}
+
+/* ---- 行状态与焦点兜底（必须在各外观 is-dialogue / 控件边框规则之后）---- */
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .rows tbody tr.is-stale td:first-child) {
+  box-shadow: inset 2px 0 0 var(--sh-warn);
+}
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .rows tbody tr.is-failed td) {
+  background: var(--sh-danger-soft);
+}
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .rows tbody tr.is-selected td),
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .rows tbody tr:not(.is-selected):hover td) {
+  background: var(--sh-accent-soft);
+}
+:global(:root:is([data-look='paper'], [data-look='celadon']) .app-shell .rows tbody tr.is-dialogue:not(.is-selected):hover td) {
+  background: color-mix(in srgb, var(--sh-ok) 26%, var(--sh-panel));
+}
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell :is(.row-input, .field-sm, .batch-input, .analysis-prompt):focus),
+:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .speaker-field:focus-within) {
+  border-color: var(--sh-accent);
+}
+

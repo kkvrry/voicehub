@@ -17,7 +17,7 @@ import pytest
 
 from app.api import errors as api_errors
 from app.embedding import service as embedding_uc
-from app.embedding.base import EmbeddingError, EmbeddingFile
+from app.embedding.base import EmbeddingError, EmbeddingFile, sha256_file
 from app.embedding.builtin.bge_small_zh import plugin as bge
 from app.embedding.builtin.bge_small_zh.plugin import BgeSmallZh
 from app.embedding.cache import VectorCache, cache_for
@@ -151,6 +151,77 @@ def test_download_reports_http_failure(tmp_path: Path, monkeypatch) -> None:
     provider = BgeSmallZh(root=tmp_path / "model")
     with pytest.raises(EmbeddingError, match="下载"):
         provider.download(lambda *_: None)
+
+
+def test_download_reuses_sha256_file_for_existing_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """已落盘且大小、SHA256 匹配的文件直接跳过，不再重复请求。"""
+    monkeypatch.setattr(bge, "_FILES", _tiny_files())
+    root = tmp_path / "model"
+    for rel, data in _TINY.items():
+        dest = root / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        assert sha256_file(dest) == hashlib.sha256(data).hexdigest()
+
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        return httpx.Response(500)
+
+    _mock_client(monkeypatch, handler)
+    provider = BgeSmallZh(root=root)
+    provider.download(lambda *_: None)
+    assert seen == []
+
+
+def test_download_uses_unique_part_and_replace_file_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """原子替换走 ``atomic.replace_file``（Windows 占用重试）及进程唯一临时文件名。"""
+    monkeypatch.setattr(bge, "_FILES", _tiny_files()[:1])
+    seen_scratch: list[Path] = []
+    real_replace = bge.replace_file
+
+    def tracking_replace(scratch: Path, target: Path, *, attempts: int = 6) -> None:
+        seen_scratch.append(scratch)
+        # 临时文件名必须带 pid/随机后缀，不能退回固定 X.part。
+        assert scratch.name != target.name + ".part"
+        assert scratch.name.startswith(target.name + ".")
+        assert scratch.name.endswith(".part")
+        real_replace(scratch, target, attempts=attempts)
+
+    monkeypatch.setattr(bge, "replace_file", tracking_replace)
+
+    calls = 0
+    real_os_replace = os.replace
+
+    def flaky_os_replace(src: os.PathLike[str] | str, dst: os.PathLike[str] | str) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise PermissionError("locked by scanner")
+        real_os_replace(src, dst)
+
+    from app.infra import atomic
+
+    monkeypatch.setattr(atomic.os, "replace", flaky_os_replace)
+    monkeypatch.setattr(atomic.time, "sleep", lambda _: None)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.lstrip("/")
+        return httpx.Response(200, content=_TINY[path])
+
+    _mock_client(monkeypatch, handler)
+    provider = BgeSmallZh(root=tmp_path / "model")
+    provider.download(lambda *_: None)
+
+    assert calls == 2
+    assert len(seen_scratch) == 1
+    assert provider.installed() is True
+    assert not list(provider.model_dir().rglob("*.part"))
 
 
 def test_embed_without_model_is_explained(tmp_path: Path, monkeypatch) -> None:

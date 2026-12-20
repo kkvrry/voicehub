@@ -1,22 +1,8 @@
 /* ============================================================================
  * 舞台（data-look="stage"）
  *
- * 设计稿《台本 / 一间房》那一套：暖的灯、衬线的名字、压在画面上的一层玻璃。
- * 它不是"玻璃的换色"，而是一套独立的材质；夜场是设计稿那一屏，日场把同一盏灯
- * 落在暖纸上。令牌跟其它外观一样写成两层：
- *
- *   :root[data-look='stage']                    日场（暖纸、墨字、琥珀灯）
- *   :root[data-look='stage'][data-theme='dark'] 夜场（设计稿那一屏）
- *
- * 令牌必须落在 :root 上，不能只挂在 .app-shell：弹层、Toast、原生控件与
- * 媒体区都不在壳里，只覆盖壳会得到"半张脸是浅色、半张脸是深色"。
- * 组件层只收回材质（顶栏/导航的玻璃、品牌那一格、卡片、输入），
- * 颜色一律走 --sh-*，深浅两场共用同一份规则。
- * 结构尺寸（--sh-nav-w / --sh-rail-w / --sh-gutter）归 theme.css 的响应式，
- * 这里不许写死——写死会压过断点，窄屏就不跟着收了。
- *
- * 选择器统一带 `:root[data-look='stage'] .app-shell` 前缀：Vue scoped 样式是
- * 「类 + data-v」两票，前缀三票才能稳定压过它们。
+ * 令牌仍在 :root 上覆盖；三套自定义外观（paper / celadon / stage）的共用结构规则
+ * 已收进 look-shared.css，本文件仅保留舞台独有的暖纸日场 / 深海夜场材质与玻璃规则。
  * ==========================================================================*/
 
 /* ------------------------------------------------------------ 日场 · 暖纸 -- */
@@ -83,6 +69,27 @@
 
   --sh-font-serif: 'Iowan Old Style', 'Palatino Linotype', Georgia, 'Songti SC',
     'Source Han Serif SC', 'STSong', serif;
+
+  /* ---- look-shared 结构参数 ---- */
+  --look-head-font: var(--sh-font-serif);
+  --look-head-weight: 500;
+  --look-head-track: 0.02em;
+  --look-dialog-title-size: 18px;
+  --look-r-btn: var(--sh-r-sm);
+  --look-r-chip: 999px;
+  --look-r-menu: var(--sh-r-md);
+  --look-r-menu-item: var(--sh-r-2xs);
+  --look-r-tree: var(--sh-r-xs);
+  --look-r-cover: var(--sh-r-md);
+  --look-r-modal: var(--sh-r-lg);
+  --look-r-swatch: var(--sh-r-xs);
+  --look-r-kbd: var(--sh-r-2xs);
+  --look-r-pb-btn: var(--sh-r-sm);
+  --look-r-chip-panel: var(--sh-r-sm);
+  --look-r-rail-cover: var(--sh-r-xs);
+  --look-r-title-edit: var(--sh-r-sm);
+  --look-tree-bar: 2px;
+  --look-select-arrow: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%237a6752' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 /* ------------------------------------------------------------ 夜场 · 设计稿 -- */
@@ -135,11 +142,11 @@
   --sh-shadow-2: 0 30px 70px -36px rgba(0, 0, 0, 1);
   --sh-shadow-pop: 0 10px 28px -16px rgba(0, 0, 0, 0.85);
   --sh-inset-hi: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+  --look-select-arrow: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%2394a0b1' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 /* ------------------------------------------------------------- 画布与壳 -- */
-
-/* 舞台自带一层暖光，不叠玻璃那三块蓝紫环境光。 */
 :root[data-look='stage'] .app-shell {
   background-color: var(--sh-canvas);
   background-image: radial-gradient(
@@ -150,17 +157,11 @@
   color: var(--sh-text);
 }
 
-:root[data-look='stage'] .app-shell .sh-ambient {
-  display: none;
-}
-
 /* ------------------------------------------------------------------ 顶栏 -- */
-
 :root[data-look='stage'] .app-shell .sh-topbar {
   height: 64px;
   padding: 0 22px;
   gap: 18px;
-  border-bottom: 1px solid var(--sh-line-soft);
   background: linear-gradient(
     180deg,
     color-mix(in srgb, var(--sh-canvas) 62%, transparent),
@@ -169,12 +170,9 @@
   backdrop-filter: blur(var(--sh-blur));
   -webkit-backdrop-filter: blur(var(--sh-blur));
 }
-
-/* 品牌那一格就是设计稿左上角那块暖牌：方牌、细暖边、五根声波。 */
 :root[data-look='stage'] .app-shell .sh-brand {
   gap: 11px;
 }
-
 :root[data-look='stage'] .app-shell .sh-brand-mark {
   width: 34px;
   height: 34px;
@@ -184,16 +182,10 @@
   color: var(--sh-accent);
   box-shadow: none;
 }
-
-:root[data-look='stage'] .app-shell .sh-brand-mark::after {
-  display: none;
-}
-
 :root[data-look='stage'] .app-shell .sh-brand-name {
   font-size: 13.5px;
   font-weight: 600;
 }
-
 :root[data-look='stage'] .app-shell .sh-brand-sub {
   color: var(--sh-text-4);
   font-size: 10.5px;
@@ -201,12 +193,53 @@
   text-transform: uppercase;
 }
 
-/* ------------------------------------------------------------- 左侧导航 -- */
+:root[data-look='stage'] .app-shell .sh-theme-toggle {
+  padding: 0 8px;
+  height: 32px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--sh-text-3);
+}
+:root[data-look='stage'] .app-shell .sh-theme-toggle:hover {
+  color: var(--sh-text);
+}
+:root[data-look='stage'] .app-shell .sh-theme-label {
+  display: none;
+}
 
+:root[data-look='stage'] .app-shell .sh-search {
+  border: 0;
+  border-radius: 12px;
+  background: var(--sh-glass-soft);
+}
+:root[data-look='stage'] .app-shell .sh-search:focus-within {
+  background: var(--sh-glass);
+  box-shadow: none;
+}
+:root[data-look='stage'] .app-shell .sh-search kbd {
+  border: 0;
+  background: var(--sh-hover);
+  color: var(--sh-text-4);
+}
+:root[data-look='stage'] .app-shell .sh-search-clear {
+  border: 0;
+  background: none;
+}
+:root[data-look='stage'] .app-shell .sh-icon-btn,
+:root[data-look='stage'] .app-shell .lib-head .sh-btn.is-ghost {
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+:root[data-look='stage'] .app-shell .sh-icon-btn:hover {
+  background: var(--sh-hover);
+}
+
+/* ------------------------------------------------------------- 左侧导航 -- */
 :root[data-look='stage'] .app-shell .sh-nav {
   gap: 6px;
   padding: 18px 0;
-  border-right: 1px solid var(--sh-line-soft);
   background: linear-gradient(
     90deg,
     color-mix(in srgb, var(--sh-canvas) 46%, transparent),
@@ -215,9 +248,6 @@
   backdrop-filter: blur(var(--sh-blur));
   -webkit-backdrop-filter: blur(var(--sh-blur));
 }
-
-/* 图标即入口：导航文字收起时，每一格是一块 44px 的方牌。
-   这一档跟 theme.css 的 `data-nav-labels` 偏好走，不再无条件藏字。 */
 @media (min-width: 901px) {
   :root[data-look='stage'] .app-shell[data-nav-labels='off'] .sh-nav-item {
     display: grid;
@@ -231,307 +261,108 @@
     color: var(--sh-text-3);
   }
 }
-
-:root[data-look='stage'] .app-shell .sh-nav-item {
-  color: var(--sh-text-3);
-}
-
 :root[data-look='stage'] .app-shell .sh-nav-item:hover {
   background: var(--sh-hover);
   color: var(--sh-text-2);
 }
-
 :root[data-look='stage'] .app-shell .sh-nav-item.is-active {
   background: var(--sh-accent-soft);
   color: var(--sh-accent);
   box-shadow: none;
 }
-
-:root[data-look='stage'] .app-shell .sh-nav-item.is-active::before {
-  background: var(--sh-accent);
-  opacity: 1;
-}
-
 :root[data-look='stage'] .app-shell .sh-nav-badge {
   position: absolute;
   top: 6px;
   right: 6px;
 }
-
 :root[data-look='stage'] .app-shell .sh-nav-divider {
   background: var(--sh-line-soft);
 }
 
-/* --------------------------------------------------------- 结构栏与正文 -- */
-
+/* --------------------------------------------------------- 结构栏与卡片 -- */
 :root[data-look='stage'] .app-shell .sh-rail {
-  border-right: 1px solid var(--sh-line-soft);
   background: linear-gradient(
     90deg,
     color-mix(in srgb, var(--sh-canvas) 38%, transparent),
     color-mix(in srgb, var(--sh-canvas) 6%, transparent)
   );
 }
-
-:root[data-look='stage'] .app-shell .sh-card,
-:root[data-look='stage'] .app-shell .pb-shell {
+:root[data-look='stage'] .app-shell .sh-card {
   border: 1px solid var(--sh-line);
-  /* 日场是纸面：卡片就是一张白纸，压在暖底上；夜场是玻璃，留一点透。 */
   background: var(--sh-panel);
   backdrop-filter: blur(var(--sh-blur));
   -webkit-backdrop-filter: blur(var(--sh-blur));
   box-shadow: none;
 }
-
-/* 标题用衬线：设计稿里"门的那一口气""小暖"都是衬线，界面标题沿用。 */
-:root[data-look='stage'] .app-shell .sh-card-title,
-:root[data-look='stage'] .app-shell .sh-page-head h1,
 :root[data-look='stage'] .app-shell .lib-head h1 {
   font-family: var(--sh-font-serif);
   font-weight: 500;
   letter-spacing: 0.01em;
 }
-
-/* 输入与按钮：暗面 + 一道亮边，焦点是暖色环。 */
-:root[data-look='stage'] .app-shell .sh-field {
-  border: 1px solid var(--sh-line);
-  background: var(--sh-field);
-  color: var(--sh-text);
+:root[data-look='stage'] .app-shell .sh-page-head h1 {
+  font-size: 27px;
+}
+:root[data-look='stage'] .app-shell .sh-sec-icon {
+  border: 1px solid color-mix(in srgb, var(--sh-accent) 26%, transparent);
+  border-radius: var(--sh-r-sm);
+}
+:root[data-look='stage'] .app-shell .sh-card-head {
+  border-bottom: 1px solid var(--sh-line-soft);
+  padding-bottom: 10px;
+}
+:root[data-look='stage'] .app-shell .sh-card-icon {
+  border: 1px solid color-mix(in srgb, var(--sh-accent) 24%, transparent);
+  border-radius: var(--sh-r-sm);
+}
+:root[data-look='stage'] .app-shell .sh-card-title {
+  font-size: 15px;
 }
 
-:root[data-look='stage'] .app-shell select.sh-field {
-  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%237a6752' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
+/* -------------------------------------------------------------- 滚动条 -- */
+:root[data-look='stage'] .app-shell ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+:root[data-look='stage'] .app-shell ::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: var(--sh-line-strong);
+}
+:root[data-look='stage'] .app-shell ::-webkit-scrollbar-thumb:hover {
+  background: var(--sh-text-4);
+}
+:root[data-look='stage'] .app-shell ::-webkit-scrollbar-track {
+  background: transparent;
 }
 
-:root[data-look='stage'][data-theme='dark'] .app-shell select.sh-field {
-  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%2394a0b1' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-}
-
-:root[data-look='stage'] .app-shell .sh-field:focus {
-  border-color: color-mix(in srgb, var(--sh-accent) 52%, transparent);
-  background: var(--sh-field-focus);
-}
-
+/* ------------------------------------------------------------------ 按钮 -- */
 :root[data-look='stage'] .app-shell .sh-btn.is-ghost {
   border: 1px solid var(--sh-line);
   background: var(--sh-glass-soft);
   color: var(--sh-text-2);
 }
-
 :root[data-look='stage'] .app-shell .sh-btn.is-ghost:hover:not(:disabled) {
   background: var(--sh-glass);
   color: var(--sh-text);
 }
-
-:root[data-look='stage'] .app-shell .sh-btn.is-primary {
-  background: linear-gradient(135deg, var(--sh-accent), var(--sh-accent-2));
-  box-shadow: 0 10px 22px -12px color-mix(in srgb, var(--sh-accent) 62%, transparent);
-}
-
-/* 音色卡片：细边暗面（夜场）/ 白瓷面（日场），选中是暖色描边。 */
-:root[data-look='stage'] .app-shell .card {
-  border: 1px solid var(--sh-line-soft);
-  background: var(--sh-panel);
-  box-shadow: none;
-}
-
-:root[data-look='stage'] .app-shell .card:hover {
-  border-color: var(--sh-line);
-  background: var(--sh-panel);
-}
-
-:root[data-look='stage'] .app-shell .card.is-active,
-:root[data-look='stage'] .app-shell .card.is-selected {
-  border-color: color-mix(in srgb, var(--sh-accent) 42%, transparent);
-  background: var(--sh-accent-soft);
-}
-
-/* 行表与日志：分隔线分层，不叠卡。 */
-:root[data-look='stage'] .app-shell .rows tbody tr,
-:root[data-look='stage'] .app-shell .log-row {
-  border-color: var(--sh-line-soft);
-}
-
-/* 滚动条：细亮块，两场同一套。 */
-:root[data-look='stage'] .app-shell ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-:root[data-look='stage'] .app-shell ::-webkit-scrollbar-thumb {
-  border-radius: 4px;
-  background: var(--sh-line-strong);
-}
-
-:root[data-look='stage'] .app-shell ::-webkit-scrollbar-thumb:hover {
-  background: var(--sh-text-4);
-}
-
-:root[data-look='stage'] .app-shell ::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-/* 顶栏上的东西都不带框：图标直接落在玻璃上。 */
-:root[data-look='stage'] .app-shell .sh-theme-toggle {
-  padding: 0 8px;
-  height: 32px;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  box-shadow: none;
-  color: var(--sh-text-3);
-}
-
-:root[data-look='stage'] .app-shell .sh-theme-toggle:hover {
-  background: var(--sh-hover);
-  color: var(--sh-text);
-}
-
-/* 主题键只留图标，不写"浅色/深色"。 */
-:root[data-look='stage'] .app-shell .sh-theme-label {
-  display: none;
-}
-
-/* 搜索：一条没有边框的底，聚焦时只多一层极淡的亮。 */
-:root[data-look='stage'] .app-shell .sh-search {
-  border: 0;
-  border-radius: 12px;
-  background: var(--sh-glass-soft);
-}
-
-:root[data-look='stage'] .app-shell .sh-search:focus-within {
-  background: var(--sh-glass);
-  box-shadow: none;
-}
-
-:root[data-look='stage'] .app-shell .sh-search kbd {
-  border: 0;
-  background: var(--sh-hover);
-  color: var(--sh-text-4);
-}
-
-:root[data-look='stage'] .app-shell .sh-search-clear {
-  border: 0;
-  background: none;
-}
-
-/* 导航与工具行上的小图标按钮同理：没有框，只有悬停时一层亮。 */
-:root[data-look='stage'] .app-shell .sh-icon-btn,
-:root[data-look='stage'] .app-shell .lib-head .sh-btn.is-ghost {
-  border: 0;
-  background: none;
-  box-shadow: none;
-}
-
-:root[data-look='stage'] .app-shell .sh-icon-btn:hover {
-  background: var(--sh-hover);
-}
-
-/* -------------------------------------------------------------- 页面抬头 -- */
-:root[data-look='stage'] .app-shell .sh-page-head h1 {
-  font-family: var(--sh-font-serif);
-  font-size: 27px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-}
-
-:root[data-look='stage'] .app-shell .sh-sec-icon {
-  border: 1px solid color-mix(in srgb, var(--sh-accent) 26%, transparent);
-  border-radius: var(--sh-r-sm);
-  background: var(--sh-accent-soft);
-  color: var(--sh-accent);
-}
-
-:root[data-look='stage'] .app-shell .sh-sec-title {
-  font-family: var(--sh-font-serif);
-  font-size: 17px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-}
-
-:root[data-look='stage'] .app-shell .sh-sec-sub {
-  color: var(--sh-text-3);
-  letter-spacing: 0.01em;
-}
-
-/* ------------------------------------------------------------------ 卡片 -- */
-:root[data-look='stage'] .app-shell .sh-card-head {
-  border-bottom: 1px solid var(--sh-line-soft);
-  padding-bottom: 10px;
-}
-
-:root[data-look='stage'] .app-shell .sh-card-icon {
-  border: 1px solid color-mix(in srgb, var(--sh-accent) 24%, transparent);
-  border-radius: var(--sh-r-sm);
-  background: var(--sh-accent-soft);
-  color: var(--sh-accent);
-}
-
-:root[data-look='stage'] .app-shell .sh-card-title {
-  font-family: var(--sh-font-serif);
-  font-size: 15px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-}
-
-:root[data-look='stage'] .app-shell .sh-card-foot {
-  border-top: 1px solid var(--sh-line-soft);
-  background: transparent;
-}
-
-:root[data-look='stage'] .app-shell .sh-row {
-  border-top: 1px solid var(--sh-line-soft);
-}
-
-:root[data-look='stage'] .app-shell .sh-row-title {
-  font-size: 12.8px;
-  font-weight: 600;
-}
-
-:root[data-look='stage'] .app-shell .sh-row-desc,
-:root[data-look='stage'] .app-shell .sh-hint {
-  color: var(--sh-text-3);
-}
-
-/* ------------------------------------------------------------------ 按钮 -- */
-:root[data-look='stage'] .app-shell :is(.sh-btn, .btn) {
-  border-radius: var(--sh-r-sm);
-}
-
 :root[data-look='stage'] .app-shell :is(.sh-btn.is-primary, .btn.primary) {
   border-color: transparent;
-  color: var(--sh-accent-contrast);
   background: linear-gradient(135deg, var(--sh-accent), var(--sh-accent-2));
   box-shadow: 0 8px 20px -14px color-mix(in srgb, var(--sh-accent) 70%, transparent);
 }
-
 :root[data-look='stage'] .app-shell :is(.sh-btn.is-primary, .btn.primary):hover:not(:disabled) {
   filter: brightness(1.08);
   box-shadow: 0 10px 24px -14px color-mix(in srgb, var(--sh-accent) 80%, transparent);
 }
-
 :root[data-look='stage'] .app-shell .sh-btn.is-soft {
   border-color: color-mix(in srgb, var(--sh-accent) 32%, transparent);
-  background: var(--sh-accent-soft);
-  color: var(--sh-accent);
 }
-
 :root[data-look='stage'] .app-shell .sh-btn.is-soft:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--sh-accent) 46%, transparent);
-  background: var(--sh-accent-soft-2);
 }
-
-:root[data-look='stage'] .app-shell :is(.sh-btn.is-icon, .icon-btn) {
-  border-radius: var(--sh-r-sm);
-}
-
 :root[data-look='stage'] .app-shell .sh-btn.is-icon:hover:not(:disabled) {
   background: var(--sh-accent-soft);
   color: var(--sh-accent);
 }
-
 :root[data-look='stage'] .app-shell .sh-btn.is-danger {
   border-color: color-mix(in srgb, var(--sh-danger) 36%, transparent);
   background: var(--sh-danger-soft);
@@ -539,42 +370,36 @@
 }
 
 /* ------------------------------------------------------------------ 控件 -- */
-:root[data-look='stage'] .app-shell .sh-toggle {
-  border-color: var(--sh-line-strong);
-  background: var(--sh-track);
+:root[data-look='stage'] .app-shell .sh-field {
+  border: 1px solid var(--sh-line);
+  background: var(--sh-field);
+  color: var(--sh-text);
+}
+:root[data-look='stage'] .app-shell .sh-field:focus {
+  border-color: color-mix(in srgb, var(--sh-accent) 52%, transparent);
+  background: var(--sh-field-focus);
 }
 
+:root[data-look='stage'] .app-shell .sh-toggle {
+  border-color: var(--sh-line-strong);
+}
 :root[data-look='stage'] .app-shell .sh-toggle::after {
   background: var(--sh-panel);
   box-shadow: 0 1px 3px color-mix(in srgb, var(--sh-media-bg) 40%, transparent);
 }
-
 :root[data-look='stage'] .app-shell .sh-toggle[aria-checked='true'] {
-  border-color: transparent;
   background: linear-gradient(135deg, var(--sh-accent), var(--sh-accent-2));
   box-shadow: 0 4px 14px -8px color-mix(in srgb, var(--sh-accent) 75%, transparent);
-}
-
-:root[data-look='stage'] .app-shell .sh-toggle[aria-checked='true']::after {
-  background: var(--sh-accent-contrast);
 }
 
 :root[data-look='stage'] .app-shell .sh-seg {
   border-color: var(--sh-line);
   background: var(--sh-glass-soft);
 }
-
 :root[data-look='stage'] .app-shell .sh-seg-btn {
   border-radius: calc(var(--sh-r-sm) - 2px);
 }
-
-:root[data-look='stage'] .app-shell .sh-seg-btn:hover {
-  background: var(--sh-hover);
-  color: var(--sh-text);
-}
-
 :root[data-look='stage'] .app-shell .sh-seg-btn[aria-checked='true'] {
-  color: var(--sh-accent);
   background: color-mix(in srgb, var(--sh-panel) 78%, transparent);
   box-shadow: inset 0 0 0 1px var(--sh-accent-ring);
 }
@@ -584,407 +409,58 @@
   background: var(--sh-panel);
   box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--sh-accent) 60%, transparent);
 }
-
 :root[data-look='stage'] .app-shell .sh-slider input[type='range']::-moz-range-thumb {
   border: 2px solid var(--sh-accent);
   background: var(--sh-panel);
 }
 
-:root[data-look='stage'] .app-shell .sh-slider-value,
 :root[data-look='stage'] .app-shell .sh-kbd {
+  background: var(--sh-hover);
   font-variant-numeric: tabular-nums;
 }
-
-:root[data-look='stage'] .app-shell .sh-kbd {
-  border-radius: var(--sh-r-2xs);
-  background: var(--sh-hover);
-}
-
-:root[data-look='stage'] .app-shell .sh-swatch {
-  border-radius: var(--sh-r-xs);
-}
-
-:root[data-look='stage'] .app-shell :is(.sh-chip, .tag-chip, .mark-chip, .tag-opt, .state-chip, .vh-pill, .rule-chip, .sh-nav-badge) {
-  border-radius: 999px;
-}
-
 :root[data-look='stage'] .app-shell .tag-input {
   border-radius: var(--sh-r-sm);
   border-color: var(--sh-line);
   background: var(--sh-field);
 }
 
-/* ------------------------------------------------------------ 菜单/弹层 -- */
-:root[data-look='stage'] .app-shell :is(.vpop, .row-menu-pop, .speaker-menu) {
+/* ------------------------------------------------------------ 菜单/树/音色 -- */
+:root[data-look='stage'] .app-shell .vpop {
   border: 1px solid var(--sh-line);
-  border-radius: var(--sh-r-md);
   background: var(--sh-glass-strong);
   backdrop-filter: blur(var(--sh-blur-strong)) saturate(140%);
   -webkit-backdrop-filter: blur(var(--sh-blur-strong)) saturate(140%);
   box-shadow: var(--sh-shadow-pop);
 }
-
-:root[data-look='stage'] .app-shell :is(.vpop-clear, .row-menu-item, .speaker-menu button) {
-  border-radius: var(--sh-r-2xs);
-}
-
 :root[data-look='stage'] .app-shell .vpop-custom input {
   border-radius: var(--sh-r-sm);
   border-color: var(--sh-line);
   background: var(--sh-field);
 }
 
-/* ------------------------------------------------------------ 设置左侧树 -- */
-:root[data-look='stage'] .app-shell .sh-sidebar .tree-item {
-  border-radius: var(--sh-r-xs);
-}
-
 :root[data-look='stage'] .app-shell .sh-sidebar .tree-item.active {
-  background: var(--sh-accent-soft);
-  box-shadow: inset 2px 0 0 var(--sh-accent);
   border-radius: 0 var(--sh-r-xs) var(--sh-r-xs) 0;
 }
-
 :root[data-look='stage'] .app-shell .sh-sidebar .audio-rail .tree-item > .count {
-  border: 1px solid var(--sh-line-soft);
   border-radius: var(--sh-r-2xs);
   background: transparent;
 }
 
-/* ------------------------------------------------------------ 音色卡片列 -- */
 :root[data-look='stage'] .app-shell .rail-fixed {
   border: 1px solid color-mix(in srgb, var(--sh-accent) 26%, var(--sh-line));
   border-radius: var(--sh-r-md);
   background: var(--sh-accent-soft);
   box-shadow: none;
 }
-
 :root[data-look='stage'] .app-shell .rail-card:hover:not(.on):not(.rec-card) {
   background: var(--sh-accent-soft);
 }
-
 :root[data-look='stage'] .app-shell .rail-card.on {
   background: var(--sh-accent-soft);
   box-shadow: inset 2px 0 0 var(--sh-accent);
 }
 
-:root[data-look='stage'] .app-shell .rail-card.on .rail-name {
-  color: var(--sh-accent);
-}
-
-:root[data-look='stage'] .app-shell .rail-cover {
-  border-radius: var(--sh-r-xs);
-}
-
-/* ------------------------------------------------------------ 书籍刊头 -- */
-:root[data-look='stage'] .app-shell .producer-rail {
-  border-top-color: var(--sh-line);
-}
-
-:root[data-look='stage'] .app-shell .rail-book {
-  border-bottom-color: var(--sh-line);
-}
-
-:root[data-look='stage'] .app-shell .rail-book-mark {
-  border-radius: var(--sh-r-xs);
-  background: var(--sh-accent);
-  color: var(--sh-accent-contrast);
-  box-shadow: none;
-}
-
-:root[data-look='stage'] .app-shell .rail-book-name {
-  font-family: var(--sh-font-serif);
-  font-size: 13.6px;
-  letter-spacing: 0.02em;
-}
-
-:root[data-look='stage'] .app-shell .rail-book-meta {
-  letter-spacing: 0.06em;
-}
-
-:root[data-look='stage'] .app-shell .producer-rail .chapter-item {
-  border-left: 2px solid transparent;
-  border-radius: 0 var(--sh-r-xs) var(--sh-r-xs) 0;
-}
-
-:root[data-look='stage'] .app-shell .producer-rail .chapter-row + .chapter-row {
-  border-top: 1px solid var(--sh-line-soft);
-}
-
-:root[data-look='stage'] .app-shell .producer-rail .chapter-row.is-active .chapter-item {
-  border-left-color: var(--sh-accent);
-  background: var(--sh-accent-soft);
-  color: var(--sh-text);
-}
-
-:root[data-look='stage'] .app-shell .producer-rail .chapter-title,
-:root[data-look='stage'] .app-shell .producer-rail .chapter-ord {
-  font-family: var(--sh-font-serif);
-}
-
-:root[data-look='stage'] .app-shell .producer-rail .chapter-stage {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-
-/* ------------------------------------------------------------------ 表格 -- */
-:root[data-look='stage'] .app-shell .producer-main,
-:root[data-look='stage'] .app-shell .producer-side {
-  border: 1px solid var(--sh-line);
-  border-radius: var(--sh-r-lg);
-  background: color-mix(in srgb, var(--sh-panel) 86%, transparent);
-}
-
-:root[data-look='stage'] .app-shell .producer-main {
-  box-shadow: none;
-}
-
-:root[data-look='stage'] .app-shell .chapter-head {
-  border-bottom: 1px solid var(--sh-line);
-  padding-bottom: 8px;
-}
-
-:root[data-look='stage'] .app-shell .chapter-name {
-  font-family: var(--sh-font-serif);
-  font-size: 16px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-}
-
-:root[data-look='stage'] .app-shell .chapter-name::before {
-  content: '';
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-right: 8px;
-  vertical-align: 2px;
-  border-radius: 50%;
-  background: var(--sh-accent);
-}
-
-:root[data-look='stage'] .app-shell .chapter-meta {
-  letter-spacing: 0.02em;
-}
-
-:root[data-look='stage'] .app-shell .view-switch {
-  border: 1px solid var(--sh-line);
-  border-radius: var(--sh-r-sm);
-  background: var(--sh-glass-soft);
-}
-
-:root[data-look='stage'] .app-shell .view-switch-btn {
-  border-radius: calc(var(--sh-r-sm) - 2px);
-}
-
-:root[data-look='stage'] .app-shell .view-switch-btn.on {
-  background: var(--sh-accent-soft);
-  color: var(--sh-accent);
-}
-
-:root[data-look='stage'] .app-shell .rows-tools {
-  border-bottom: 1px solid var(--sh-line-soft);
-}
-
-:root[data-look='stage'] .app-shell .rows-filter {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  padding: 0;
-  gap: 12px;
-}
-
-:root[data-look='stage'] .app-shell .filter-btn {
-  border-radius: 0;
-  padding: 3px 1px 5px;
-  border-bottom: 2px solid transparent;
-  color: var(--sh-text-3);
-}
-
-:root[data-look='stage'] .app-shell .filter-btn:hover {
-  background: transparent;
-  color: var(--sh-text);
-}
-
-:root[data-look='stage'] .app-shell .filter-btn.is-active {
-  border-bottom-color: var(--sh-accent);
-  background: transparent;
-  color: var(--sh-text);
-}
-
-:root[data-look='stage'] .app-shell .filter-btn.is-active .filter-count {
-  color: var(--sh-accent);
-}
-
-:root[data-look='stage'] .app-shell .rows-batch {
-  border: 1px solid var(--sh-accent-ring);
-  border-radius: var(--sh-r-sm);
-  background: var(--sh-accent-soft);
-}
-
-:root[data-look='stage'] .app-shell .rows-wrap {
-  border-top: 1px solid var(--sh-line);
-  background: transparent;
-}
-
-:root[data-look='stage'] .app-shell .rows thead th {
-  border-bottom: 1px solid var(--sh-line);
-  background: var(--sh-glass-strong);
-  color: var(--sh-text-3);
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-}
-
-:root[data-look='stage'] .app-shell .rows th + th,
-:root[data-look='stage'] .app-shell .rows td + td {
-  border-left: 0;
-}
-
-:root[data-look='stage'] .app-shell .rows td {
-  border-bottom: 1px solid var(--sh-line-soft);
-}
-
-:root[data-look='stage'] .app-shell .rows tbody tr.is-dialogue td {
-  background: color-mix(in srgb, var(--sh-ok) 16%, transparent);
-}
-
-:root[data-look='stage'] .app-shell .rows tbody tr.is-dialogue td:first-child {
-  box-shadow: inset 2px 0 0 var(--sh-ok);
-}
-
-:root[data-look='stage'] .app-shell .rows tbody tr.is-dialogue .speaker-input {
-  color: var(--sh-ok);
-  font-weight: 600;
-}
-
-:root[data-look='stage'] .app-shell .rows tbody tr.is-stale td:first-child {
-  box-shadow: inset 2px 0 0 var(--sh-warn);
-}
-
-:root[data-look='stage'] .app-shell .rows tbody tr.is-failed td {
-  background: var(--sh-danger-soft);
-}
-
-:root[data-look='stage'] .app-shell .rows tbody tr.is-selected td,
-:root[data-look='stage'] .app-shell .rows tbody tr:not(.is-selected):hover td {
-  background: var(--sh-accent-soft);
-}
-
-:root[data-look='stage'] .app-shell :is(.field-sm, .batch-input, .row-input, .mark-mirror) {
-  border-color: var(--sh-line);
-  border-radius: var(--sh-r-sm);
-  background-color: var(--sh-field);
-}
-
-:root[data-look='stage'] .app-shell .row-input:focus {
-  background: var(--sh-field-focus);
-}
-
-:root[data-look='stage'] .app-shell .row-text-area {
-  border-color: var(--sh-line);
-  border-radius: var(--sh-r-sm);
-  background: var(--sh-field);
-  font-family: var(--sh-font-serif);
-}
-
-:root[data-look='stage'] .app-shell .ord-btn {
-  border-radius: var(--sh-r-2xs);
-  font-family: var(--sh-font-serif);
-}
-
-:root[data-look='stage'] .app-shell .ord-btn.is-selected {
-  background: var(--sh-accent);
-  color: var(--sh-accent-contrast);
-}
-
-:root[data-look='stage']
-  .app-shell
-  .audio-btn:not(.is-generate):not(.is-danger):not(.is-stale) {
-  background: var(--sh-accent);
-  color: var(--sh-accent-contrast);
-}
-
-:root[data-look='stage']
-  .app-shell
-  .audio-btn:not(.is-generate):not(.is-danger):not(.is-stale):hover {
-  filter: brightness(1.08);
-  background: var(--sh-accent-2);
-}
-
-:root[data-look='stage'] .app-shell .audio-btn.is-generate {
-  border: 1px dashed color-mix(in srgb, var(--sh-accent) 60%, transparent);
-  background: transparent;
-  color: var(--sh-accent);
-}
-
-:root[data-look='stage'] .app-shell .audio-btn.is-generate:hover {
-  border-style: solid;
-  background: var(--sh-accent);
-  color: var(--sh-accent-contrast);
-}
-
-:root[data-look='stage'] .app-shell .audio-btn.is-danger {
-  border: 1px solid color-mix(in srgb, var(--sh-danger) 45%, transparent);
-  background: transparent;
-  color: var(--sh-danger);
-}
-
-/* ------------------------------------------------------------ 章节阅读 -- */
-:root[data-look='stage'] .app-shell :is(.chapter-source-lines, .chapter-source-text) {
-  border: 1px solid var(--sh-line);
-  border-radius: var(--sh-r-md);
-  background: var(--sh-field);
-  font-family: var(--sh-font-serif);
-  font-size: 12.8px;
-  line-height: 1.9;
-}
-
-:root[data-look='stage'] .app-shell .chapter-line {
-  border-bottom: 1px solid var(--sh-line-soft);
-}
-
-:root[data-look='stage'] .app-shell .chapter-line.is-dialogue {
-  background: color-mix(in srgb, var(--sh-ok) 14%, transparent);
-  box-shadow: inset 2px 0 0 var(--sh-ok);
-}
-
-:root[data-look='stage'] .app-shell .chapter-line-ord {
-  font-family: var(--sh-font-serif);
-}
-
-:root[data-look='stage'] .app-shell .mark-token {
-  border-radius: 5px;
-  background: var(--sh-accent-soft);
-  color: var(--sh-accent);
-}
-
-/* ---------------------------------------------------------------- 右栏 -- */
-:root[data-look='stage'] .app-shell .side-title {
-  font-size: 9.6px;
-  letter-spacing: 0.12em;
-}
-
-:root[data-look='stage'] .app-shell .role-row {
-  border-bottom: 1px solid var(--sh-line-soft);
-}
-
-:root[data-look='stage'] .app-shell .role-name {
-  font-family: var(--sh-font-serif);
-  font-size: 12.8px;
-}
-
-:root[data-look='stage'] .app-shell .producer-job {
-  border: 1px solid color-mix(in srgb, var(--sh-accent) 24%, transparent);
-  border-radius: var(--sh-r-md);
-  background: var(--sh-accent-soft);
-}
-
-:root[data-look='stage'] .app-shell .producer-job .job-kind {
-  color: var(--sh-accent);
-}
-
-/* -------------------------------------------------------------- 空状态 -- */
+/* ----------------------------------------------------- 空状态 / 生成 / 弹窗 -- */
 :root[data-look='stage'] .app-shell .empty {
   border: 1px solid var(--sh-line);
   border-radius: var(--sh-r-lg);
@@ -993,15 +469,10 @@
   -webkit-backdrop-filter: blur(var(--sh-blur));
   box-shadow: none;
 }
-
 :root[data-look='stage'] .app-shell .empty-icon {
   border: 1px solid color-mix(in srgb, var(--sh-accent) 24%, transparent);
   border-radius: var(--sh-r-md);
-  background: var(--sh-accent-soft);
-  color: var(--sh-accent);
 }
-
-/* ------------------------------------------------------------ 生成页 -- */
 :root[data-look='stage'] .app-shell .synth-side {
   border: 1px solid var(--sh-line);
   border-radius: var(--sh-r-lg);
@@ -1010,81 +481,22 @@
   -webkit-backdrop-filter: blur(var(--sh-blur));
   box-shadow: none;
 }
-
-:root[data-look='stage'] .app-shell .chip-panel {
-  border-radius: var(--sh-r-sm);
-  background: transparent;
-}
-
 :root[data-look='stage'] .app-shell :is(.instr-area, .seed-row .field-input) {
   border-color: var(--sh-line);
   border-radius: var(--sh-r-sm);
   background: var(--sh-field);
 }
-
-:root[data-look='stage'] .app-shell :is(.sref-bar, .sref-play, .result-play) {
+:root[data-look='stage'] .app-shell :is(.sref-bar, .sref-play) {
   border-radius: var(--sh-r-sm);
 }
 
-/* -------------------------------------------------------------- 对话框 -- */
 :root[data-look='stage'] .app-shell .vh-root {
   background: var(--sh-mask-strong);
   backdrop-filter: blur(8px) saturate(120%);
   -webkit-backdrop-filter: blur(8px) saturate(120%);
 }
-
 :root[data-look='stage'] .app-shell .vh-modal {
   border: 1px solid var(--sh-line);
-  border-radius: var(--sh-r-lg);
-  background: var(--sh-panel);
-  box-shadow: var(--sh-shadow-2);
-}
-
-:root[data-look='stage'] .app-shell .vh-hero {
-  border-bottom: 1px solid var(--sh-line-soft);
-  background: transparent;
-}
-
-:root[data-look='stage'] .app-shell .vh-cover {
-  border-radius: var(--sh-r-md);
-  box-shadow: none;
-}
-
-:root[data-look='stage'] .app-shell .vh-title {
-  font-family: var(--sh-font-serif);
-  font-size: 22px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-}
-
-:root[data-look='stage']
-  .app-shell
-  :is(
-    .options-title,
-    .split-title,
-    .preview-title,
-    .analysis-title,
-    .import-title,
-    .confirm-title,
-    .assign-title,
-    .params-title,
-    .merge-title
-  ) {
-  font-family: var(--sh-font-serif);
-  font-size: 18px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-}
-
-:root[data-look='stage'] .app-shell .audition > h3 {
-  font-family: var(--sh-font-serif);
-  font-size: 18px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-}
-
-:root[data-look='stage'] .app-shell :is(.vh-title.is-editable, .vh-title-input) {
-  border-radius: var(--sh-r-sm);
 }
 
 /* ------------------------------------------------- 音色库：卡片与样例条 -- */
@@ -1092,106 +504,59 @@
   border: 1px solid var(--sh-line);
   border-radius: var(--sh-radius-card);
   background: color-mix(in srgb, var(--sh-panel) 92%, transparent);
+  box-shadow: none;
 }
-
 :root[data-look='stage'] .app-shell .card:hover {
   border-color: color-mix(in srgb, var(--sh-accent) 26%, var(--sh-line));
   box-shadow: var(--sh-shadow-1);
   transform: translateY(-1px);
 }
-
-:root[data-look='stage'] .app-shell .card-name {
-  font-family: var(--sh-font-serif);
+:root[data-look='stage'] .app-shell .card.is-active,
+:root[data-look='stage'] .app-shell .card.is-selected {
+  border-color: color-mix(in srgb, var(--sh-accent) 42%, transparent);
+  background: var(--sh-accent-soft);
 }
-
 :root[data-look='stage'] .app-shell :is(.cover, .cover-wrap, .cover-play) {
   border-radius: var(--sh-r-md);
 }
-
 :root[data-look='stage'] .app-shell .sample {
   border: 1px solid var(--sh-line);
   border-radius: var(--sh-r-md);
   background: color-mix(in srgb, var(--sh-panel) 70%, transparent);
 }
-
-:root[data-look='stage'] .app-shell .sample:hover {
-  border-color: var(--sh-line-strong);
-  box-shadow: none;
-}
-
 :root[data-look='stage'] .app-shell .sample.is-playing {
   border-color: var(--sh-accent-ring);
   background: var(--sh-accent-soft);
 }
-
 :root[data-look='stage'] .app-shell .sample.is-main {
   border-color: color-mix(in srgb, var(--sh-accent) 45%, transparent);
   background: var(--sh-accent-soft);
 }
-
 :root[data-look='stage'] .app-shell .sample.is-main::before {
-  top: 7px;
-  bottom: 7px;
-  width: 2px;
   border-radius: 2px;
-  background: var(--sh-accent);
 }
-
 :root[data-look='stage'] .app-shell .sample-play-btn {
-  background: var(--sh-accent);
-  color: var(--sh-accent-contrast);
   box-shadow: 0 6px 14px -8px color-mix(in srgb, var(--sh-accent) 70%, transparent);
 }
-
 :root[data-look='stage'] .app-shell .sample-play-btn:hover {
   filter: brightness(1.08);
-  background: var(--sh-accent-2);
 }
-
-:root[data-look='stage'] .app-shell :is(.sample.is-playing .sample-play-btn, .sample-play-btn.is-on) {
-  background: var(--sh-accent-2);
-}
-
 :root[data-look='stage'] .app-shell .sample-main {
   border-radius: var(--sh-r-sm);
-  background: transparent;
 }
 
-:root[data-look='stage'] .app-shell .sample-main:hover:not(:disabled) {
-  background: var(--sh-accent-soft);
-}
-
-:root[data-look='stage'] .app-shell .sample-main.is-on {
-  border-color: var(--sh-accent);
-  background: var(--sh-accent);
-  color: var(--sh-accent-contrast);
-}
-
-/* -------------------------------------------------------------- 播放条 -- */
-:root[data-look='stage'] .app-shell .pb-btn {
-  border-radius: var(--sh-r-sm);
-}
-
+/* ------------------------------------------------------------ 播放条与提示 -- */
 :root[data-look='stage'] .app-shell .pb-seek::-webkit-slider-runnable-track,
 :root[data-look='stage'] .app-shell .pb-seek::-moz-range-track,
 :root[data-look='stage'] .app-shell .pb-seek::-moz-range-progress {
   border-radius: 2px;
 }
-
-:root[data-look='stage'] .app-shell .pb-seek::-webkit-slider-thumb {
-  border: 0;
-  border-radius: 2px;
-  background: var(--sh-accent);
-}
-
+:root[data-look='stage'] .app-shell .pb-seek::-webkit-slider-thumb,
 :root[data-look='stage'] .app-shell .pb-seek::-moz-range-thumb {
   border: 0;
   border-radius: 2px;
   background: var(--sh-accent);
 }
-
-/* ------------------------------------------------------------------ 提示条 -- */
-/* toast 在 .app-shell 外：只用 :root 上的舞台令牌，前缀到不了它。 */
 :root[data-look='stage'] .toast {
   border: 1px solid var(--sh-line);
   border-radius: var(--sh-r-md);
@@ -1202,44 +567,29 @@
   box-shadow: var(--sh-shadow-pop);
 }
 
+/* 夜场：卡片与行表回到设计稿的玻璃面，不跟着日场的纸面一起变实。 */
+:root[data-look='stage'][data-theme='dark'] .app-shell .sh-card {
+  background: color-mix(in srgb, var(--sh-panel) 76%, transparent);
+}
+:root[data-look='stage'][data-theme='dark'] .app-shell .card {
+  background: color-mix(in srgb, var(--sh-panel) 72%, transparent);
+}
+:root[data-look='stage'][data-theme='dark'] .app-shell .card:hover {
+  background: color-mix(in srgb, var(--sh-panel) 84%, transparent);
+}
+
 /* ---------------------------------------------------------- 焦点兜底 -- */
-/* 组件层那几条"舞台上的控件"把边框刷成了细线，会盖掉控件自己的 :focus 边框；
-   这里按同一档把焦点补回来——只补边框色，环仍由控件自己那一层给。 */
-:root[data-look='stage'] .app-shell
+:root[data-look='stage']
+  .app-shell
   :is(
     .sh-field,
     .instr-area,
     .tag-input,
     .aud-pick,
-    .row-input,
     .field-input,
     .field-textarea,
-    .field-sm,
-    .batch-input,
     .logview-source,
-    .logview-needle,
-    .analysis-prompt,
-    .params-text,
-    .params-input,
-    .import-text
+    .logview-needle
   ):focus {
   border-color: var(--sh-accent);
-}
-
-:root[data-look='stage'] .app-shell .speaker-field:focus-within {
-  border-color: var(--sh-accent);
-}
-
-/* 夜场：卡片与行表回到设计稿的玻璃面，不跟着日场的纸面一起变实。 */
-:root[data-look='stage'][data-theme='dark'] .app-shell .sh-card,
-:root[data-look='stage'][data-theme='dark'] .app-shell .pb-shell {
-  background: color-mix(in srgb, var(--sh-panel) 76%, transparent);
-}
-
-:root[data-look='stage'][data-theme='dark'] .app-shell .card {
-  background: color-mix(in srgb, var(--sh-panel) 72%, transparent);
-}
-
-:root[data-look='stage'][data-theme='dark'] .app-shell .card:hover {
-  background: color-mix(in srgb, var(--sh-panel) 84%, transparent);
 }

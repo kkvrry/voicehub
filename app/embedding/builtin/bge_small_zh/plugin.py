@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 import threading
+import uuid
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,14 @@ from typing import Any
 import httpx
 import numpy as np
 
-from app.embedding.base import EmbeddingError, EmbeddingFile, EmbeddingProvider, Progress
+from app.embedding.base import (
+    EmbeddingError,
+    EmbeddingFile,
+    EmbeddingProvider,
+    Progress,
+    sha256_file,
+)
+from app.infra.atomic import replace_file
 from app.infra.netenv import normalize_no_proxy_env
 
 __all__ = ["BgeSmallZh"]
@@ -100,31 +108,33 @@ class BgeSmallZh(EmbeddingProvider):
                     progress(done, total, item.path)
                     continue
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                part = dest.with_name(dest.name + ".part")
+                tag = f"{os.getpid()}-{uuid.uuid4().hex[:6]}"
+                part = dest.with_name(f"{dest.name}.{tag}.part")
                 digest = hashlib.sha256()
                 written = 0
                 try:
-                    with client.stream("GET", item.url) as response:
-                        response.raise_for_status()
-                        with part.open("wb") as handle:
-                            for chunk in response.iter_bytes(1024 * 1024):
-                                if not chunk:
-                                    continue
-                                handle.write(chunk)
-                                digest.update(chunk)
-                                written += len(chunk)
-                                progress(done + written, total, item.path)
-                except httpx.HTTPError as exc:
+                    try:
+                        with client.stream("GET", item.url) as response:
+                            response.raise_for_status()
+                            with part.open("wb") as handle:
+                                for chunk in response.iter_bytes(1024 * 1024):
+                                    if not chunk:
+                                        continue
+                                    handle.write(chunk)
+                                    digest.update(chunk)
+                                    written += len(chunk)
+                                    progress(done + written, total, item.path)
+                    except httpx.HTTPError as exc:
+                        raise EmbeddingError(
+                            f"下载 {item.path} 失败：{exc}。请检查网络后重试。"
+                        ) from exc
+                    if written != item.size or digest.hexdigest() != item.sha256:
+                        raise EmbeddingError(
+                            f"{item.path} 校验失败（大小或 SHA256 不符），请重试。"
+                        )
+                    replace_file(part, dest)
+                finally:
                     part.unlink(missing_ok=True)
-                    raise EmbeddingError(
-                        f"下载 {item.path} 失败：{exc}。请检查网络后重试。"
-                    ) from exc
-                if written != item.size or digest.hexdigest() != item.sha256:
-                    part.unlink(missing_ok=True)
-                    raise EmbeddingError(
-                        f"{item.path} 校验失败（大小或 SHA256 不符），请重试。"
-                    )
-                os.replace(part, dest)
                 done += item.size
                 progress(done, total, item.path)
         self._session = None
@@ -134,11 +144,7 @@ class BgeSmallZh(EmbeddingProvider):
     def _matches(path: Path, item: EmbeddingFile) -> bool:
         if not path.is_file() or path.stat().st_size != item.size:
             return False
-        digest = hashlib.sha256()
-        with path.open("rb") as handle:
-            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                digest.update(chunk)
-        return digest.hexdigest() == item.sha256
+        return sha256_file(path) == item.sha256
 
     # ------------------------------------------------------------------ #
     # 推理

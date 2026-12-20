@@ -99,8 +99,7 @@
   </Teleport>
 </template>
 
-<script setup>
-// @ts-check
+<script setup lang="ts">
 import { computed, ref } from 'vue'
 import { X } from 'lucide-vue-next'
 import { overlayTarget } from '../composables/overlayTarget'
@@ -110,9 +109,10 @@ import {
   closeCommandDialog,
   commandDialog as state,
   submitCommandDialog,
+  type CommandField,
 } from './dialog'
 
-const panelEl = ref(/** @type {HTMLElement | null} */ (null))
+const panelEl = ref<HTMLElement | null>(null)
 
 /** 必填项都有实值才能点确认：空白串不算填了。 */
 const ready = computed(() =>
@@ -125,29 +125,26 @@ const ready = computed(() =>
 const footerHint = computed(() => {
   for (const field of state.fields) {
     if (field.widget !== 'chips') continue
-    const options = /** @type {any[]} */ (field.options || [])
-    const found = options.find((opt) => opt.value === state.values[field.key])
+    const found = (field.options || []).find((opt) => opt.value === state.values[field.key])
     if (found?.hint) return found.hint
   }
   return ''
 })
 
-/** @param {any} field */
-function fieldId(field) {
+function fieldId(field: CommandField): string {
   return `vh-command-${field.key}`
 }
 
-/** @param {string} key @param {string} value */
-function pick(key, value) {
+function pick(key: string, value: string): void {
   state.values[key] = value
   state.error = ''
 }
 
-function close() {
+function close(): void {
   closeCommandDialog()
 }
 
-function submit() {
+function submit(): void {
   if (!ready.value) return
   void submitCommandDialog()
 }

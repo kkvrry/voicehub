@@ -24,13 +24,13 @@ from pydantic import BaseModel
 
 from app.engines.base import KIND_LOCAL
 from app.llm.base import (
-    ROLES,
     ChatRequest,
     ChatResult,
     LlmCapabilities,
     LlmError,
     LlmProvider,
     ModelList,
+    openai_messages,
 )
 from app.llm.builtin.lmstudio import client
 from app.llm.builtin.lmstudio.settings import LmStudioSettings
@@ -95,7 +95,7 @@ class LmStudioProvider(LlmProvider):
         notes: list[str] = []
         body: dict[str, Any] = {
             "model": model,
-            "messages": self._messages(req),
+            "messages": openai_messages(req),
             "stream": False,
             "max_tokens": int(req.max_tokens or cfg.max_tokens),
             "temperature": float(cfg.temperature if req.temperature is None else req.temperature),
@@ -139,39 +139,6 @@ class LmStudioProvider(LlmProvider):
                 "schema": dict(schema),
             },
         }
-
-    @staticmethod
-    def _messages(req: ChatRequest) -> list[dict[str, Any]]:
-        if not req.messages:
-            raise LlmError("对话请求里没有任何消息。")
-        out: list[dict[str, Any]] = []
-        for message in req.messages:
-            role = (message.role or "").strip()
-            if role not in ROLES:
-                raise LlmError(f"不认识的角色「{role}」；只接受 {' / '.join(ROLES)}。")
-            calls = [dict(call) for call in message.tool_calls]
-            content = message.content
-            if isinstance(content, str):
-                # 工具调用那一轮的内容本来就是空的：有 tool_calls 就不能当成空消息丢掉。
-                if not content.strip() and not calls:
-                    continue
-            elif isinstance(content, list):
-                if not content:
-                    continue
-                # OpenAI 同形服务只允许 user 消息带图：在这儿拦，比 400 原话好读。
-                if role != "user" and any(part.get("type") != "text" for part in content):
-                    raise LlmError("图片只能放在 user 消息里。")
-            else:
-                continue
-            row: dict[str, Any] = {"role": role, "content": content}
-            if calls:
-                row["tool_calls"] = calls
-            if message.tool_call_id:
-                row["tool_call_id"] = message.tool_call_id
-            out.append(row)
-        if not out:
-            raise LlmError("对话请求里的消息内容全是空的。")
-        return out
 
     # ------------------------------------------------------------------ #
     # 能力

@@ -653,9 +653,12 @@ def register(router: APIRouter, service: LibraryService, version: str) -> None:
             return payload
         except BaseException:
             # 引擎报错 / 归档失败 / 请求被取消：占位必须放开，否则这个键会锁到过期。
+            # 用 shield 保护：停机或二次取消时仍把释放操作送进线程池执行完。
             if idempotency_key:
-                await asyncio.to_thread(
-                    service.idempotent_abandon, idempotency_key, fingerprint
+                await asyncio.shield(
+                    asyncio.to_thread(
+                        service.idempotent_abandon, idempotency_key, fingerprint
+                    )
                 )
             raise
 
