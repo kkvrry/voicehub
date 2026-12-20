@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.preference.PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <io.legado.app.lib.prefs.PreferenceCategory
+        android:title="MiMo"
+        app:allowDividerAbove="false"
+        app:allowDividerBelow="false"
+        app:iconSpaceReserved="false">
+
+        <io.legado.app.lib.prefs.EditTextPreference
+            android:key="mimo_key"
+            android:title="API Key"
+            app:iconSpaceReserved="false" />
+    </io.legado.app.lib.prefs.PreferenceCategory>
+
+    <io.legado.app.lib.prefs.PreferenceCategory
+        android:title="BreezeTTS"
+        app:allowDividerAbove="true"
+        app:allowDividerBelow="false"
+        app:iconSpaceReserved="false">
+
+        <io.legado.app.lib.prefs.EditTextPreference
+            android:key="breeze_key"
+            android:title="API Key"
+            app:iconSpaceReserved="false" />
+
+        <io.legado.app.lib.prefs.NameListPreference
+            android:defaultValue="zh"
+            android:entries="@array/voice_breeze_language_names"
+            android:entryValues="@array/voice_breeze_language_values"
+            android:key="breeze_language"
+            android:title="拉取语言"
+            app:iconSpaceReserved="false" />
+    </io.legado.app.lib.prefs.PreferenceCategory>
+
+    <io.legado.app.lib.prefs.PreferenceCategory
+        android:title="VoiceHub"
+        app:allowDividerAbove="true"
+        app:allowDividerBelow="false"
+        app:iconSpaceReserved="false">
+
+        <io.legado.app.lib.prefs.EditTextPreference
+            android:key="vh_url"
+            android:title="服务地址"
+            app:iconSpaceReserved="false" />
+
+        <io.legado.app.lib.prefs.EditTextPreference
+            android:key="vh_token"
+            android:title="访问令牌"
+            app:iconSpaceReserved="false" />
+
+        <io.legado.app.lib.prefs.Preference
+            android:key="vh_engine"
+            android:title="引擎"
+            app:iconSpaceReserved="false" />
+
+        <io.legado.app.lib.prefs.Preference
+            android:key="vh_test"
+            android:title="测试连接"
+            app:iconSpaceReserved="false" />
+    </io.legado.app.lib.prefs.PreferenceCategory>
+
+    <io.legado.app.lib.prefs.PreferenceCategory
+        android:title="DeepSeek"
+        app:allowDividerAbove="true"
+        app:allowDividerBelow="false"
+        app:iconSpaceReserved="false">
+
+        <io.legado.app.lib.prefs.EditTextPreference
+            android:key="deepseek_key"
+            android:title="API Key"
+            app:iconSpaceReserved="false" />
+
+        <io.legado.app.lib.prefs.EditTextPreference
+            android:defaultValue="deepseek-flash"
+            android:key="deepseek_model"
+            android:title="模型"
+            app:iconSpaceReserved="false" />
+    </io.legado.app.lib.prefs.PreferenceCategory>
+</androidx.preference.PreferenceScreen>

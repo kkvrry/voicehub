@@ -1,0 +1,155 @@
+package io.legado.app.ui.book.read.config
+
+import android.content.SharedPreferences
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import androidx.fragment.app.DialogFragment
+import androidx.preference.ListPreference
+import androidx.preference.Preference
+import io.legado.app.R
+import io.legado.app.constant.EventBus
+import io.legado.app.constant.PreferKey
+import io.legado.app.data.appDb
+import io.legado.app.help.IntentHelp
+import io.legado.app.lib.dialogs.SelectItem
+import io.legado.app.lib.prefs.fragment.PreferenceFragment
+import io.legado.app.lib.theme.backgroundColor
+import io.legado.app.lib.theme.primaryColor
+import io.legado.app.model.ReadAloud
+import io.legado.app.service.BaseReadAloudService
+import io.legado.app.utils.*
+import io.legado.app.model.ReadBook
+import io.legado.app.voice.RoleVoiceDialog
+import io.legado.app.voice.VoiceConfig
+import io.legado.app.voice.VoiceManager
+
+class ReadAloudConfigDialog : DialogFragment() {
+    private val readAloudPreferTag = "readAloudPreferTag"
+
+    override fun onStart() {
+        super.onStart()
+        dialog?.window?.run {
+            setBackgroundDrawableResource(R.color.transparent)
+            setLayout(0.9f, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+    }
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        val view = LinearLayout(requireContext())
+        view.setBackgroundColor(requireContext().backgroundColor)
+        view.id = R.id.tag1
+        container?.addView(view)
+        return view
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        var preferenceFragment = childFragmentManager.findFragmentByTag(readAloudPreferTag)
+        if (preferenceFragment == null) preferenceFragment = ReadAloudPreferenceFragment()
+        childFragmentManager.beginTransaction()
+            .replace(view.id, preferenceFragment, readAloudPreferTag)
+            .commit()
+    }
+
+    class ReadAloudPreferenceFragment : PreferenceFragment(),
+        SpeakEngineDialog.CallBack,
+        SharedPreferences.OnSharedPreferenceChangeListener {
+
+        private val speakEngineSummary: String
+            get() {
+                val ttsEngine = ReadAloud.ttsEngine
+                    ?: return getString(R.string.system_tts)
+                if (StringUtils.isNumeric(ttsEngine)) {
+                    return appDb.httpTTSDao.getName(ttsEngine.toLong())
+                        ?: getString(R.string.system_tts)
+                }
+                return GSON.fromJsonObject<SelectItem<String>>(ttsEngine).getOrNull()?.title
+                    ?: getString(R.string.system_tts)
+            }
+
+        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+            addPreferencesFromResource(R.xml.pref_config_aloud)
+            upSpeakEngineSummary()
+        }
+
+        override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+            super.onViewCreated(view, savedInstanceState)
+            listView.setEdgeEffectColor(primaryColor)
+        }
+
+        override fun onResume() {
+            super.onResume()
+            preferenceManager.sharedPreferences?.registerOnSharedPreferenceChangeListener(this)
+            upSpeakEngineSummary()
+        }
+
+        override fun onPause() {
+            preferenceManager.sharedPreferences?.unregisterOnSharedPreferenceChangeListener(this)
+            super.onPause()
+        }
+
+        override fun onPreferenceTreeClick(preference: Preference): Boolean {
+            when (preference.key) {
+                PreferKey.ttsEngine -> showDialogFragment(SpeakEngineDialog(this))
+                "sysTtsConfig" -> IntentHelp.openTTSSetting()
+                "roleVoiceSettings" -> {
+                    val book = ReadBook.book
+                    if (book == null) {
+                        requireContext().toastOnUi("未打开书籍")
+                    } else {
+                        RoleVoiceDialog.show(requireContext(), book)
+                    }
+                    return true
+                }
+            }
+            return super.onPreferenceTreeClick(preference)
+        }
+
+        override fun onSharedPreferenceChanged(
+            sharedPreferences: SharedPreferences?,
+            key: String?
+        ) {
+            when (key) {
+                PreferKey.readAloudByPage -> {
+                    if (BaseReadAloudService.isRun) {
+                        postEvent(EventBus.MEDIA_BUTTON, false)
+                    }
+                }
+            }
+        }
+
+        private fun upPreferenceSummary(preference: Preference?, value: String) {
+            when (preference) {
+                is ListPreference -> {
+                    val index = preference.findIndexOfValue(value)
+                    preference.summary = if (index >= 0) preference.entries[index] else null
+                }
+                else -> {
+                    preference?.summary = value
+                }
+            }
+        }
+
+        override fun upSpeakEngineSummary() {
+            upPreferenceSummary(
+                findPreference(PreferKey.ttsEngine),
+                speakEngineSummary
+            )
+            val rolePref: Preference? = findPreference("roleVoiceSettings")
+            val book = ReadBook.book
+            rolePref?.summary = if (book != null) {
+                val count = VoiceConfig.roles(VoiceManager.bookKey(book), VoiceConfig.ns()).size
+                if (count > 0) "已设置 $count 个角色" else "跟随默认"
+            } else {
+                null
+            }
+        }
+    }
+}

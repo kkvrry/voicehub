@@ -1,0 +1,74 @@
+[
+  {
+    "themeName": "墨青",
+    "isNightTheme": false,
+    "primaryColor": "#2F5D62",
+    "accentColor": "#A64B2A",
+    "backgroundColor": "#F3F5F2",
+    "bottomBackground": "#E6EDEA"
+  },
+  {
+    "themeName": "护眼绿",
+    "isNightTheme": false,
+    "primaryColor": "#4C6E54",
+    "accentColor": "#A95A3B",
+    "backgroundColor": "#E6EEE0",
+    "bottomBackground": "#DAE5D2"
+  },
+  {
+    "themeName": "厚墨 - 日间",
+    "isNightTheme": false,
+    "primaryColor": "#6B503C",
+    "accentColor": "#A44A32",
+    "backgroundColor": "#F1E8D8",
+    "bottomBackground": "#E8DBC6"
+  },
+  {
+    "themeName": "雾蓝",
+    "isNightTheme": false,
+    "primaryColor": "#3A658C",
+    "accentColor": "#B15A3D",
+    "backgroundColor": "#E4ECF3",
+    "bottomBackground": "#D7E2ED"
+  },
+  {
+    "themeName": "米杏",
+    "isNightTheme": false,
+    "primaryColor": "#8A5F33",
+    "accentColor": "#A3472E",
+    "backgroundColor": "#F0E4D0",
+    "bottomBackground": "#E7D8BF"
+  },
+  {
+    "themeName": "夜阑",
+    "isNightTheme": true,
+    "primaryColor": "#1A2B38",
+    "accentColor": "#E0A458",
+    "backgroundColor": "#0E1A24",
+    "bottomBackground": "#12212D"
+  },
+  {
+    "themeName": "松墨",
+    "isNightTheme": true,
+    "primaryColor": "#1A2A20",
+    "accentColor": "#8FBF9F",
+    "backgroundColor": "#0F1A14",
+    "bottomBackground": "#14231A"
+  },
+  {
+    "themeName": "暮紫",
+    "isNightTheme": true,
+    "primaryColor": "#231D2D",
+    "accentColor": "#C9A0DC",
+    "backgroundColor": "#18141F",
+    "bottomBackground": "#1F1928"
+  },
+  {
+    "themeName": "A屏黑",
+    "isNightTheme": true,
+    "primaryColor": "#000000",
+    "accentColor": "#FFFFFF",
+    "backgroundColor": "#000000",
+    "bottomBackground": "#000000"
+  }
+]
