@@ -33,7 +33,8 @@ VoiceHub 是本地优先的有声书生产工作台：FastAPI 后端（`app/`）
 ## 1. 核心架构红线
 
 - **唯一接口契约**：`/api/v1` 是唯一前缀，不设别名；不为单个调用方加特例或改响应形状。
-- **数据驱动、禁止硬编码分支**：核心路由与前端不按具体引擎或插件 key 写分支；文案、能力、表单、参数映射与工作区布局由后端及插件自声明下发。共性能力经两家以上插件验证后再上收宿主契约，不在插件内重复造轮子。
+- **数据驱动、禁止硬编码分支**：核心路由与前端不按具体引擎或插件 key 写分支；文案、能力、表单、参数映射与工作区布局由后端及插件自声明下发。共性能力经两家以上插件验证后再上收宿主契约，出现第二份同类实现或跨主题重复样式时在当次改动中顺手上收，不在插件内重复造轮子。
+- **模块体积与职责边界**：单文件（`.py` / `.vue` / `.ts` / `.js`）超过约 800 行时，新增功能不得继续堆砌，须先按职责拆分子模块、组合式函数或独立样式后再叠加改动。
 - **统一发现与依赖边界**：插件发现唯一实现为 `app/infra/plugin_registry.py`，单个插件导入失败仅记 warning 并跳过。核心不安装模型依赖、不下载权重、不维护模型清单（运行时管理类生产方插件在用户显式触发下管理自身数据目录资产除外）。
 - **跨层唯一判定点**：已启用引擎看 `usecase.engines.active_engines`；音色落到某台引擎的凭据看 `app/domain/credential.py::credential_of`；正文语气词翻译由网关统一调用 `EnginePlugin.prepare_text` 执行一次。
 - **文案**：界面、日志与注释语言简洁专业、结论优先；修改界面文案前先 grep `scripts/shot.mjs` 与 `scripts/smoke.py` 同步更新。
@@ -43,9 +44,9 @@ VoiceHub 是本地优先的有声书生产工作台：FastAPI 后端（`app/`）
 - **原子写**：小文件使用 `app/infra/atomic.py`（`write_bytes` / `write_json`，唯一 `.part` 临时文件 + Windows 占用重试）；媒体发布走 `app/infra/ffmpeg.py`。
 - **配置与机密**：写配置走 `save_config`；机密字段空串表示不修改，`{"_clear": [...]}` 清空，`{"_reset": true}` 恢复默认并保留机密。
 - **SQLite**：通过连接封装的 `with` 上下文操作（如 `app/infra/sqlite.py`），禁止新开裸 `sqlite3.connect`。
-- **路径与本机隔离**：用户传入相对名只取 `Path(name).name` 并经 `archive.resolve_within` 校验；删除、迁移、打开目录、自定义可执行路径等本机/破坏性操作须经 `app/api/localonly.py` 限制为本机来源。
-- **子进程与异步**：一律使用 argv 列表，禁止 `shell=True`，显式指定 `encoding="utf-8", errors="replace"`；事件循环内禁止同步阻塞 IO（httpx / ffmpeg / 大文件读写放线程池）。
-- **单实例与并发幂等**：同一数据目录仅允许一个服务进程（`data/service.lock`），调试/测试另起服务须指向临时 `VOICEHUB_DATA_DIR`。后台任务带 `owner` / `heartbeat_at` 回收；行合成前先 `claim_row`；付费调用先 `idempotent_begin` 抢占，失败/取消时 `abandon`；批内遇 `CODES_ENGINE_UNAVAILABLE` 停掉该引擎剩余行，不逐行报错。
+- **路径与本机隔离**：用户传入相对名只取 `Path(name).name` 并经 `archive.resolve_within` 校验；删除、迁移、打开目录、保存扫描根、自定义可执行路径等本机/破坏性操作须经 `app/api/localonly.py` 限制为本机来源，并补入 `tests/test_local_only.py` 守卫。
+- **子进程与异步**：子进程统一走 `app/infra/process.py` 受管封装（argv 列表、禁止 `shell=True`、显式 `encoding="utf-8", errors="replace"`），禁止散落裸 `subprocess.Popen`；事件循环内禁止同步阻塞 IO（httpx / ffmpeg / 大文件读写放线程池）；`except BaseException` 中的锁/占位释放须包 `asyncio.shield` 防停机或二次取消锁死。
+- **单实例与并发幂等**：同一数据目录仅允许一个服务进程（`data/service.lock`），调试/测试另起服务须指向临时 `VOICEHUB_DATA_DIR`。持有后台任务、线程或子进程的生产方/插件须接入统一 `shutdown` 钩子，停机、停用或删除项目时先停任务再清状态。后台任务带 `owner` / `heartbeat_at` 回收；行合成前先 `claim_row`；付费调用先 `idempotent_begin` 抢占，失败/取消时 `abandon`；批内遇 `CODES_ENGINE_UNAVAILABLE` 停掉该引擎剩余行，不逐行报错。
 - **日志**：`app/infra/loghub.py` 是全项目日志唯一出口；跨线程入队须使用 `call_soon_threadsafe`；`emit` 永不抛异常。
 - **已知边界（勿假装已解决）**：配置读写已全部走进程内 `update_config` 事务锁（尚无跨进程锁）；有声书合并产物的跨文件回滚事务、跨进程合并锁及 Vue 组件级渲染单测仍未补齐；生成页缓存产物的播放地址仍基于相对规范根目录的路径（已收敛到 `app/infra/archive.py` 唯一派生与解析，支持历史页多级归档分组目录；音色样例统一走 `/api/v1/audio/{voice_id}/{file}`）。
 
