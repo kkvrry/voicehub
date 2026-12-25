@@ -47,6 +47,8 @@
             <EmotionField
               :model-value="store.synth.values.emotion || ''"
               :groups="emotionGroups"
+              :hints="emotionHints"
+              :synonyms="emotionSynonyms"
               @update="(value) => onField('emotion', value)"
             />
           </div>
@@ -414,8 +416,10 @@ function fieldsByKeys(keys) {
     .filter(Boolean)
 }
 
-/** 中栏"情绪"的分组候选：全站统一走用户词表（/api/v1/vocab）。 */
+/** 中栏"情绪"的分组候选、微提示与同义词联想：全站统一走用户词表（/api/v1/vocab）。 */
 const emotionGroups = computed(() => actions.emotionGroups())
+const emotionHints = computed(() => actions.emotionHints())
+const emotionSynonyms = computed(() => actions.emotionSynonyms())
 
 /** 右栏三个滑块。 */
 const speedFields = computed(() => fieldsByKeys(['speed', 'volume', 'pitch']))

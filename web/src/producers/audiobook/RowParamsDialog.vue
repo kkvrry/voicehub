@@ -68,6 +68,8 @@
                   :fields="supportedOf(group.key)"
                   :values="form"
                   :option-groups="optionGroups"
+                  :option-hints="optionHints"
+                  :option-synonyms="optionSynonyms"
                   :presets="presets"
                   @update="setField"
                 />
@@ -126,7 +128,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { AlertTriangle, RotateCcw, SlidersHorizontal, X } from 'lucide-vue-next'
 import ParamFields from '../../components/ParamFields.vue'
 import { store } from '../../store'
-import { emotionGroups, ensureLexicon } from '../../store/lexicon'
+import { emotionGroups, emotionHints, emotionSynonyms, ensureLexicon } from '../../store/lexicon'
 import { loadRowParams, saveRowParams } from './store'
 import { overlayTarget } from '../../composables/overlayTarget'
 import { useModalA11y } from '../../composables/modalA11y'
@@ -161,6 +163,8 @@ const instructionPresets = computed(() => store.lexicon.instructions?.effective 
 /** ParamFields 要的是「按参数键分表」的预设与分组候选，不是一整排。 */
 const presets = computed(() => ({ instruction: instructionPresets.value }))
 const optionGroups = computed(() => ({ emotion: emotionGroups() }))
+const optionHints = computed(() => ({ emotion: emotionHints() }))
+const optionSynonyms = computed(() => ({ emotion: emotionSynonyms() }))
 const subtitle = computed(() => {
   const bits = []
   if (props.row) bits.push(`第 ${String(props.row.ordinal + 1).padStart(2, '0')} 行`)

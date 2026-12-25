@@ -40,6 +40,8 @@
         <TagChips
           :model-value="emotionWords"
           :groups="emotionGroups"
+          :hints="emotionHints"
+          :synonyms="emotionSynonyms"
           :tone-of="emotionTone"
           label="情绪"
           add-label="情绪"
@@ -238,6 +240,8 @@ const emotionGroups = computed(() =>
     options: (group.words || []).map(/** @param {string} word */ (word) => [word, word]),
   }))
 )
+const emotionHints = computed(() => actions.emotionHints())
+const emotionSynonyms = computed(() => actions.emotionSynonyms())
 
 /** 样例上的情绪存成一串（「严肃、轻蔑」），这个框吃的是数组：拆与拼都按后端那个分隔符走。 */
 const EMOTION_SEP = '、'

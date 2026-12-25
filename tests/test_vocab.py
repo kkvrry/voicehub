@@ -53,6 +53,22 @@ class TestDefaults:
         texts = [item["text"] for item in data["instructions"]["defaults"]]
         assert len(texts) == len(set(texts)), "同一句话只留一条"
         assert data["instructions"]["effective"] == data["instructions"]["defaults"]
+        assert set(data["emotions"]["hints"]) == set(DEFAULT_EMOTIONS)
+        assert data["emotions"]["synonyms"]["高兴"] == "开心"
+        taxonomy = data["taxonomy"]
+        assert {"archetypes", "timbre_axes", "delivery_axes", "hints", "synonyms"} <= set(taxonomy)
+        assert len(taxonomy["timbre_axes"]) == 6
+        assert len(taxonomy["delivery_axes"]) == 4
+        assert any(item["name"] == "空灵稚嫩" for item in taxonomy["archetypes"])
+
+    def test_put_vocab_preserves_taxonomy_and_emotion_hints(self, client):
+        saved = client.put(
+            "/api/v1/vocab", json={"emotions": {"hidden": [], "custom": [CUSTOM]}}
+        ).json()
+        assert set(saved["emotions"]["hints"]) == set(DEFAULT_EMOTIONS)
+        assert saved["emotions"]["synonyms"]["难过"] == "悲伤"
+        assert "taxonomy" in saved
+        assert saved["taxonomy"]["synonyms"]["烟酒嗓"] == ["低沉", "烟嗓"]
 
     def test_instruction_texts_are_deduplicated_across_labels(self, monkeypatch):
         """短名不同、句子相同（只差标点）只留先出现的那条。"""
@@ -315,6 +331,13 @@ class TestCorruptFiles:
         data = client.get("/api/v1/vocab").json()
         assert data["emotions"]["effective"] == DEFAULT_EMOTIONS
         assert data["instructions"]["effective"] == data["instructions"]["defaults"]
+        assert set(data["emotions"]["hints"]) == set(DEFAULT_EMOTIONS)
+        assert data["emotions"]["synonyms"]["高兴"] == "开心"
+        taxonomy = data["taxonomy"]
+        assert {"archetypes", "timbre_axes", "delivery_axes", "hints", "synonyms"} <= set(taxonomy)
+        assert len(taxonomy["timbre_axes"]) == 6
+        assert len(taxonomy["delivery_axes"]) == 4
+        assert any(item["name"] == "空灵稚嫩" for item in taxonomy["archetypes"])
 
 
 class TestVocabReachesEveryConsumer:

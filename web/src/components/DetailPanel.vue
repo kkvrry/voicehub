@@ -113,7 +113,9 @@
               />
               <TagChips
                 :model-value="form.tags"
-                :groups="tagGroups"
+                :sections="tagSections"
+                :hints="tagHints"
+                :synonyms="tagSynonyms"
                 @change="commitTags"
               />
             </div>
@@ -258,14 +260,13 @@ const avatarVoice = computed({
   },
 })
 
-/** 角色卡的两组固定标签：语调（怎么念）、音色（声音质地）。候选来自后端词表，
- *  选中的与自填词一样落进 `tags`——筛选、AI 匹配、卡片上的颜色都不必另认一套。 */
-const tagGroups = computed(() =>
-  [
-    { label: '语调', options: vocab.tones },
-    { label: '音色', options: vocab.timbres },
-  ].filter(/** @param {any} group */ (group) => group.options.length)
+/** 角色卡分栏标签：感性原型 / 音色（6 轴）/ 语态（4 轴）。
+ *  词表未加载或旧后端未提供 taxonomy 时，自动安全降级为 vocab.tones / vocab.timbres。 */
+const tagSections = computed(() =>
+  actions.taxonomySections({ tones: vocab.tones, timbres: vocab.timbres })
 )
+const tagHints = computed(() => actions.taxonomyHints())
+const tagSynonyms = computed(() => actions.taxonomySynonyms())
 
 const KEYS = ['display', 'language', 'gender', 'age', 'tags', 'description']
 const form = reactive(Object.fromEntries(KEYS.map(/** @param {any} key */ (key) => [key, ''])))
@@ -292,6 +293,7 @@ watch(
     // 关掉详情或换一条音色时，上一张的选图弹层不能跟过来。
     avatarVoice.value = null
     if (!value) return
+    void actions.ensureLexicon()
     for (const key of KEYS) {
       const field = key === 'tags' ? [...(value.tags || [])] : value[key] || ''
       form[key] = field

@@ -85,6 +85,8 @@
           :rows="rows(field)"
           :groups="groupsOf(field)"
           :blank-option="blankOptionOf(field)"
+          :hints="hintsOf(field)"
+          :synonyms="synonymsOf(field)"
           :value="raw(field)"
           @update="(key, value) => emit('update', key, value)"
         />
@@ -160,6 +162,10 @@ const props = defineProps({
   extraOptions: { type: Object, default: () => ({}) },
   //: ``{参数键: [{label, words}, …]}``——按分组下发的词表候选（如情绪），优先于平铺候选且不合并 extraOptions。
   optionGroups: { type: Object, default: () => ({}) },
+  //: ``{参数键: Record<string, string>}``——候选项的听感微提示。
+  optionHints: { type: Object, default: () => ({}) },
+  //: ``{参数键: Record<string, string | string[]>}``——同义词联想表（不铺按钮墙，仅输入联想）。
+  optionSynonyms: { type: Object, default: () => ({}) },
   //: ``{参数键: [{label, text}, …]}``——某一格的现成说法（长文本那一格用）。
   presets: { type: Object, default: () => ({}) },
 })
@@ -219,6 +225,24 @@ function hasOptionGroups(field) {
  */
 function groupsOf(field) {
   return hasOptionGroups(field) ? /** @type {any[]} */ (props.optionGroups[field.key] || []) : []
+}
+
+/**
+ * @param {any} field
+ * @returns {Record<string, string>}
+ */
+function hintsOf(field) {
+  const map = props.optionHints?.[field.key]
+  return map && typeof map === 'object' ? map : {}
+}
+
+/**
+ * @param {any} field
+ * @returns {Record<string, string | string[]>}
+ */
+function synonymsOf(field) {
+  const map = props.optionSynonyms?.[field.key]
+  return map && typeof map === 'object' ? map : {}
 }
 
 /**

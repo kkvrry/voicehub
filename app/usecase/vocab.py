@@ -29,7 +29,9 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.domain.emotions import EMOTION_SYNONYMS
 from app.domain.models import EMOTION_CHOICES, EMOTION_GROUPS
+from app.domain.taxonomy import EMOTION_HINTS, taxonomy_payload
 from app.engines.registry import list_engines
 from app.infra import vocab as vocab_store
 from app.infra.vocab import (
@@ -48,6 +50,7 @@ __all__ = [
     "instructions",
     "save",
     "state",
+    "taxonomy",
 ]
 
 
@@ -126,6 +129,8 @@ def emotion_state() -> dict[str, Any]:
         "default_groups": [
             {"label": label, "words": list(words)} for label, words in EMOTION_GROUPS
         ],
+        "hints": dict(EMOTION_HINTS),
+        "synonyms": dict(EMOTION_SYNONYMS),
     }
 
 
@@ -214,9 +219,18 @@ def instructions() -> list[dict[str, str]]:
     return instruction_state()["effective"]
 
 
+def taxonomy() -> dict[str, Any]:
+    """双轨「感性原型 + 声学轴」词表与联想索引（随 ``GET /api/v1/vocab`` 下发）。"""
+    return taxonomy_payload()
+
+
 def state() -> dict[str, Any]:
-    """设置页「词表」那一栏的整包。"""
-    return {"emotions": emotion_state(), "instructions": instruction_state()}
+    """设置页「词表」与全站统一词表那一栏的整包。"""
+    return {
+        "emotions": emotion_state(),
+        "instructions": instruction_state(),
+        "taxonomy": taxonomy(),
+    }
 
 
 # --------------------------------------------------------------------------- #

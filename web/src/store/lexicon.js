@@ -8,7 +8,15 @@
 // `store.lexicon.emotions.groups`，不混入引擎 `value_choices.emotion`。
 import { ref } from 'vue'
 import { api } from '../api'
-import { store } from './state'
+import { store, vocab } from './state'
+import {
+  buildTaxonomyHints,
+  buildTaxonomySections,
+  resolveEmotionHints,
+  resolveEmotionSynonyms,
+  suggestEmotions as suggestEmotionsPure,
+  suggestTags as suggestTagsPure,
+} from '../utils/lexiconSuggest'
 
 /** 取过没有：空的一份也是有效配置（用户可以把两节都删空），不能用"空不空"判断。
  *  用 ref 保持响应式，确保各页 computed 在加载完成或保存后立刻切换，无脏缓存。 */
@@ -83,4 +91,69 @@ export function emotionGroups() {
 /** 引导指令预设的生效值：生成页、试听、行参数弹框共用。 */
 export function instructionPresets() {
   return store.lexicon.instructions?.effective || []
+}
+
+/** 情绪听感微提示（重命名后的词继承原词微提示；旧后端/未加载时安全回落为空对象）。 */
+export function emotionHints() {
+  return resolveEmotionHints(store.lexicon.emotions?.hints, store.lexicon.emotions?.renamed)
+}
+
+/** 情绪同义词映射（仅用于输入联想，不铺按钮墙；已隐藏词自动剔除，重命名词同步对齐）。 */
+export function emotionSynonyms() {
+  return resolveEmotionSynonyms(store.lexicon.emotions?.synonyms, {
+    hidden: store.lexicon.emotions?.hidden,
+    renamed: store.lexicon.emotions?.renamed,
+  })
+}
+
+/**
+ * 角色卡声音特征分栏（感性 / 音色 / 语态）。
+ * 未加载词表或旧后端未提供 `taxonomy` 时，安全回落至 `/api/v1/tree` 的 `vocab.tones` / `vocab.timbres`。
+ *
+ * @param {{ tones?: import('../types/api').VocabPair[], timbres?: import('../types/api').VocabPair[] }} [fallbackVocab]
+ */
+export function taxonomySections(fallbackVocab = { tones: vocab.tones, timbres: vocab.timbres }) {
+  return buildTaxonomySections(store.lexicon.taxonomy, fallbackVocab)
+}
+
+/** 声音特征微提示（合并 `taxonomy.hints` 与感性原型的听感说明 + 推荐声学特征）。 */
+export function taxonomyHints() {
+  return buildTaxonomyHints(store.lexicon.taxonomy)
+}
+
+/** 声音特征同义词映射（仅用于输入联想，不铺按钮墙）。 */
+export function taxonomySynonyms() {
+  const raw = store.lexicon.taxonomy?.synonyms
+  return raw && typeof raw === 'object' ? raw : {}
+}
+
+/**
+ * 基于当前生效情绪词表执行输入联想。
+ *
+ * @param {string} query
+ * @param {number} [limit]
+ */
+export function suggestEmotions(query, limit = 5) {
+  return suggestEmotionsPure(query, {
+    groups: emotionGroups(),
+    synonyms: emotionSynonyms(),
+    hints: emotionHints(),
+    limit,
+  })
+}
+
+/**
+ * 基于当前声音特征分栏执行标签输入联想。
+ *
+ * @param {string} query
+ * @param {{ exclude?: Iterable<string>, limit?: number }} [options]
+ */
+export function suggestTags(query, options = {}) {
+  return suggestTagsPure(query, {
+    sections: taxonomySections(),
+    synonyms: taxonomySynonyms(),
+    hints: taxonomyHints(),
+    exclude: options.exclude,
+    limit: options.limit,
+  })
 }

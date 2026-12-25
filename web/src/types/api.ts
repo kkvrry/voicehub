@@ -871,6 +871,36 @@ export interface EmotionGroup {
   words: string[]
 }
 
+export interface TagOptionGroup {
+  label: string
+  options: VocabPair[]
+}
+
+export interface TagSection {
+  key: string
+  label: string
+  groups: TagOptionGroup[]
+}
+
+export interface TaxonomyArchetype {
+  name: string
+  hint: string
+  traits: string[]
+}
+
+export interface TaxonomyAxis {
+  label: string
+  words: string[]
+}
+
+export interface LexiconTaxonomy {
+  archetypes: TaxonomyArchetype[]
+  timbre_axes: TaxonomyAxis[]
+  delivery_axes: TaxonomyAxis[]
+  hints: Record<string, string>
+  synonyms: Record<string, string[]>
+}
+
 export interface InstructionPreset {
   label: string
   text: string
@@ -884,6 +914,8 @@ export interface LexiconEmotions {
   effective: string[]
   groups: EmotionGroup[]
   default_groups: EmotionGroup[]
+  hints?: Record<string, string>
+  synonyms?: Record<string, string>
 }
 
 export interface LexiconInstructions {
@@ -897,6 +929,7 @@ export interface LexiconInstructions {
 export interface LexiconState {
   emotions: LexiconEmotions
   instructions: LexiconInstructions
+  taxonomy?: LexiconTaxonomy
 }
 
 export interface PronunciationEntry {

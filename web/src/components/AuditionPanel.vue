@@ -74,6 +74,8 @@
           :values="store.audition.values"
           :extra-options="extraOptions"
           :option-groups="optionGroups"
+          :option-hints="optionHints"
+          :option-synonyms="optionSynonyms"
           :presets="presets"
           @update="onField"
         />
@@ -179,8 +181,10 @@ const fields = computed(() => actions.auditionFields(engine.value))
 /** 候选（``value_choices``）——按参数键分的表（不含词表托管的 emotion）。 */
 const extraOptions = computed(() => actions.choicesOf(engine.value ? [engine.value] : []))
 
-/** 情绪分组候选：全站统一来自 /api/v1/vocab，不混入引擎 value_choices.emotion。 */
+/** 情绪分组候选、微提示与同义词联想：全站统一来自 /api/v1/vocab，不混入引擎 value_choices.emotion。 */
 const optionGroups = computed(() => ({ emotion: actions.emotionGroups() }))
+const optionHints = computed(() => ({ emotion: actions.emotionHints() }))
+const optionSynonyms = computed(() => ({ emotion: actions.emotionSynonyms() }))
 
 /** 引导指令预设：用户词表的生效值（后端算好，不按引擎分组）。 */
 const presets = computed(() => ({ instruction: store.lexicon.instructions?.effective || [] }))

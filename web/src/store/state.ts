@@ -390,6 +390,8 @@ export const store: AppState = reactive<AppState>({
       effective: [],
       groups: [],
       default_groups: [],
+      hints: {},
+      synonyms: {},
     },
     instructions: {
       defaults: [],
@@ -397,6 +399,13 @@ export const store: AppState = reactive<AppState>({
       renamed: {},
       custom: [],
       effective: [],
+    },
+    taxonomy: {
+      archetypes: [],
+      timbre_axes: [],
+      delivery_axes: [],
+      hints: {},
+      synonyms: {},
     },
   },
   logs: {
