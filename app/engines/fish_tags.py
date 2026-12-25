@@ -40,39 +40,48 @@ __all__ = [
 #: 优先落官方标准情绪词，少量无单词对应项用简洁常用英文短语；认不出的自定义词原样透传。
 #: 「中性」在项目规范里等于「没有情绪」，返回空串不发标签。
 EMOTION_TAGS: dict[str, str] = {
-    # 基础情绪
+    # 正向愉悦
     "开心": "happy",
-    "悲伤": "sad",
-    "愤怒": "angry",
-    "恐惧": "scared",
-    "惊讶": "surprised",
     "兴奋": "excited",
-    "委屈": "upset",
-    "平静": "calm",
-    "冷漠": "indifferent",
-    # 复合情绪
-    "怅然": "nostalgic",
     "欣慰": "satisfied",
-    "无奈": "resigned",
-    "愧疚": "guilty",
-    "释然": "relieved",
-    "嫉妒": "jealous",
-    "厌倦": "bored",
-    "忐忑": "anxious",
-    "动情": "moved",
-    "害羞": "shy",
-    "疑惑": "confused",
-    "失望": "disappointed",
-    "担忧": "worried",
-    # 态度
-    "严肃": "serious",
-    "轻蔑": "contemptuous",
-    "恳求": "pleading",
     "得意": "proud",
+    "释然": "relieved",
+    # 柔情恳切
+    "温柔": "gentle",
+    "感动": "moved",
+    "害羞": "shy",
     "撒娇": "playful and sweet",
+    "恳求": "pleading",
+    # 伤感低落
+    "悲伤": "sad",
+    "崩溃": "crying",
+    "委屈": "upset",
+    "失望": "disappointed",
+    "失落": "wistful",
+    "愧疚": "guilty",
+    "无奈": "resigned",
+    # 强硬对抗
+    "愤怒": "angry",
+    "烦躁": "irritable",
+    "嫉妒": "jealous",
+    "轻蔑": "contemptuous",
+    "嘲讽": "sarcastic",
+    "厌恶": "disgusted",
+    # 紧张惊疑
+    "恐惧": "scared",
+    "焦急": "urgent",
+    "忐忑": "anxious",
+    "担忧": "worried",
+    "疑惑": "confused",
+    "惊讶": "surprised",
+    # 平稳克制
+    "平静": "calm",
+    "严肃": "serious",
+    "坚定": "determined",
+    "冷漠": "indifferent",
+    "厌倦": "bored",
     # 旧词兼容：候选表里已移出，老项目行仍可能携带
     "中性": "",
-    "厌恶": "disgusted",
 }
 
 #: 同义词 → 规范词（与项目统一词表对齐）。

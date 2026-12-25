@@ -1,9 +1,10 @@
 """引导指令（Instruction）默认预设库的领域守卫测试。
 
 核对 ``docs/voice-taxonomy.md`` §5.2 与 §5.3：
-- 4 个场景分组，16–20 条默认预设（覆盖 §5.3 全部 12 条示范）；
-- 每条默认预设具有 4 字中文短名 ``label`` + 中文 ``text`` + 英文 ``text_en``；
+- 4 个场景分组，21 条默认预设（覆盖 §5.3 全部 12 条示范）；
+- 每条默认预设具有 4 字中文短名 ``label`` + 中文 ``text``（<= 20 字）+ 英文 ``text_en``；
 - 严格遵循三不写原则（不写性别/固有嗓音质地、不写精确倍速数字、不写正文副语言标记）；
+- 全局情绪指令覆盖全部 34 规范词与旧词「中性」，中文指令均 <= 20 字；
 - 全局库与 5 个引擎的 ``instructions.json`` 均合法且自然收敛。
 """
 
@@ -11,12 +12,13 @@ from __future__ import annotations
 
 import re
 
+from app.domain.emotion_instruction import EMOTION_INSTRUCTIONS
 from app.domain.instruction_presets import (
-    ENGINE_FEATURE_GROUP,
     INSTRUCTION_GROUP_LABELS,
     INSTRUCTION_GROUPS,
     INSTRUCTION_PRESETS,
 )
+from app.domain.models import EMOTIONS
 from app.engines.registry import list_engines
 from app.usecase import vocab as vocab_uc
 
@@ -46,7 +48,7 @@ class TestGlobalInstructionPresets:
     def test_group_structure_and_count(self):
         assert INSTRUCTION_GROUP_LABELS == ("旁白叙述", "情绪张力", "对话博弈", "轻柔亲近")
         assert len(INSTRUCTION_GROUPS) == 4
-        assert 16 <= len(INSTRUCTION_PRESETS) <= 24
+        assert len(INSTRUCTION_PRESETS) == 21
 
         # 覆盖 docs/voice-taxonomy.md §5.3 全部 12 条示范场景（播报腔统一为 4 字清晰播报）
         labels = {item["label"] for item in INSTRUCTION_PRESETS}
@@ -65,7 +67,7 @@ class TestGlobalInstructionPresets:
             "温言安抚",
         } <= labels
 
-    def test_each_preset_has_four_char_label_and_bilingual_pair(self):
+    def test_each_preset_has_four_char_label_and_bilingual_pair_within_20_chars(self):
         for item in INSTRUCTION_PRESETS:
             label = item["label"]
             text = item["text"]
@@ -73,6 +75,7 @@ class TestGlobalInstructionPresets:
             assert len(label) == 4, f"{label!r} 应为 4 字短名"
             assert all("\u4e00" <= ch <= "\u9fff" for ch in label), f"{label!r} 应全为中文"
             assert text.strip() and _HAS_CJK.search(text), f"{label} 中文指令无效: {text!r}"
+            assert len(text) <= 20, f"{label} 中文指令超过 20 字({len(text)}): {text!r}"
             assert text_en.strip() and _HAS_LATIN.search(text_en), f"{label} 英文指令无效: {text_en!r}"
             assert not _HAS_CJK.search(text_en), f"{label} 英文指令不应混入中文: {text_en!r}"
             assert "\n" not in text and "\n" not in text_en
@@ -100,21 +103,34 @@ class TestGlobalInstructionPresets:
                         f"{item['label']}({field}) 含性别/嗓音质地词 {forbidden!r}: {content!r}"
                     )
 
+    def test_emotion_instructions_cover_34_emotions_and_neutral_within_20_chars(self):
+        assert "动情" not in EMOTION_INSTRUCTIONS
+        assert set(EMOTION_INSTRUCTIONS) == set(EMOTIONS) | {"中性"}
+        for key, (zh, en) in EMOTION_INSTRUCTIONS.items():
+            assert zh.strip() and len(zh) <= 20, f"{key} 中文指令超过 20 字({len(zh)}): {zh!r}"
+            assert en.strip() and _HAS_LATIN.search(en) and not _HAS_CJK.search(en), (
+                f"{key} 英文指令无效: {en!r}"
+            )
+        # 厌恶不应与冷漠相同
+        assert EMOTION_INSTRUCTIONS["厌恶"][0] != EMOTION_INSTRUCTIONS["冷漠"][0]
+
 
 class TestEnginePresetsConvergence:
     def test_engine_instructions_follow_rules_and_converge(self):
         engines = list_engines()
+        declared_labels: set[str] = set()
         for key in ("breeze_tts", "fish_audio", "indextts2", "kitta", "mimo"):
             presets = engines[key].field_presets().get("instruction", ())
             assert presets, f"{key} 的 instructions.json 不应为空"
             for label, text in presets:
+                declared_labels.add(label)
                 assert len(label) == 4, f"{key}:{label!r} 应为 4 字短名"
                 assert not re.search(r"\d", text), f"{key}:{label} 含数字: {text!r}"
                 assert not _FORBIDDEN_MARK_CHARS.search(text), f"{key}:{label} 含括号标记: {text!r}"
                 for forbidden in _FORBIDDEN_TIMBRE_OR_GENDER:
                     assert forbidden not in text, f"{key}:{label} 含禁止词 {forbidden!r}"
 
-        # 全局默认值合并后：仅未重复的特色条目（如 kitta 的四川方言）进入「引擎特色」组
         defaults = vocab_uc._default_instructions()
-        engine_items = [item for item in defaults if item["group"] == ENGINE_FEATURE_GROUP]
-        assert [item["label"] for item in engine_items] == ["四川方言"]
+        default_labels = [item["label"] for item in defaults]
+        assert len(default_labels) == len(set(default_labels))
+        assert declared_labels <= set(default_labels)

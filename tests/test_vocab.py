@@ -18,12 +18,12 @@ from pathlib import Path
 
 #: 仓库默认：6 个听感/戏感短组，顺序即界面顺序（与 ``models.EMOTION_GROUPS`` 同源）。
 DEFAULT_EMOTIONS = [
-    "开心", "兴奋", "欣慰", "得意",
-    "悲伤", "委屈", "失望", "怅然", "无奈", "愧疚",
-    "愤怒", "轻蔑", "严肃", "嫉妒",
-    "恐惧", "忐忑", "担忧", "疑惑", "惊讶",
-    "平静", "冷漠", "厌倦", "释然",
-    "动情", "害羞", "恳求", "撒娇",
+    "开心", "兴奋", "欣慰", "得意", "释然",
+    "温柔", "感动", "害羞", "撒娇", "恳求",
+    "悲伤", "崩溃", "委屈", "失望", "失落", "愧疚", "无奈",
+    "愤怒", "烦躁", "嫉妒", "轻蔑", "嘲讽", "厌恶",
+    "恐惧", "焦急", "忐忑", "担忧", "疑惑", "惊讶",
+    "平静", "严肃", "坚定", "冷漠", "厌倦",
 ]
 
 #: 一个不在默认词表里的词：自定义那一节拿它当例子（默认词会撞"无需重复添加"）。
@@ -48,19 +48,25 @@ class TestDefaults:
         assert data["emotions"]["custom"] == []
         # 引导指令：全局默认预设（含中英双语与场景分组）+ 引擎特色条目去重合并。
         labels = _labels(data["instructions"])
-        assert {"平稳旁白", "惊喜上扬", "低声耳语", "四川方言"} <= set(labels)
+        assert {"平稳旁白", "惊喜上扬", "低声耳语"} <= set(labels)
         assert len(labels) == len(set(labels)), "同标签只留一条"
         texts = [item["text"] for item in data["instructions"]["defaults"]]
         assert len(texts) == len(set(texts)), "同一句话只留一条"
         assert data["instructions"]["effective"] == data["instructions"]["defaults"]
         groups = data["instructions"]["groups"]
-        assert [group["label"] for group in groups] == [
+        assert [group["label"] for group in groups][:4] == [
+            "旁白叙述",
+            "情绪张力",
+            "对话博弈",
+            "轻柔亲近",
+        ]
+        assert {group["label"] for group in groups} <= {
             "旁白叙述",
             "情绪张力",
             "对话博弈",
             "轻柔亲近",
             "引擎特色",
-        ]
+        }
         assert [item for group in groups for item in group["items"]] == data["instructions"]["effective"]
         assert data["instructions"]["default_groups"] == groups
         global_items = [item for item in data["instructions"]["defaults"] if item["group"] != "引擎特色"]
@@ -70,8 +76,8 @@ class TestDefaults:
         taxonomy = data["taxonomy"]
         assert {"archetypes", "timbre_axes", "delivery_axes", "hints", "synonyms"} <= set(taxonomy)
         assert len(taxonomy["timbre_axes"]) == 6
-        assert len(taxonomy["delivery_axes"]) == 4
-        assert any(item["name"] == "空灵" and item["group"] == "灵动幼态" for item in taxonomy["archetypes"])
+        assert len(taxonomy["delivery_axes"]) == 5
+        assert any(item["name"] == "空灵仙韵" and item["group"] == "清逸幼态" for item in taxonomy["archetypes"])
 
     def test_put_vocab_preserves_taxonomy_and_emotion_hints(self, client):
         saved = client.put(
@@ -112,11 +118,12 @@ class TestDefaults:
         assert not (data_dir / "emotions.json").exists()
         assert not (data_dir / "instructions.json").exists()
 
-    def test_instruction_presets_ignore_enable_state(self, client):
+    def test_instruction_presets_ignore_enable_state(self, client, monkeypatch):
         """预设按**全部已发现**插件合并，与启停无关：这一格是自由文本，句子不指向某台
         引擎。按已启用收束过一次，停一台就少一段，用户读到的是"词被删了"。"""
         from app.engines.registry import list_engines
         from app.infra.config import load_config, save_config
+        from app.usecase import vocab as vocab_uc
 
         config = load_config()
         config.engines_enabled = []
@@ -129,18 +136,29 @@ class TestDefaults:
             for label, _text in plugin.field_presets().get("instruction", ())
         }
         assert declared <= set(labels)
-        assert {"平稳旁白", "惊喜上扬", "低声耳语", "四川方言"} <= set(labels)
+        assert {"平稳旁白", "惊喜上扬", "低声耳语"} <= set(labels)
+
+        class _CustomPlugin:
+            def field_presets(self):
+                return {"instruction": (("独有特色", "仅测试引擎扩展合并机制。"),)}
+
+        monkeypatch.setattr(vocab_uc, "list_engines", lambda: {"custom": _CustomPlugin()})
+        data = client.get("/api/v1/vocab").json()["instructions"]
+        assert any(
+            item["label"] == "独有特色" and item["group"] == "引擎特色"
+            for item in data["defaults"]
+        )
 
     def test_emotions_are_grouped_for_the_ui(self, client, data_dir: Path):
         """分组只是摆法：拼起来必须与生效值逐项相同，否则下拉会少词或多词。"""
         groups = client.get("/api/v1/vocab").json()["emotions"]["groups"]
         assert [group["label"] for group in groups] == [
             "正向愉悦",
-            "低落内收",
+            "柔情恳切",
+            "伤感低落",
             "强硬对抗",
             "紧张惊疑",
-            "克制抽离",
-            "亲近互动",
+            "平稳克制",
         ]
         assert groups[0]["words"][0] == "开心"
         assert [word for group in groups for word in group["words"]] == DEFAULT_EMOTIONS
@@ -224,11 +242,11 @@ class TestEmotionDelta:
 
     def test_hiding_a_default_removes_it(self, client):
         saved = client.put(
-            "/api/v1/vocab", json={"emotions": {"hidden": ["动情"], "custom": []}}
+            "/api/v1/vocab", json={"emotions": {"hidden": ["感动"], "custom": []}}
         ).json()
-        assert "动情" not in saved["emotions"]["effective"]
+        assert "感动" not in saved["emotions"]["effective"]
         assert saved["emotions"]["defaults"] == DEFAULT_EMOTIONS, "藏起来不等于从仓库删掉"
-        assert saved["emotions"]["hidden"] == ["动情"]
+        assert saved["emotions"]["hidden"] == ["感动"]
 
     def test_hidden_and_custom_coexist(self, client):
         saved = client.put(
@@ -389,8 +407,8 @@ class TestCorruptFiles:
         taxonomy = data["taxonomy"]
         assert {"archetypes", "timbre_axes", "delivery_axes", "hints", "synonyms"} <= set(taxonomy)
         assert len(taxonomy["timbre_axes"]) == 6
-        assert len(taxonomy["delivery_axes"]) == 4
-        assert any(item["name"] == "空灵" and item["group"] == "灵动幼态" for item in taxonomy["archetypes"])
+        assert len(taxonomy["delivery_axes"]) == 5
+        assert any(item["name"] == "空灵仙韵" and item["group"] == "清逸幼态" for item in taxonomy["archetypes"])
 
 
 class TestVocabReachesEveryConsumer:
@@ -415,11 +433,11 @@ class TestVocabReachesEveryConsumer:
         groups = overview["emotion_groups"]
         assert [group["label"] for group in groups] == [
             "正向愉悦",
-            "低落内收",
+            "柔情恳切",
+            "伤感低落",
             "强硬对抗",
             "紧张惊疑",
-            "克制抽离",
-            "亲近互动",
+            "平稳克制",
         ]
         assert [word for group in groups for word in group["words"]] == overview["emotions"]
 

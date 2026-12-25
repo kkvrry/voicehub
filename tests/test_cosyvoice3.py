@@ -290,9 +290,28 @@ class TestBody:
 
     def test_emotion_becomes_an_instruction(self):
         """没有情绪枚举，但 instruct 模板收自由文本：情绪翻成一句再发。"""
-        body = _engine().build_body(_cfg(), _req(emotion="愤怒"))
+        body, notes = _engine().build_body_with_notes(_cfg(), _req(emotion="愤怒"))
         assert body["options"]["template_name"] == "instruct"
-        assert body["options"]["instruct"] == "生气地质问，声音提高，语速加快。"
+        assert body["options"]["instruct"] == "生气地质问，声音提高，语速快，句尾上顶。"
+        assert not any("其余未发送" in note for note in notes)
+
+    def test_emotion_overrides_stay_within_max_chars(self):
+        """所有中文情绪覆盖句须 <= _INSTRUCT_MAX_CHARS，不被 _fit_instruction 剪掉尾词。"""
+        from app.engines.builtin.cosyvoice3.plugin import (
+            _EMOTION_OVERRIDES,
+            _EMOTION_TAGS,
+            _INSTRUCT_MAX_CHARS,
+            _fit_instruction,
+        )
+
+        assert all(len(zh) <= _INSTRUCT_MAX_CHARS for zh, _ in _EMOTION_OVERRIDES.values())
+        for zh, _ in _EMOTION_OVERRIDES.values():
+            fitted, clipped = _fit_instruction(zh)
+            assert fitted == zh and clipped is False
+        assert "动情" not in _EMOTION_TAGS
+        assert "动情" not in _EMOTION_TAGS.values()
+        assert _EMOTION_TAGS["moved"] == "感动"
+        assert _EMOTION_TAGS["wistful"] == "失落"
 
     def test_emotion_instruction_follows_the_text_language(self):
         body = _engine().build_body(
@@ -303,8 +322,10 @@ class TestBody:
         )
 
     def test_an_uncovered_emotion_uses_the_shared_table(self):
-        body = _engine().build_body(_cfg(), _req(emotion="怅然"))
-        assert body["options"]["instruct"] == "用怅然、失落而克制的语气朗读。"
+        body = _engine().build_body(_cfg(), _req(emotion="失落"))
+        assert body["options"]["instruct"] == "音量收轻，语速放缓，尾音低落消散。"
+        synonym_body = _engine().build_body(_cfg(), _req(emotion="怅然"))
+        assert synonym_body["options"]["instruct"] == "音量收轻，语速放缓，尾音低落消散。"
 
     def test_an_explicit_instruction_wins_over_the_emotion(self):
         body = _engine().build_body(
@@ -396,7 +417,7 @@ class TestBody:
         )
         assert body["input"] == "他停下脚步，回头看了她一眼。"
         assert body["options"]["template_name"] == "instruct"
-        assert body["options"]["instruct"] == "用吃惊、上扬的语气说话，句首提高。"
+        assert body["options"]["instruct"] == "吃惊上扬，句首提高，像刚反应过来。"
 
     def test_a_wrapper_wins_over_the_emotion_field(self):
         body = _engine().build_body(

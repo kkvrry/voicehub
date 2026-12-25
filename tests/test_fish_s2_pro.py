@@ -189,12 +189,30 @@ class TestBuildBody:
             ("委屈", "upset"),
             ("撒娇", "playful and sweet"),
             ("疑惑", "confused"),
-            ("动情", "moved"),
+            ("感动", "moved"),
+            ("动容", "moved"),
+            ("崩溃", "crying"),
+            ("焦急", "urgent"),
+            ("温柔", "gentle"),
+            ("坚定", "determined"),
+            ("嘲讽", "sarcastic"),
+            ("烦躁", "irritable"),
+            ("失落", "wistful"),
+            ("怅然", "wistful"),
+            ("厌恶", "disgusted"),
         ],
     )
     def test_emotion_translates_to_english_bracket_tag(self, word: str, tag: str) -> None:
         body = _engine().build_body(_cfg(), _req(emotion=word))
         assert body["input"] == f"[{tag}] 他停下脚步，回头看了她一眼。"
+
+    def test_emotion_tags_cover_all_canonical_emotions_without_legacy_dongqing(self) -> None:
+        from app.domain.models import EMOTIONS
+        from app.engines.fish_tags import EMOTION_TAGS
+
+        assert set(EMOTIONS) <= set(EMOTION_TAGS)
+        assert set(EMOTION_TAGS) - set(EMOTIONS) == {"中性"}
+        assert "动情" not in EMOTION_TAGS
 
     def test_neutral_emotion_emits_no_tag(self) -> None:
         assert emotion_tag("中性") == ""

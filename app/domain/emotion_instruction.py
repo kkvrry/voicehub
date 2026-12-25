@@ -36,67 +36,49 @@ _LATIN = re.compile(r"[A-Za-z]")
 #: 为什么不在 ``instructions.json`` 里：那份文件是"给人挑的现成说法"，而这里是
 #: "情绪必须有个落点"的映射，前者可以删改、后者删掉就是功能缺口。
 EMOTION_INSTRUCTIONS: dict[str, tuple[str, str]] = {
-    # 基础情绪
+    # 正向愉悦
     "开心": ("用开心、轻快的语气朗读。", "Speak in a happy, cheerful tone."),
-    "悲伤": ("用悲伤、低沉的语气朗读，语速稍慢。", "Speak in a sad, low tone, a little slower."),
-    "愤怒": ("用愤怒、强硬的语气朗读。", "Speak in an angry, firm tone."),
-    "恐惧": ("用恐惧、发颤的语气朗读，声音放轻。", "Speak in a frightened, trembling tone."),
-    "惊讶": ("用惊讶、上扬的语气朗读。", "Speak in a surprised, rising tone."),
-    "兴奋": ("用兴奋、上扬的语气朗读，语速稍快。", "Speak in an excited, upbeat tone."),
-    "委屈": ("用委屈、低回的语气朗读。", "Speak in a wronged, subdued tone."),
-    "平静": ("用平静、舒缓的语气朗读。", "Speak in a calm, gentle tone."),
-    "冷漠": ("用冷漠、不带起伏的语气朗读。", "Speak in a cold, flat tone."),
-    # 复合情绪
-    "怅然": ("用怅然、失落而克制的语气朗读。", "Speak in a wistful, quietly disappointed tone."),
-    "欣慰": ("用欣慰、温和的语气朗读。", "Speak in a gratified, warm tone."),
-    "无奈": ("用无奈、放缓的语气朗读。", "Speak in a resigned, unhurried tone."),
-    "愧疚": ("用愧疚、放低的语气朗读。", "Speak in a guilty, lowered tone."),
-    "释然": ("用释然、松弛的语气朗读。", "Speak in a relieved, relaxed tone."),
-    "嫉妒": ("用嫉妒、发紧的语气朗读。", "Speak in a jealous, tight tone."),
-    "厌倦": ("用厌倦、提不起劲的语气朗读。", "Speak in a weary, listless tone."),
-    "忐忑": ("用忐忑、迟疑的语气朗读。", "Speak in an uneasy, hesitant tone."),
-    "动情": ("用动情、带哽咽感的语气朗读。", "Speak in a moved, slightly choked tone."),
-    "害羞": (
-        "用害羞、音量收着、气息偏弱的语气朗读。",
-        "Speak in a shy, quiet tone with a soft, uneven breath.",
-    ),
-    "疑惑": (
-        "用疑惑、上扬而迟疑的语气朗读。",
-        "Speak in a puzzled, rising, hesitant tone.",
-    ),
-    "失望": (
-        "用失望、尾音下坠、收短的语气朗读。",
-        "Speak in a disappointed tone, the ending trailing off and cut short.",
-    ),
-    "担忧": (
-        "用担忧、压低声音的语气朗读。",
-        "Speak in a worried, lowered voice.",
-    ),
-    # 态度
-    "严肃": (
-        "用严肃、收住的语气朗读，不放笑意。",
-        "Speak in a serious, contained tone, without warmth.",
-    ),
-    "轻蔑": (
-        "用轻蔑、带冷笑的语气朗读。",
-        "Speak in a contemptuous, sneering tone.",
-    ),
-    "恳求": (
-        "用恳求、带着求人的急切的语气朗读。",
-        "Speak in a pleading, urgent tone.",
-    ),
-    "得意": (
-        "用得意、放松而上扬的语气朗读。",
-        "Speak in a smug, relaxed, rising tone.",
-    ),
-    "撒娇": (
-        "用撒娇、拖长尾音、偏软的语气朗读。",
-        "Speak in a coquettish tone, drawing out the endings.",
-    ),
-    # 旧词直通：候选里没有它们了，但老项目的行还写着——照旧给一句，
-    # 别让它们掉到模板句（「用「中性」的语气朗读。」读起来不像话）。
+    "兴奋": ("语速偏快，起音上扬，透出兴奋感。", "Speak in an excited, upbeat tone at a brisker pace."),
+    "欣慰": ("语气温和舒展，带着欣慰暖意朗读。", "Speak in a gratified, warm, relaxed tone."),
+    "得意": ("声调微挑上扬，松弛而得意地朗读。", "Speak in a smug, relaxed, rising tone."),
+    "释然": ("气息彻底放松，尾音舒展平稳落下。", "Speak in a relieved, relaxed tone with settled endings."),
+    # 柔情恳切
+    "温柔": ("音量柔和，语速舒缓，字音圆润轻落。", "Speak in a gentle, warm tone with a soft, unhurried pace."),
+    "感动": ("语速放缓，气息微颤带真诚起伏。", "Speak in a moved tone with a slight emotional tremor."),
+    "害羞": ("音量收轻，气息偏弱，语速微带迟疑。", "Speak in a shy, quiet tone with soft, hesitant breath."),
+    "撒娇": ("声调偏软，尾音刻意拉长并微微上翘。", "Speak in a coquettish, soft tone, drawing out upward endings."),
+    "恳求": ("音量放轻贴近，语速急切而诚恳请求。", "Speak in a pleading, urgent, close and earnest tone."),
+    # 伤感低落
+    "悲伤": ("语气悲伤低落，语速放慢，尾音收弱。", "Speak in a sad, low tone, slower with fading endings."),
+    "崩溃": ("气息急促失控，带哭腔起伏强烈地朗读。", "Speak in a breaking, sobbing tone with unstable breath."),
+    "委屈": ("声线偏软低回，句尾微颤带委屈收弱。", "Speak in a wronged, subdued tone with trembling weak endings."),
+    "失望": ("语速偏缓，尾音沉落收短，透出失落。", "Speak in a disappointed tone with falling, cut-short endings."),
+    "失落": ("音量收轻，语速放缓，尾音低落消散。", "Speak in a wistful, downcast tone trailing off softly."),
+    "愧疚": ("压低音量，语速略缓，咬字收敛发紧。", "Speak in a guilty, lowered, slightly restrained tone."),
+    "无奈": ("语速放缓，句尾轻叹泄气并自然落下。", "Speak in a resigned, unhurried tone with a soft drop."),
+    # 强硬对抗
+    "愤怒": ("音量增强，重音强硬紧绷，语速偏快。", "Speak in an angry, firm, intense tone."),
+    "烦躁": ("语速偏急，咬字生硬短促，透出不耐。", "Speak in an irritable, clipped, impatient tone."),
+    "嫉妒": ("压低声线，咬字紧绷带刺，略显冷硬。", "Speak in a jealous, tight, slightly sharp tone."),
+    "轻蔑": ("语调偏平带冷笑感，句尾轻挑后收短。", "Speak in a contemptuous, sneering tone with clipped endings."),
+    "嘲讽": ("起伏刻意上挑带讽意，重音拖长刺耳。", "Speak in a sarcastic tone with exaggerated rising stress."),
+    "厌恶": ("声线发紧发硬，咬字干脆嫌弃地收住。", "Speak in a disgusted, tense, curtly dismissive tone."),
+    # 紧张惊疑
+    "恐惧": ("音量放轻，气息不稳发颤，语速紧促。", "Speak in a frightened, quiet, trembling tone."),
+    "焦急": ("语速明显加快，停顿极短，起音偏高。", "Speak in an urgent, hurried tone with minimal pauses."),
+    "忐忑": ("语速迟疑微顿，气息略紧，尾音不稳。", "Speak in an uneasy, hesitant, slightly shaky tone."),
+    "担忧": ("压低声线，语速略缓，重音发紧发沉。", "Speak in a worried, lowered, slightly tense tone."),
+    "疑惑": ("句尾明显上扬，语速微顿带迟疑感。", "Speak in a puzzled, hesitant tone with rising endings."),
+    "惊讶": ("起音骤然抬高，语速略快，尾音上扬。", "Speak in a surprised tone with a sharp rise."),
+    # 平稳克制
+    "平静": ("语气平静舒缓，语速均匀，起伏较小。", "Speak in a calm, steady, even tone."),
+    "严肃": ("咬字端正收住，语速适中，不带笑意。", "Speak in a serious, contained tone without warmth."),
+    "坚定": ("吐字笃定有力，重音落在实词，收尾稳。", "Speak in a determined, resolute tone with firm endings."),
+    "冷漠": ("语调平直无波，少重音，疏离冷淡。", "Speak in a cold, flat, detached tone."),
+    "厌倦": ("语速偏慢散漫，音量微弱，少起伏。", "Speak in a weary, listless, low-energy tone."),
+    # 旧词直通：候选里没有它了，但老项目的行还写着——照旧给一句，
+    # 别让它掉到模板句（「用「中性」的语气朗读。」读起来不像话）。
     "中性": ("用自然、平稳的语气朗读。", "Speak in a natural, neutral tone."),
-    "厌恶": ("用厌恶、冷淡的语气朗读。", "Speak in a disgusted, cold tone."),
 }
 
 

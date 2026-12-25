@@ -39,6 +39,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from app.domain.emotions import canonical_emotion
 from app.engines.base import (
     KIND_CLOUD,
     Capabilities,
@@ -129,10 +130,14 @@ def _with_emotion(text: str, emotion: str) -> str:
     设置多种风格，将多个风格名称置于同一对括号内，分隔符不限。`` 并且**所有标签
     控制内容都放在 ``role=assistant`` 的 content 里**——这正是这里改的那条消息。
 
+    先经 :func:`~app.domain.emotions.canonical_emotion` 归一（让同义词与全站口径一致），
+    未收录的旧词（如 ``中性 → 平静``）走 :data:`EMOTION_MAP`，其余自定义风格原样透传。
+
     正文开头已经有风格标签时并进同一对括号（官方允许一条括号里写多个风格）；
     再开一对括号属于没验证过的写法，不赌。
     """
-    label = EMOTION_MAP.get(emotion, emotion)
+    raw = (emotion or "").strip()
+    label = canonical_emotion(raw) or EMOTION_MAP.get(raw, raw)
     match = _STYLE_TAG.match(text or "")
     if match:
         return f"({label}，{match.group(1)})" + text[match.end():]

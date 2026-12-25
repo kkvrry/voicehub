@@ -66,8 +66,12 @@ import {
   Angry,
   Annoyed,
   Eye,
+  Feather,
+  Flame,
   Frown,
   Ghost,
+  Heart,
+  HeartCrack,
   Meh,
   Minus,
   PartyPopper,
@@ -88,7 +92,7 @@ const props = defineProps({
 const emit = defineEmits(['change'])
 
 /** 词 → 小图标。**没有对应图标不是缺口**：词照样列、照样选，只是前面少一枚章。
- *  复合情绪大多没有一眼能认的图形，就不硬挑一个（挑错了比没有更误导）。 */
+ *  细微或态度类情绪大多没有一眼能认的图形，就不硬挑一个（挑错了比没有更误导）。 */
 const EMOTION_ICONS = {
   开心: Smile,
   悲伤: Frown,
@@ -100,12 +104,16 @@ const EMOTION_ICONS = {
   冷漠: Snowflake,
   无奈: Meh,
   释然: Wind,
+  厌恶: Annoyed,
+  感动: Heart,
+  温柔: Feather,
+  崩溃: HeartCrack,
+  烦躁: Flame,
   // 旧词：候选里没有了，已有的行还要正常显示。
   中性: Meh,
   难过: Frown,
   生气: Angry,
   害怕: Ghost,
-  厌恶: Annoyed,
 }
 /** 摊平成一列，组名挂在每组第一条上：键盘上下键走的是同一列，不必再算一次偏移。 */
 const groupList = computed(() => /** @type {any[]} */ (props.groups))

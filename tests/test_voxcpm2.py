@@ -261,19 +261,29 @@ class TestStylePrefix:
 
     def test_an_emotion_becomes_a_style_sentence(self):
         body = _engine().build_body(_cfg(), _req(emotion="难过"))
-        assert body["input"].startswith("(低沉克制的语气，语速稍慢)")
+        assert body["input"].startswith("(语气悲伤低落，语速放慢，尾音收弱)")
 
     def test_the_emotion_sentence_follows_the_text_language(self):
         """官方要求描述语言与正文一致。"""
         zh = emotion_style("难过", "他停下脚步。")
         en = emotion_style("难过", "He stopped and turned around.")
-        assert zh.startswith("低沉")
-        assert en.startswith("a sad")
+        assert zh == "语气悲伤低落，语速放慢，尾音收弱"
+        assert en.startswith("Speak in a sad")
+        assert not zh.endswith("。")
+        assert not en.endswith(".")
 
     def test_an_unknown_emotion_still_reaches_the_model(self):
         """认不出的词走模板句，而不是当作"没有情绪"丢掉。"""
-        assert emotion_style("恍惚", "他停下脚步。") == "「恍惚」的语气"
-        assert emotion_style("wistful", "He stopped.") == 'a "wistful" tone'
+        assert emotion_style("恍惚", "他停下脚步。") == "用「恍惚」的语气朗读"
+        assert emotion_style("wistful", "He stopped.") == 'Speak in a "wistful" tone'
+
+    def test_emotion_styles_cover_all_canonical_emotions_without_legacy_dongqing(self):
+        from app.domain.models import EMOTIONS
+        from app.engines.builtin.voxcpm2.plugin import EMOTION_STYLES
+
+        assert set(EMOTIONS) <= set(EMOTION_STYLES)
+        assert set(EMOTION_STYLES) - set(EMOTIONS) == {"中性"}
+        assert "动情" not in EMOTION_STYLES
 
     def test_design_drops_the_reference_audio_and_says_so(self):
         body, notes = _engine().build_body_with_notes(
@@ -331,7 +341,7 @@ class TestClone:
         )
         assert "ultimate_clone" not in body["options"]
         assert "reference_text" not in body
-        assert body["input"].startswith("(低沉克制的语气，语速稍慢)")
+        assert body["input"].startswith("(语气悲伤低落，语速放慢，尾音收弱)")
         assert "可控克隆" in " ".join(notes)
 
     def test_reference_only_clone_keeps_the_prefix_on_the_input(self):
@@ -407,12 +417,20 @@ class TestGenerationParams:
         body = _engine().build_body(_cfg(), _req(extra={"language": "天津话"}))
         assert body["input"].startswith("(天津话)")
 
+    def test_northeast_dialect_code_cmn_db_is_recognized(self):
+        """统一词表里东北话代码是 cmn-db，须生成东北话提示且不被静默丢弃。"""
+        body, notes = _engine().build_body_with_notes(
+            _cfg(), _req(extra={"language": "cmn-db"})
+        )
+        assert body["input"] == "(东北话)他停下脚步，回头看了她一眼。"
+        assert not any("未发送" in note for note in notes)
+
     def test_a_dialect_combines_with_the_emotion_sentence(self):
         body = _engine().build_body(
             _cfg(), _req(emotion="开心", extra={"language": "cmn-cd"})
         )
         assert body["input"].startswith("(四川话，")
-        assert "轻快愉悦" in body["input"]
+        assert "开心" in body["input"]
 
     def test_an_unsupported_dialect_is_reported_not_sent(self):
         body, notes = _engine().build_body_with_notes(

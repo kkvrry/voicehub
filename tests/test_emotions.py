@@ -9,7 +9,14 @@
 
 from __future__ import annotations
 
-from app.domain.emotions import EMOTION_SEP, emotion_matches, emotion_terms
+from app.domain.emotions import (
+    EMOTION_SEP,
+    EMOTION_SYNONYMS,
+    canonical_emotion,
+    emotion_matches,
+    emotion_terms,
+)
+from app.domain.models import EMOTIONS
 
 
 class TestTerms:
@@ -48,3 +55,41 @@ class TestMatches:
     def test_no_target_never_matches(self):
         """调用方没要情绪时不该命中任何一条（空目标 = 不比）。"""
         assert not emotion_matches("严肃", "")
+
+
+class TestSynonyms:
+    def test_synonyms_target_only_34_canonical_emotions_without_collisions(self):
+        canonical_set = set(EMOTIONS)
+        assert len(EMOTIONS) == 34
+        assert "动情" not in canonical_set
+        assert "动情" not in EMOTION_SYNONYMS
+        assert "动情" not in EMOTION_SYNONYMS.values()
+        for alias, target in EMOTION_SYNONYMS.items():
+            assert alias not in canonical_set, f"同义词键 {alias!r} 与规范词重名"
+            assert target in canonical_set, f"同义词 {alias!r} -> {target!r} 不在 34 个规范词中"
+
+    def test_fixed_and_added_synonyms(self):
+        assert canonical_emotion("悲痛") == "崩溃"
+        assert canonical_emotion("痛哭") == "崩溃"
+        assert canonical_emotion("焦虑") == "焦急"
+        assert canonical_emotion("紧张") == "焦急"
+        assert canonical_emotion("心急") == "焦急"
+        assert canonical_emotion("讥讽") == "嘲讽"
+        assert canonical_emotion("挖苦") == "嘲讽"
+        assert canonical_emotion("冷嘲") == "嘲讽"
+        assert canonical_emotion("阴阳") == "嘲讽"
+        assert canonical_emotion("嘲讽") == "嘲讽"
+        assert canonical_emotion("从容") == ""
+        assert canonical_emotion("急躁") == ""
+        assert canonical_emotion("不耐烦") == "烦躁"
+        assert canonical_emotion("动容") == "感动"
+        assert canonical_emotion("触动") == "感动"
+        assert canonical_emotion("感动") == "感动"
+        assert canonical_emotion("惆怅") == "失落"
+        assert canonical_emotion("怅然") == "失落"
+        assert canonical_emotion("孤寂") == "失落"
+        assert canonical_emotion("嫌弃") == "厌恶"
+        assert canonical_emotion("厌恶") == "厌恶"
+        assert canonical_emotion("自责") == "愧疚"
+        assert canonical_emotion("宠溺") == "温柔"
+        assert canonical_emotion("决绝") == "坚定"

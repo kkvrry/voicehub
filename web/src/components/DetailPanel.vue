@@ -260,7 +260,7 @@ const avatarVoice = computed({
   },
 })
 
-/** 角色卡分栏标签：感性原型 / 音色（6 轴）/ 语态（4 轴）。
+/** 角色卡分栏标签：感性原型 / 音色（6 轴）/ 语态（5 轴）。
  *  词表未加载或旧后端未提供 taxonomy 时，自动安全降级为 vocab.tones / vocab.timbres。 */
 const tagSections = computed(() =>
   actions.taxonomySections({ tones: vocab.tones, timbres: vocab.timbres })

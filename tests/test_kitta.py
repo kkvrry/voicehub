@@ -502,6 +502,8 @@ class TestDescribe:
     def test_presets_are_loaded_from_the_plugin_directory(self):
         presets = KittaEngine().field_presets()["instruction"]
         assert presets and all(label and text for label, text in presets)
+        assert all("方言" not in label for label, _ in presets)
+        assert all(len(text) <= 20 for _, text in presets)
 
     def test_the_clone_page_states_the_sample_requirement(self):
         sections = {section.key: section for section in KittaEngine().ui_sections()}

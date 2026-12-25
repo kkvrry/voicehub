@@ -56,29 +56,31 @@
           class="vpop-tab"
           :class="{ 'is-active': sec.key === activeSection?.key }"
           :aria-selected="sec.key === activeSection?.key"
-          @click="activeSectionKey = sec.key"
+          @click="selectSection(sec.key)"
         >
           {{ sec.label }}
         </button>
       </div>
 
-      <!-- 固定候选：点一下加、再点一下去掉，与自填词落在同一串标签里。 -->
-      <template v-for="group in visibleGroups" :key="group.label">
-        <div class="vpop-sub">{{ group.label }}</div>
-        <div class="vpop-grid">
-          <button
-            v-for="pair in group.options"
-            :key="pair[0]"
-            type="button"
-            class="vchip"
-            :class="[`tone-${toneOf(pair[0])}`, { 'is-active': has(pair[0]) }]"
-            :title="hintOf(pair[0]) || undefined"
-            @click="toggleTag(pair[0])"
-          >
-            {{ pair[1] }}
-          </button>
-        </div>
-      </template>
+      <!-- 固定候选：点一下加、再点一下去掉，与自填词落在同一串标签里；独立滚动区保持页签与输入框常驻可见。 -->
+      <div v-if="visibleGroups.length" ref="scrollEl" class="vpop-scroll">
+        <template v-for="group in visibleGroups" :key="group.label">
+          <div class="vpop-sub">{{ group.label }}</div>
+          <div class="vpop-grid">
+            <button
+              v-for="pair in group.options"
+              :key="pair[0]"
+              type="button"
+              class="vchip"
+              :class="[`tone-${toneOf(pair[0])}`, { 'is-active': has(pair[0]) }]"
+              :title="hintOf(pair[0]) || undefined"
+              @click="toggleTag(pair[0])"
+            >
+              {{ pair[1] }}
+            </button>
+          </div>
+        </template>
+      </div>
 
       <!-- 打字实时联想规范词（同义词绝不铺进按钮墙，仅在输入命中时浮出）。 -->
       <div v-if="suggestions.length" class="vpop-suggest" role="group" aria-label="联想规范词">
@@ -159,8 +161,19 @@ const synonymMap = computed(() => /** @type {Record<string, string | string[]>} 
 const open = ref(false)
 const anchorEl = ref(/** @type {HTMLElement | null} */ (null))
 const inputEl = ref(/** @type {HTMLInputElement | null} */ (null))
+const scrollEl = ref(/** @type {HTMLElement | null} */ (null))
 const draft = ref('')
 const activeSectionKey = ref('')
+
+/**
+ * 切换标签页签时将候选列表滚回顶部，避免上一栏的滚动位置带入新栏。
+ *
+ * @param {string} key
+ */
+function selectSection(key) {
+  activeSectionKey.value = key
+  if (scrollEl.value) scrollEl.value.scrollTop = 0
+}
 
 const activeSection = computed(
   () => sectionList.value.find((sec) => sec.key === activeSectionKey.value) || sectionList.value[0] || null
@@ -307,6 +320,20 @@ function toggleTag(tag) {
 .vpop-tab:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--sh-accent-ring);
+}
+.vpop-scroll {
+  max-height: min(300px, 42vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  margin-top: 8px;
+  padding-right: 2px;
+}
+.vpop-head + .vpop-scroll {
+  margin-top: 0;
+}
+.vpop-scroll > .vpop-sub:first-child {
+  margin-top: 0;
 }
 .vpop-suggest {
   display: flex;

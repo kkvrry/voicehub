@@ -39,7 +39,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from app.domain.emotions import canonical_emotion
+from app.domain.emotion_instruction import EMOTION_INSTRUCTIONS, emotion_instruction
 from app.domain.models import LANGUAGE_CHOICES
 from app.engines.base import (
     KIND_LOCAL,
@@ -137,7 +137,7 @@ _UNSUPPORTED: dict[str, str] = {
 #: 方言代码/界面说法 → 控制指令里的写法。
 #:
 #: 官方列出 9 种中文方言。代码来自统一词表；界面说法也收，因为引擎声明的
-#: ``dialects`` 会以原词作为候选值（东北话、天津话没有独立代码，只能走说法）。
+#: ``dialects`` 会以原词作为候选值（天津话没有独立代码，只能走说法）。
 #: 方言只对中文正文生效，英文正文不发送。
 _DIALECT_PROMPTS: dict[str, str] = {
     "yue": "粤语",
@@ -164,7 +164,7 @@ _DIALECT_PROMPTS: dict[str, str] = {
     "泉州话": "闽南话",
     "闽南语": "闽南话",
     "闽南话": "闽南话",
-    "cmn-ne": "东北话",
+    "cmn-db": "东北话",
     "东北话": "东北话",
     "cmn-tj": "天津话",
     "天津话": "天津话",
@@ -188,41 +188,11 @@ _TABLE_ONLY: dict[str, str] = {
 
 #: 情绪 → 括号里那句风格描述（中文写法, 英文写法）。
 #:
-#: 这一家没有情绪参数，语气只能写成描述；认不出的自定义情绪走模板句。
+#: 直接派生自 :data:`~app.domain.emotion_instruction.EMOTION_INSTRUCTIONS`（去掉句末
+#: 标点以贴合括号前缀写法），与全站规范情绪词表单一数据源对齐，避免双份漂移。
 EMOTION_STYLES: dict[str, tuple[str, str]] = {
-    # 基础情绪
-    "开心": ("轻快愉悦的语气", "a happy, cheerful tone"),
-    "悲伤": ("低沉克制的语气，语速稍慢", "a sad, subdued tone, a little slower"),
-    "愤怒": ("强硬急促的语气", "an angry, forceful tone"),
-    "恐惧": ("发颤、放轻的语气", "a frightened, trembling voice"),
-    "惊讶": ("上扬、带惊讶的语气", "a surprised, rising tone"),
-    "兴奋": ("上扬、语速偏快的语气", "an excited, quickened tone"),
-    "委屈": ("低回、忍着情绪的语气", "a wronged, held-back tone"),
-    "平静": ("舒缓、从容的语气", "a calm, unhurried tone"),
-    "冷漠": ("平直、不带起伏的语气", "a flat, indifferent tone"),
-    # 复合情绪
-    "怅然": ("怅然若失、克制的语气", "a wistful, restrained tone"),
-    "欣慰": ("温和、带笑意的语气", "a warm, gratified tone"),
-    "无奈": ("放缓、认命似的语气", "a resigned, unhurried tone"),
-    "愧疚": ("放低、带歉意的语气", "a guilty, apologetic tone"),
-    "释然": ("放松、如释重负的语气", "a relieved, relaxed tone"),
-    "嫉妒": ("发紧、压着火的语气", "a jealous, tight tone"),
-    "厌倦": ("提不起劲的语气", "a weary, listless tone"),
-    "忐忑": ("迟疑、气息不稳的语气", "an uneasy, hesitant tone"),
-    "动情": ("带哽咽、气息起伏的语气", "a moved, slightly choked tone"),
-    "害羞": ("音量收着、气息偏弱的语气", "a shy, quiet tone with a soft, uneven breath"),
-    "疑惑": ("上扬而迟疑的语气", "a puzzled, rising, hesitant tone"),
-    "失望": ("尾音下坠、收短的语气", "a disappointed tone, endings cut short"),
-    "担忧": ("压低声音、放不下的语气", "a worried, lowered voice"),
-    # 态度
-    "严肃": ("收住、不放笑意的语气", "a serious, contained tone, without warmth"),
-    "轻蔑": ("带冷笑、居高临下的语气", "a contemptuous, sneering tone"),
-    "恳求": ("带着求人的急切的语气", "a pleading, urgent tone"),
-    "得意": ("放松而上扬的语气", "a smug, relaxed, rising tone"),
-    "撒娇": ("拖长尾音、偏软的语气", "a coquettish tone, drawing out the endings"),
-    # 旧词直通：候选里没有它们了，老项目的行还写着，别掉到模板句。
-    "中性": ("平稳自然的语气", "a neutral, natural delivery"),
-    "厌恶": ("冷淡、嫌弃的语气", "a disgusted, cold tone"),
+    key: (zh.rstrip("。."), en.rstrip("。."))
+    for key, (zh, en) in EMOTION_INSTRUCTIONS.items()
 }
 
 
@@ -233,16 +203,12 @@ def _english_text(text: str) -> bool:
 
 
 def emotion_style(emotion: str, text: str) -> str:
-    """情绪 → 一句风格描述；空情绪返回空串。认不出的词走模板，不当作"没有情绪"。"""
-    raw = (emotion or "").strip()
-    if not raw:
-        return ""
-    key = canonical_emotion(raw) or raw
-    pair = EMOTION_STYLES.get(key)
-    english = _english_text(text)
-    if pair is not None:
-        return pair[1] if english else pair[0]
-    return f'a "{key}" tone' if english else f"「{key}」的语气"
+    """情绪 → 一句风格描述；空情绪返回空串。
+
+    直接复用 :func:`~app.domain.emotion_instruction.emotion_instruction` 并去掉句末标点，
+    使括号前缀与其它指令引擎保持同一套 34 词规范语义及自定义词兜底。
+    """
+    return emotion_instruction(emotion, text).rstrip("。.")
 
 
 def resolve_seed(value: Any) -> tuple[int, str]:

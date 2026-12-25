@@ -35,10 +35,12 @@ onMounted(() => {
 })
 
 const panelEl = ref(/** @type {HTMLElement | null} */ (null))
-const pos = ref({})
+const pos = ref(/** @type {Record<string, string>} */ ({}))
+/** @type {ResizeObserver | null} */
+let resizeObserver = null
 
-/** 贴在锚点下方；下方放不下就翻到上方。左右夹在视口内，
- *  免得卡片贴着右边缘时弹层被切掉一半。 */
+/** 贴在锚点下方；下方放不下就翻到上方，并把可用高度夹进视口内。
+ *  左右同样夹在视口内，免得卡片贴着右边缘时弹层被切掉一半。 */
 function place() {
   const el = props.anchor
   if (!el || !el.getBoundingClientRect) return
@@ -48,8 +50,27 @@ function place() {
   const left = Math.max(10, Math.min(rect.left, window.innerWidth - width - 10))
   const height = panelEl.value?.offsetHeight || 240
   const below = rect.bottom + gap
-  const top = below + height > window.innerHeight - 10 ? Math.max(10, rect.top - height - gap) : below
-  pos.value = { left: `${left}px`, top: `${top}px`, width: `${width}px` }
+  const spaceBelow = window.innerHeight - below - 10
+  const spaceAbove = rect.top - gap - 10
+  const placeAbove = below + height > window.innerHeight - 10 && spaceAbove > spaceBelow
+  const avail = placeAbove ? spaceAbove : spaceBelow
+  const top = placeAbove
+    ? Math.max(10, rect.top - Math.min(height, spaceAbove) - gap)
+    : below
+  const nextPos = {
+    left: `${left}px`,
+    top: `${top}px`,
+    width: `${width}px`,
+    maxHeight: `min(62vh, ${Math.max(160, Math.floor(avail))}px)`,
+  }
+  if (
+    pos.value.left !== nextPos.left ||
+    pos.value.top !== nextPos.top ||
+    pos.value.width !== nextPos.width ||
+    pos.value.maxHeight !== nextPos.maxHeight
+  ) {
+    pos.value = nextPos
+  }
 }
 
 /** @param {KeyboardEvent} event */
@@ -60,6 +81,15 @@ function onKeydown(event) {
   }
 }
 
+function observePanel() {
+  resizeObserver?.disconnect()
+  resizeObserver = null
+  if (typeof ResizeObserver !== 'undefined' && panelEl.value) {
+    resizeObserver = new ResizeObserver(() => place())
+    resizeObserver.observe(panelEl.value)
+  }
+}
+
 function bind() {
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('resize', place)
@@ -67,6 +97,8 @@ function bind() {
 }
 
 function unbind() {
+  resizeObserver?.disconnect()
+  resizeObserver = null
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('resize', place)
   window.removeEventListener('scroll', place, true)
@@ -83,6 +115,7 @@ watch(
     // 先按估算高度摆一次，量到真实高度后再摆一次（否则"翻到上方"会算错）。
     await nextTick()
     place()
+    observePanel()
   }
 )
 

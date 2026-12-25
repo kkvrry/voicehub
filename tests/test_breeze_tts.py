@@ -763,7 +763,7 @@ class TestBody:
     def test_emotion_lands_on_the_instruction_when_there_is_none(self):
         """**没有情绪参数，但情绪不是丢掉**：写成一句引导语，落到 options.instruction。"""
         body = self._body(emotion="平静", extra={"instruction": ""})
-        assert body["options"]["instruction"] == "用平静、舒缓的语气朗读。"
+        assert body["options"]["instruction"] == "语气平静舒缓，语速均匀，起伏较小。"
 
     def test_an_explicit_instruction_beats_the_emotion(self):
         """用户点名的优先级：有引导指令就发它，情绪不另写一句。"""
@@ -779,8 +779,8 @@ class TestBody:
         """官方要求指令语言与正文一致（Match the instruction language to the target text）。"""
         chinese = emotion_instruction("平静", "她笑了笑。")
         english = emotion_instruction("平静", "She smiled.")
-        assert chinese == "用平静、舒缓的语气朗读。"
-        assert english == "Speak in a calm, gentle tone."
+        assert chinese == "语气平静舒缓，语速均匀，起伏较小。"
+        assert english == "Speak in a calm, steady, even tone."
 
     def test_emotion_synonyms_use_the_same_sentence(self):
         """高兴 / 快乐 归一到开心：同一情绪不该因为用词不同落到模板句上。"""
@@ -789,13 +789,14 @@ class TestBody:
     def test_every_canonical_emotion_has_a_sentence(self):
         """规范词一个都不能少——少一个就会掉进模板句，听起来像没写。
 
-        表里另有「中性」「厌恶」两条旧词：候选里已经没有了，但老项目的行还写着，
+        表里另有「中性」一条旧词：候选里已经没有了，但老项目的行还写着，
         掉到「用「中性」的语气朗读。」那种模板句不像话。
         """
         from app.domain.models import EMOTIONS
 
         assert set(EMOTIONS) <= set(EMOTION_INSTRUCTIONS)
-        assert set(EMOTION_INSTRUCTIONS) - set(EMOTIONS) == {"中性", "厌恶"}
+        assert set(EMOTION_INSTRUCTIONS) - set(EMOTIONS) == {"中性"}
+        assert "动情" not in EMOTION_INSTRUCTIONS
 
     def test_an_unknown_emotion_still_reaches_the_instruction(self):
         assert "恍惚" in emotion_instruction("恍惚", "好。")

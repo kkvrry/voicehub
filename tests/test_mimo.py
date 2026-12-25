@@ -485,6 +485,26 @@ class TestBuildBody:
         )
         assert body["messages"][0]["content"] == "(开心)话。"
 
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("高兴", "开心"),
+            ("悲痛", "崩溃"),
+            ("怅然", "失落"),
+            ("动容", "感动"),
+            ("中性", "平静"),
+            ("恍惚", "恍惚"),
+        ],
+    )
+    def test_emotion_normalizes_synonyms_and_preserves_legacy_neutral(
+        self, raw: str, expected: str
+    ):
+        """同义词统一走 canonical_emotion 归一；旧词「中性」直通「平静」；自定义词原样透传。"""
+        body = MimoEngine().build_body(
+            _cfg(), _req("话。", voice_id="茉莉", emotion=raw)
+        )
+        assert body["messages"][0]["content"] == f"({expected})话。"
+
     def test_emotion_is_translated_and_merged_with_an_existing_style(self):
         """难过→悲伤；开头已有风格标签时并进同一对括号，不再开一对。"""
         body = MimoEngine().build_body(

@@ -143,15 +143,15 @@ _TABLE_ONLY: dict[str, str] = {
 #: 一个情绪词。没覆盖到的情绪仍走共用表。
 _EMOTION_OVERRIDES: dict[str, tuple[str, str]] = {
     "开心": (
-        "用明亮、上扬的语气说话，语速轻快，句尾带笑意。",
+        "明亮上扬，语速轻快，句尾带笑意。",
         "Speak brightly and cheerfully, a little faster, with a smile in the voice.",
     ),
     "悲伤": (
-        "用低沉、压抑的语气说话，语速放慢，句尾往下坠。",
+        "低沉压抑，语速放慢，句尾往下坠。",
         "Speak in a low, heavy tone, slower, letting the endings fall.",
     ),
     "愤怒": (
-        "生气地质问，声音提高，语速加快，句尾往上顶。",
+        "生气地质问，声音提高，语速快，句尾上顶。",
         "Speak angrily and loudly, faster, with sharp, rising endings.",
     ),
     "恐惧": (
@@ -159,27 +159,27 @@ _EMOTION_OVERRIDES: dict[str, tuple[str, str]] = {
         "Speak in a shaky, breathy voice, quietly and unevenly.",
     ),
     "惊讶": (
-        "用吃惊、上扬的语气说话，句首提高，像刚反应过来。",
+        "吃惊上扬，句首提高，像刚反应过来。",
         "Speak in a surprised, rising tone, starting high as if caught off guard.",
     ),
     "兴奋": (
-        "用兴奋、上扬的语气说话，语速偏快，音量提高。",
+        "兴奋上扬，语速偏快，音量提高。",
         "Speak excitedly, faster and louder, with rising energy.",
     ),
     "平静": (
-        "用平稳、舒缓的语气说话，音量适中，句尾放松。",
+        "平稳舒缓，音量适中，句尾放松。",
         "Speak calmly and evenly, at a moderate volume, with relaxed endings.",
     ),
     "冷漠": (
-        "用冷淡、平面的语气说话，几乎没有起伏，句尾收短。",
+        "冷淡平直，几乎无起伏，句尾收短。",
         "Speak in a cold, flat tone, almost no inflection, clipping the endings.",
     ),
     "委屈": (
-        "用委屈、压着的语气说话，声音偏低，句尾发虚。",
+        "委屈压抑，声音偏低，句尾发虚。",
         "Speak in a wronged, restrained tone, lower and softer, with fading endings.",
     ),
     "撒娇": (
-        "用撒娇的语气说话，尾音拖长、发软，带一点鼻音。",
+        "撒娇语气，尾音拖长发软，略带鼻音。",
         "Speak in a coquettish tone, drawing out soft endings with a little nasality.",
     ),
 }
@@ -248,6 +248,15 @@ _EMOTION_TAGS: dict[str, str] = {
     "shy": "害羞",
     "worried": "担忧",
     "nervous": "忐忑",
+    "anxious": "忐忑",
+    "urgent": "焦急",
+    "crying": "崩溃",
+    "sobbing": "崩溃",
+    "gentle": "温柔",
+    "tender": "温柔",
+    "determined": "坚定",
+    "sarcastic": "嘲讽",
+    "irritable": "烦躁",
     "jealous": "嫉妒",
     "guilty": "愧疚",
     "relieved": "释然",
@@ -260,10 +269,11 @@ _EMOTION_TAGS: dict[str, str] = {
     "serious": "严肃",
     "contemptuous": "轻蔑",
     "weary": "厌倦",
-    "moved": "动情",
+    "moved": "感动",
     "grateful": "欣慰",
     "resigned": "无奈",
-    "wistful": "怅然",
+    "wistful": "失落",
+    "nostalgic": "失落",
     **{name: name for name in EMOTION_INSTRUCTIONS},
 }
 

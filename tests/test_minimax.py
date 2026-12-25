@@ -454,17 +454,23 @@ class TestBuildBody:
     def test_a_dropped_emotion_is_handed_back_so_the_caller_can_say_so(self):
         """剔掉了却不说 = 哑巴。
 
-        用户听到的是"没情绪"，而他以为自己要的是"动情"——那种错查不出来。
+        用户听到的是"没情绪"，而他以为自己要的是"感动"——那种错查不出来。
         """
         dropped: list[str] = []
-        req = SynthesisRequest(text="你好", voice_id="MX_1", emotion="动情")
+        req = SynthesisRequest(text="你好", voice_id="MX_1", emotion="感动")
         apply_mapping(MAPPING, req.as_values(), dropped)
         assert dropped == ["emotion"]
 
     def test_emotion_choices_covers_the_spec_words_and_the_synonyms(self):
         """这台引擎认得的词 = 规范词 + 同义词；上游照它逐行打标。"""
+        from app.domain.models import EMOTIONS
+
         choices = emotion_choices()
         assert choices[: len(EMOTION_MAP)] == tuple(EMOTION_MAP)
+        assert "动情" not in EMOTION_MAP
+        assert "动情" not in EMOTION_UNMAPPED
+        for word in EMOTIONS:
+            assert word in EMOTION_MAP or word in EMOTION_UNMAPPED, word
         for alias, canonical in EMOTION_SYNONYMS.items():
             assert alias in choices
             # 平台只有八档：落不上的那几个故意不给映射（剔掉比塞错档诚实）。

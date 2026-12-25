@@ -3,9 +3,7 @@
 产地
 ----
 
-- 默认情绪：:data:`~app.domain.models.EMOTION_GROUPS`（基础 / 复合 / 态度三组，
-  基础 9 + 复合 13 + 态度 5；基础那一组与 MiMo 官方的基础情绪表逐字一致，
-  见 ``docs/request-spec.md`` §4.5）；
+- 默认情绪：:data:`~app.domain.models.EMOTION_GROUPS`（按听感与戏感意图分组的规范情绪词表）；
 - 默认引导指令：由全局声学引导指令库（:mod:`~app.domain.instruction_presets`）打底，
   再合并已发现引擎 ``instructions.json`` 中未重复的特色条目（如方言）。曾在前端按引擎
   合并（``presetsOf``），现在后端一次算清：设置页显示的"生效值"就是生成页、试听、
