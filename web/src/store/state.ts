@@ -399,6 +399,8 @@ export const store: AppState = reactive<AppState>({
       renamed: {},
       custom: [],
       effective: [],
+      groups: [],
+      default_groups: [],
     },
     taxonomy: {
       archetypes: [],

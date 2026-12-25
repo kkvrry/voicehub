@@ -10,6 +10,7 @@ import { ref } from 'vue'
 import { api } from '../api'
 import { store, vocab } from './state'
 import {
+  buildInstructionGroups,
   buildTaxonomyHints,
   buildTaxonomySections,
   resolveEmotionHints,
@@ -88,9 +89,14 @@ export function emotionGroups() {
   return fallbackWords.length ? [{ label: '情绪', words: fallbackWords }] : []
 }
 
-/** 引导指令预设的生效值：生成页、试听、行参数弹框共用。 */
-export function instructionPresets() {
-  return store.lexicon.instructions?.effective || []
+/**
+ * 引导指令预设的分组数据源：生成页、生成样例弹窗、行参数弹框共用。
+ * 旧后端未下发 `groups` 时安全降级为单组平铺（`label: ''`）。
+ *
+ * @returns {import('../types/api').InstructionGroup[]}
+ */
+export function instructionGroups() {
+  return buildInstructionGroups(store.lexicon.instructions)
 }
 
 /** 情绪听感微提示（重命名后的词继承原词微提示；旧后端/未加载时安全回落为空对象）。 */

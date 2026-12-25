@@ -90,21 +90,50 @@
           :value="raw(field)"
           @update="(key, value) => emit('update', key, value)"
         />
-        <!-- 长文本（语音引导）：预设摆成常驻的一排而不是下拉——
-             "有哪些说法"看一眼就知道最有用，藏进下拉要先想到去点它。 -->
+        <!-- 长文本（语音引导）：按场景分组常驻展示预设胶囊，点选按正文语言自动填入中/英指令。 -->
         <div v-else-if="field.widget === 'textarea'" class="field-area">
-          <div v-if="presets[field.key]?.length" class="field-presets">
-            <button
-              v-for="item in presets[field.key]"
-              :key="item.label"
-              type="button"
-              class="tag-chip"
-              :class="{ active: raw(field) === item.text }"
-              :title="item.text"
-              @click="emit('update', field.key, raw(field) === item.text ? '' : item.text)"
-            >
-              {{ item.label }}
-            </button>
+          <div
+            v-if="presetGroupsOf(field).length"
+            class="field-presets"
+            :class="{ 'is-grouped': hasPresetGroupLabels(field) }"
+          >
+            <template v-if="hasPresetGroupLabels(field)">
+              <div
+                v-for="(group, idx) in presetGroupsOf(field)"
+                :key="group.label || `pg${idx}`"
+                class="field-preset-group"
+              >
+                <span v-if="group.label" class="field-preset-label">{{ group.label }}</span>
+                <div class="field-preset-chips">
+                  <button
+                    v-for="item in group.items"
+                    :key="item.label"
+                    type="button"
+                    class="tag-chip"
+                    :class="{ active: isPresetActive(field, item) }"
+                    :aria-pressed="isPresetActive(field, item)"
+                    :title="resolvedPresetText(item)"
+                    @click="pickPreset(field, item)"
+                  >
+                    {{ item.label }}
+                  </button>
+                </div>
+              </div>
+            </template>
+            <template v-else>
+              <button
+                v-for="item in presetGroupsOf(field)[0].items"
+                :key="item.label"
+                type="button"
+                class="tag-chip"
+                :class="{ active: isPresetActive(field, item) }"
+                :aria-pressed="isPresetActive(field, item)"
+                :title="resolvedPresetText(item)"
+                @click="pickPreset(field, item)"
+              >
+                {{ item.label }}
+              </button>
+            </template>
           </div>
           <textarea
             class="field-textarea"
@@ -153,6 +182,17 @@ import { RotateCcw } from 'lucide-vue-next'
  * `presets`（某一格的现成说法）。
  */
 import ComboField from './ComboField.vue'
+import {
+  buildInstructionGroups,
+  isInstructionActive,
+  resolveInstructionText,
+  toggleInstructionPreset,
+} from '../utils/lexiconSuggest'
+
+/**
+ * @typedef {import('../types/api').InstructionGroup} InstructionGroup
+ * @typedef {import('../types/api').InstructionPreset} InstructionPreset
+ */
 
 const props = defineProps({
   fields: { type: Array, required: true },
@@ -166,8 +206,12 @@ const props = defineProps({
   optionHints: { type: Object, default: () => ({}) },
   //: ``{参数键: Record<string, string | string[]>}``——同义词联想表（不铺按钮墙，仅输入联想）。
   optionSynonyms: { type: Object, default: () => ({}) },
-  //: ``{参数键: [{label, text}, …]}``——某一格的现成说法（长文本那一格用）。
+  //: ``{参数键: [{label, text, text_en?}, …]}``——兼容旧调用方的平铺预设（长文本那一格用）。
   presets: { type: Object, default: () => ({}) },
+  //: ``{参数键: [{label, items}, …]}``——按场景分组的长文本预设（如引导指令）。
+  presetGroups: { type: Object, default: () => ({}) },
+  //: 当前目标正文：用于中/英文引导指令自动匹配。
+  targetText: { type: String, default: '' },
 })
 const emit = defineEmits(['update'])
 
@@ -302,4 +346,75 @@ function onSeed(field, event) {
   const value = Number(raw)
   emit('update', field.key, Number.isFinite(value) ? value : '')
 }
+
+/**
+ * 长文本预设分组：优先 `presetGroups[field.key]`，无分组时回落平铺 `presets[field.key]`。
+ *
+ * @param {any} field
+ * @returns {InstructionGroup[]}
+ */
+function presetGroupsOf(field) {
+  return buildInstructionGroups({
+    groups: /** @type {InstructionGroup[] | undefined} */ (props.presetGroups?.[field.key]),
+    effective: /** @type {InstructionPreset[] | undefined} */ (props.presets?.[field.key]),
+  })
+}
+
+/**
+ * 是否存在需要渲染组名的分组（旧后端单组降级时 `label` 为空串，保持平铺）。
+ *
+ * @param {any} field
+ */
+function hasPresetGroupLabels(field) {
+  return presetGroupsOf(field).some((group) => Boolean(group.label))
+}
+
+/**
+ * @param {InstructionPreset} item
+ */
+function resolvedPresetText(item) {
+  return resolveInstructionText(item, props.targetText)
+}
+
+/**
+ * @param {any} field
+ * @param {InstructionPreset} item
+ */
+function isPresetActive(field, item) {
+  return isInstructionActive(raw(field), item)
+}
+
+/**
+ * @param {any} field
+ * @param {InstructionPreset} item
+ */
+function pickPreset(field, item) {
+  emit('update', field.key, toggleInstructionPreset(raw(field), item, props.targetText))
+}
 </script>
+
+<style scoped>
+.field-presets.is-grouped {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.field-preset-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.field-preset-label {
+  flex: none;
+  min-width: 48px;
+  margin-right: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sh-text-3);
+  line-height: 1;
+}
+.field-preset-chips {
+  display: contents;
+}
+</style>

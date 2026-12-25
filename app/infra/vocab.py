@@ -110,7 +110,11 @@ def _clean_presets(values: Any) -> list[dict[str, str]]:
         if not label or not text or label in seen:
             continue
         seen.add(label)
-        found.append({"label": label, "text": text})
+        entry: dict[str, str] = {"label": label, "text": text}
+        text_en = str(value.get("text_en") or "").strip()
+        if text_en:
+            entry["text_en"] = text_en
+        found.append(entry)
     return found
 
 

@@ -48,7 +48,7 @@
             :key="item.key || `c${at}`"
             class="sh-chip"
             :class="{ 'is-accent': item.custom }"
-            :title="item.text"
+            :title="item.text_en ? `${item.text}\n${item.text_en}` : item.text"
           >
             {{ item.label }}
           </span>
@@ -162,34 +162,37 @@
 
               <template v-else-if="dialog === 'instructions'">
                 <div class="lx-rows">
-                  <div
-                    v-for="(item, at) in instructionRows"
-                    :key="instructionKey(item, at)"
-                    class="lx-row is-wide"
+                  <template
+                    v-for="entry in instructionRows"
+                    :key="instructionKey(entry.row, entry.at)"
                   >
-                    <TextField
-                      :model-value="item.label"
-                      label="预设短名"
-                      placeholder="短名"
-                      @update:model-value="item.label = $event"
-                    />
-                    <textarea
-                      class="sh-field lx-text"
-                      rows="2"
-                      :value="item.text"
-                      :aria-label="`${item.label || '这条预设'} 的句子`"
-                      @input="onItemText(item, $event)"
-                    />
-                    <button
-                      type="button"
-                      class="sh-btn is-icon is-sm"
-                      :title="`删除「${item.label.trim() || '这一条'}」`"
-                      :aria-label="`删除${item.label.trim() || '这一条'}预设`"
-                      @click="deleteInstructionRow(at)"
-                    >
-                      <X :size="14" :stroke-width="1.8" />
-                    </button>
-                  </div>
+                    <div v-if="entry.group" class="lx-group">{{ entry.group }}</div>
+                    <div class="lx-row is-wide">
+                      <TextField
+                        :model-value="entry.row.label"
+                        label="预设短名"
+                        placeholder="短名"
+                        @update:model-value="editInstructionLabel(entry.at, $event)"
+                      />
+                      <textarea
+                        class="sh-field lx-text"
+                        rows="2"
+                        :value="entry.row.text"
+                        :title="entry.row.text_en ? `英文对应：${entry.row.text_en}` : undefined"
+                        :aria-label="`${entry.row.label || '这条预设'} 的句子`"
+                        @input="editInstructionText(entry.at, $event)"
+                      />
+                      <button
+                        type="button"
+                        class="sh-btn is-icon is-sm"
+                        :title="`删除「${entry.row.label.trim() || '这一条'}」`"
+                        :aria-label="`删除${entry.row.label.trim() || '这一条'}预设`"
+                        @click="deleteInstructionRow(entry.at)"
+                      >
+                        <X :size="14" :stroke-width="1.8" />
+                      </button>
+                    </div>
+                  </template>
 
                   <template v-if="draft.instructions.deleted.length">
                     <div class="lx-group">已删除</div>
@@ -430,17 +433,32 @@ function instructionDraftFromStore() {
       key: item.label,
       label,
       text: override ? override.text : item.text,
+      text_en: override ? override.text_en || '' : item.text_en || '',
+      group: item.group || '',
     })
     seen.add(label)
   }
   for (const item of custom) {
     if (defaultLabels.has(item.label) || seen.has(item.label)) continue
-    rows.push({ origin: 'custom', key: '', label: item.label, text: item.text })
+    rows.push({
+      origin: 'custom',
+      key: '',
+      label: item.label,
+      text: item.text,
+      text_en: item.text_en || '',
+      group: item.group || '',
+    })
     seen.add(item.label)
   }
   const deleted = defaults
     .filter(/** @param {any} item */ (item) => hidden.has(item.label))
-    .map(/** @param {any} item */ (item) => ({ key: item.label, label: item.label, text: item.text }))
+    .map(/** @param {any} item */ (item) => ({
+      key: item.label,
+      label: item.label,
+      text: item.text,
+      text_en: item.text_en || '',
+      group: item.group || '',
+    }))
   return { rows, deleted }
 }
 
@@ -475,7 +493,44 @@ const emotionRows = computed(() => {
   )
 })
 
-const instructionRows = computed(() => draft.value.instructions.rows)
+/** 默认预设原短名 → 默认分组。改名后仍摆在原组里，删除后恢复也回原位。 */
+const defaultInstructionGroup = computed(() => {
+  /** @type {Map<string, string>} */
+  const map = new Map()
+  for (const group of store.lexicon.instructions?.default_groups || []) {
+    const gLabel = String(group?.label || '').trim()
+    if (!gLabel) continue
+    for (const item of group?.items || []) {
+      if (item?.label) map.set(item.label, gLabel)
+    }
+  }
+  if (!map.size) {
+    for (const item of store.lexicon.instructions?.defaults || []) {
+      const gLabel = String(item?.group || '').trim()
+      if (item?.label && gLabel) map.set(item.label, gLabel)
+    }
+  }
+  return map
+})
+
+/** 引导指令分组标题挂在每组第一行上；自定义预设单独一组（旧后端无分组时保持平铺）。 */
+const instructionRows = computed(() => {
+  const hasDefaultGroups = defaultInstructionGroup.value.size > 0
+  let last = ''
+  return draft.value.instructions.rows.map(
+    /** @param {any} row @param {number} at */
+    (row, at) => {
+      const label = hasDefaultGroups
+        ? row.origin === 'default'
+          ? defaultInstructionGroup.value.get(row.key) || row.group || ''
+          : '自定义'
+        : ''
+      const group = label && label !== last ? label : ''
+      if (label) last = label
+      return { row, at, group }
+    }
+  )
+})
 
 /**
  * @param {any} row
@@ -536,6 +591,7 @@ const instructionPreview = computed(() =>
     key: row.origin === 'default' ? row.key : '',
     label: row.label.trim(),
     text: row.text,
+    text_en: row.text_en || '',
     custom: row.origin === 'custom',
   }))
 )
@@ -611,11 +667,21 @@ function addEmotion() {
 }
 
 /**
- * @param {any} item
+ * @param {number} at
+ * @param {string} value
+ */
+function editInstructionLabel(at, value) {
+  const row = draft.value.instructions.rows[at]
+  if (row) row.label = value
+}
+
+/**
+ * @param {number} at
  * @param {Event} event
  */
-function onItemText(item, event) {
-  item.text = /** @type {HTMLTextAreaElement} */ (event.target).value
+function editInstructionText(at, event) {
+  const row = draft.value.instructions.rows[at]
+  if (row) row.text = /** @type {HTMLTextAreaElement} */ (event.target).value
 }
 
 function addPreset() {
@@ -625,6 +691,8 @@ function addPreset() {
     key: '',
     label: draftPreset.value.label.trim(),
     text: draftPreset.value.text.trim(),
+    text_en: '',
+    group: '',
   })
   draftPreset.value = { label: '', text: '' }
 }
@@ -685,6 +753,8 @@ function deleteInstructionRow(at) {
       key: row.key,
       label: row.label.trim(),
       text: row.text,
+      text_en: row.text_en || '',
+      group: row.group || '',
     })
   }
 }
@@ -708,6 +778,8 @@ function restoreInstruction(row) {
     key: row.key,
     label: row.label || row.key,
     text: row.text,
+    text_en: row.text_en || '',
+    group: row.group || '',
   })
 }
 
@@ -891,160 +963,4 @@ onMounted(async () => {
 })
 </script>
 
-<style scoped>
-.lx-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-.lx-preview-meta {
-  font-size: 12px;
-  color: var(--sh-text-3);
-}
-.lx-preview-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.lx-preview-chips .sh-chip {
-  height: 22px;
-  padding: 0 9px;
-  font-size: 11px;
-  font-weight: 500;
-}
-.lx-preview-text {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  font-size: 12px;
-  color: var(--sh-text-2);
-}
-.lx-preview-text .lx-arrow {
-  margin: 0 4px;
-}
-.lx-more {
-  color: var(--sh-text-4);
-}
-.lx-note {
-  margin: 12px 0 0;
-  font-size: 11.5px;
-  line-height: 1.6;
-  color: var(--sh-text-4);
-}
-.sh-dialog-foot {
-  justify-content: flex-end;
-}
-.lx-rows {
-  display: flex;
-  flex-direction: column;
-}
-/* 分组标题（基础 / 复合 / 自定义 / 已删除）：一组一段，标题与它下面第一行之间不划线。 */
-.lx-group {
-  padding: 14px 0 4px;
-  color: var(--sh-text-4);
-  font-size: 10.8px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-.lx-group:first-child {
-  padding-top: 0;
-}
-.lx-group + .lx-row {
-  border-top: 0;
-}
-.lx-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-}
-.lx-row:first-child {
-  border-top: 0;
-}
-/* 引导指令行：短名一列、句子一列、删除各一列。 */
-.lx-row.is-wide {
-  grid-template-columns: 92px minmax(0, 1fr) auto;
-}
-/* 读音行：词 → 读作 → 删除。 */
-.lx-row.is-pron {
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
-}
-.lx-arrow {
-  flex: none;
-  font-size: 12px;
-  color: var(--sh-text-4);
-}
-.lx-empty {
-  margin: 4px 0 2px;
-  font-size: 12px;
-  color: var(--sh-text-4);
-}
-/* 每行都挂一颗按钮太吵：默认隐身，指着这一行才出现；删除行与已删除那类常显。 */
-.lx-row .sh-btn {
-  opacity: 0.28;
-  transition: opacity var(--sh-t-fast) var(--sh-ease);
-}
-.lx-row:hover .sh-btn,
-.lx-row:focus-within .sh-btn,
-.lx-row.is-deleted .sh-btn {
-  opacity: 1;
-}
-.lx-row.is-deleted .lx-name,
-.lx-row.is-deleted .lx-label,
-.lx-row.is-deleted .lx-text {
-  color: var(--sh-text-4);
-  text-decoration: line-through;
-}
-.lx-name,
-.lx-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12.4px;
-  color: var(--sh-text-2);
-}
-.lx-label {
-  font-size: 12px;
-  color: var(--sh-text-3);
-}
-.lx-text {
-  min-width: 0;
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--sh-text-3);
-  /* 句子可能很长：摆两行，超出的收起，全文在 title 里。 */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-textarea.lx-text {
-  display: block;
-  resize: vertical;
-  -webkit-line-clamp: unset;
-}
-.lx-add {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-}
-.lx-add .tf {
-  flex: 1;
-}
-.lx-add.is-stack {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
-}
-.lx-add-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.lx-add-line .tf {
-  flex: 1;
-}
-</style>
+<style scoped src="./LexiconSection.css"></style>

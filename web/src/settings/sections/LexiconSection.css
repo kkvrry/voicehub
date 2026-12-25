@@ -1,0 +1,155 @@
+.lx-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.lx-preview-meta {
+  font-size: 12px;
+  color: var(--sh-text-3);
+}
+.lx-preview-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lx-preview-chips .sh-chip {
+  height: 22px;
+  padding: 0 9px;
+  font-size: 11px;
+  font-weight: 500;
+}
+.lx-preview-text {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 12px;
+  color: var(--sh-text-2);
+}
+.lx-preview-text .lx-arrow {
+  margin: 0 4px;
+}
+.lx-more {
+  color: var(--sh-text-4);
+}
+.lx-note {
+  margin: 12px 0 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--sh-text-4);
+}
+.sh-dialog-foot {
+  justify-content: flex-end;
+}
+.lx-rows {
+  display: flex;
+  flex-direction: column;
+}
+/* 分组标题（情绪 / 引导指令场景 / 自定义 / 已删除）：一组一段，标题与它下面第一行之间不划线。 */
+.lx-group {
+  padding: 14px 0 4px;
+  color: var(--sh-text-4);
+  font-size: 10.8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.lx-group:first-child {
+  padding-top: 0;
+}
+.lx-group + .lx-row {
+  border-top: 0;
+}
+.lx-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+.lx-row:first-child {
+  border-top: 0;
+}
+/* 引导指令行：短名一列、句子一列、删除各一列。 */
+.lx-row.is-wide {
+  grid-template-columns: 92px minmax(0, 1fr) auto;
+}
+/* 读音行：词 → 读作 → 删除。 */
+.lx-row.is-pron {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+}
+.lx-arrow {
+  flex: none;
+  font-size: 12px;
+  color: var(--sh-text-4);
+}
+.lx-empty {
+  margin: 4px 0 2px;
+  font-size: 12px;
+  color: var(--sh-text-4);
+}
+/* 每行都挂一颗按钮太吵：默认隐身，指着这一行才出现；删除行与已删除那类常显。 */
+.lx-row .sh-btn {
+  opacity: 0.28;
+  transition: opacity var(--sh-t-fast) var(--sh-ease);
+}
+.lx-row:hover .sh-btn,
+.lx-row:focus-within .sh-btn,
+.lx-row.is-deleted .sh-btn {
+  opacity: 1;
+}
+.lx-row.is-deleted .lx-name,
+.lx-row.is-deleted .lx-label,
+.lx-row.is-deleted .lx-text {
+  color: var(--sh-text-4);
+  text-decoration: line-through;
+}
+.lx-name,
+.lx-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.4px;
+  color: var(--sh-text-2);
+}
+.lx-label {
+  font-size: 12px;
+  color: var(--sh-text-3);
+}
+.lx-text {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--sh-text-3);
+  /* 句子可能很长：摆两行，超出的收起，全文在 title 里。 */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+textarea.lx-text {
+  display: block;
+  resize: vertical;
+  -webkit-line-clamp: unset;
+}
+.lx-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.lx-add .tf {
+  flex: 1;
+}
+.lx-add.is-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.lx-add-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lx-add-line .tf {
+  flex: 1;
+}

@@ -4,9 +4,9 @@
 
 1. **默认在仓库、用户是差别**：没配过 = 默认，且读一次不写盘；
 2. **生效规则**：默认去隐藏、自定义追加、同名就地覆盖默认；
-3. **不按引擎分组**：引导指令的默认 = 各引擎 ``instructions.json`` 的并集
-   （生成页从前就在前端合并，现在后端一次算清——设置页看到的"生效值"必须与
-   生成页、试听、行参数弹框是同一份）；
+3. **场景分组与引擎扩展收敛**：引导指令的默认 = 全局场景预设库（中英双语成对）
+   与各引擎 ``instructions.json`` 特色条目的去重合并，生成页、试听、行参数弹框、
+   设置页统一消费同一份契约；
 4. **情绪词表通了全程**：生成规范、创作页总览、分析提示词与回写都认生效值——
    从前写死 ``EMOTIONS``，用户加的词到不了引擎，模型标了也会被丢。
 """
@@ -16,12 +16,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-#: 仓库默认：基础 + 复合 + 态度三组，顺序即界面顺序（与 ``models.EMOTION_GROUPS`` 同源）。
+#: 仓库默认：6 个听感/戏感短组，顺序即界面顺序（与 ``models.EMOTION_GROUPS`` 同源）。
 DEFAULT_EMOTIONS = [
-    "开心", "悲伤", "愤怒", "恐惧", "惊讶", "兴奋", "委屈", "平静", "冷漠",
-    "怅然", "欣慰", "无奈", "愧疚", "释然", "嫉妒", "厌倦", "忐忑", "动情",
-    "害羞", "疑惑", "失望", "担忧",
-    "严肃", "轻蔑", "恳求", "得意", "撒娇",
+    "开心", "兴奋", "欣慰", "得意",
+    "悲伤", "委屈", "失望", "怅然", "无奈", "愧疚",
+    "愤怒", "轻蔑", "严肃", "嫉妒",
+    "恐惧", "忐忑", "担忧", "疑惑", "惊讶",
+    "平静", "冷漠", "厌倦", "释然",
+    "动情", "害羞", "恳求", "撒娇",
 ]
 
 #: 一个不在默认词表里的词：自定义那一节拿它当例子（默认词会撞"无需重复添加"）。
@@ -44,22 +46,32 @@ class TestDefaults:
         assert data["emotions"]["effective"] == DEFAULT_EMOTIONS
         assert data["emotions"]["hidden"] == []
         assert data["emotions"]["custom"] == []
-        # 引导指令：各家引擎的预设摆在同一份里（不按引擎分组），短名与正文都去重。
+        # 引导指令：全局默认预设（含中英双语与场景分组）+ 引擎特色条目去重合并。
         labels = _labels(data["instructions"])
-        assert "喜出望外" in labels, "MiMo 的预设要在"
-        assert "耳语" in labels, "Fish Audio 的预设要在"
-        assert "平心静气" in labels, "IndexTTS2 的预设也要在"
+        assert {"平稳旁白", "惊喜上扬", "低声耳语", "四川方言"} <= set(labels)
         assert len(labels) == len(set(labels)), "同标签只留一条"
         texts = [item["text"] for item in data["instructions"]["defaults"]]
         assert len(texts) == len(set(texts)), "同一句话只留一条"
         assert data["instructions"]["effective"] == data["instructions"]["defaults"]
+        groups = data["instructions"]["groups"]
+        assert [group["label"] for group in groups] == [
+            "旁白叙述",
+            "情绪张力",
+            "对话博弈",
+            "轻柔亲近",
+            "引擎特色",
+        ]
+        assert [item for group in groups for item in group["items"]] == data["instructions"]["effective"]
+        assert data["instructions"]["default_groups"] == groups
+        global_items = [item for item in data["instructions"]["defaults"] if item["group"] != "引擎特色"]
+        assert all(item.get("text_en") for item in global_items)
         assert set(data["emotions"]["hints"]) == set(DEFAULT_EMOTIONS)
         assert data["emotions"]["synonyms"]["高兴"] == "开心"
         taxonomy = data["taxonomy"]
         assert {"archetypes", "timbre_axes", "delivery_axes", "hints", "synonyms"} <= set(taxonomy)
         assert len(taxonomy["timbre_axes"]) == 6
         assert len(taxonomy["delivery_axes"]) == 4
-        assert any(item["name"] == "空灵稚嫩" for item in taxonomy["archetypes"])
+        assert any(item["name"] == "空灵" and item["group"] == "灵动幼态" for item in taxonomy["archetypes"])
 
     def test_put_vocab_preserves_taxonomy_and_emotion_hints(self, client):
         saved = client.put(
@@ -90,7 +102,8 @@ class TestDefaults:
             },
         )
         items = vocab_uc._default_instructions()
-        assert [item["label"] for item in items] == ["甲", "乙", "丁"]
+        engine_labels = [item["label"] for item in items if item["group"] == "引擎特色"]
+        assert engine_labels == ["甲", "乙", "丁"]
 
     def test_reading_writes_nothing(self, client, data_dir: Path):
         """读一次不该顺手落盘：写过的文件从此就是"用户改过的"，
@@ -115,13 +128,20 @@ class TestDefaults:
             for plugin in list_engines().values()
             for label, _text in plugin.field_presets().get("instruction", ())
         }
-        assert set(labels) == declared
-        assert {"喜出望外", "耳语", "平心静气"} <= set(labels)
+        assert declared <= set(labels)
+        assert {"平稳旁白", "惊喜上扬", "低声耳语", "四川方言"} <= set(labels)
 
     def test_emotions_are_grouped_for_the_ui(self, client, data_dir: Path):
         """分组只是摆法：拼起来必须与生效值逐项相同，否则下拉会少词或多词。"""
         groups = client.get("/api/v1/vocab").json()["emotions"]["groups"]
-        assert [group["label"] for group in groups] == ["基础情绪", "复合情绪", "态度"]
+        assert [group["label"] for group in groups] == [
+            "正向愉悦",
+            "低落内收",
+            "强硬对抗",
+            "紧张惊疑",
+            "克制抽离",
+            "亲近互动",
+        ]
         assert groups[0]["words"][0] == "开心"
         assert [word for group in groups for word in group["words"]] == DEFAULT_EMOTIONS
 
@@ -156,15 +176,27 @@ class TestRenamedDefaults:
             "/api/v1/vocab",
             json={
                 "instructions": {
-                    "renamed": {"平心静气": "旁白腔"},
-                    "custom": [{"label": "平心静气", "text": "像纪录片旁白。"}],
+                    "renamed": {"平稳旁白": "旁白腔"},
+                    "custom": [{"label": "平稳旁白", "text": "像纪录片旁白。"}],
                 }
             },
         ).json()
         section = saved["instructions"]
         hit = [item for item in section["effective"] if item["label"] == "旁白腔"]
-        assert hit == [{"label": "旁白腔", "text": "像纪录片旁白。"}]
-        assert "平心静气" not in [item["label"] for item in section["effective"]]
+        assert hit == [{"label": "旁白腔", "text": "像纪录片旁白。", "group": "旁白叙述"}]
+        assert "平稳旁白" not in [item["label"] for item in section["effective"]]
+        assert [item for group in section["groups"] for item in group["items"]] == section["effective"]
+
+    def test_renaming_a_default_instruction_preserves_text_en_and_group(self, client):
+        saved = client.put(
+            "/api/v1/vocab",
+            json={"instructions": {"renamed": {"平稳旁白": "沉稳旁白"}}},
+        ).json()
+        section = saved["instructions"]
+        hit = next(item for item in section["effective"] if item["label"] == "沉稳旁白")
+        assert hit["group"] == "旁白叙述"
+        assert hit["text_en"]
+        assert [item for group in section["groups"] for item in group["items"]] == section["effective"]
 
     def test_renaming_an_unknown_default_is_ignored(self, client):
         saved = client.put(
@@ -249,6 +281,8 @@ class TestInstructionDelta:
         ).json()
         section = saved["instructions"]
         assert section["effective"][-1] == preset
+        assert section["groups"][-1] == {"label": "自定义", "items": [preset]}
+        assert [item for group in section["groups"] for item in group["items"]] == section["effective"]
         assert preset not in section["defaults"], "默认那份不动"
         assert (data_dir / "instructions.json").exists()
 
@@ -257,15 +291,16 @@ class TestInstructionDelta:
         wanted = "平稳、清楚、克制，像纪录片旁白。（我的版本）"
         saved = client.put(
             "/api/v1/vocab",
-            json={"instructions": {"custom": [{"label": "平心静气", "text": wanted}]}},
+            json={"instructions": {"custom": [{"label": "平稳旁白", "text": wanted}]}},
         ).json()
         section = saved["instructions"]
-        hit = [item for item in section["effective"] if item["label"] == "平心静气"]
-        assert hit == [{"label": "平心静气", "text": wanted}]
+        hit = [item for item in section["effective"] if item["label"] == "平稳旁白"]
+        assert hit == [{"label": "平稳旁白", "text": wanted, "group": "旁白叙述"}]
         # 位置就是默认那一条的位置：覆盖不是"删掉默认、追加自定义"。
-        assert section["effective"].index(hit[0]) == section["defaults"].index(
-            next(i for i in section["defaults"] if i["label"] == "平心静气")
-        )
+        assert section["effective"].index(hit[0]) == [
+            i["label"] for i in section["defaults"]
+        ].index("平稳旁白")
+        assert [item for group in section["groups"] for item in group["items"]] == section["effective"]
 
     def test_hiding_a_default_label(self, client):
         saved = client.put(
@@ -274,6 +309,24 @@ class TestInstructionDelta:
         labels = [item["label"] for item in saved["instructions"]["effective"]]
         assert "弦外有音" not in labels
         assert "弦外有音" in _labels(saved["instructions"]), "默认那份还在"
+        assert [item for group in saved["instructions"]["groups"] for item in group["items"]] == (
+            saved["instructions"]["effective"]
+        )
+
+    def test_hiding_entire_group_omits_empty_group_but_keeps_default_groups(self, client):
+        saved = client.put(
+            "/api/v1/vocab",
+            json={
+                "instructions": {
+                    "hidden": ["低声耳语", "温言安抚", "柔声恳求"],
+                    "custom": [],
+                }
+            },
+        ).json()
+        section = saved["instructions"]
+        assert "轻柔亲近" not in [group["label"] for group in section["groups"]]
+        assert "轻柔亲近" in [group["label"] for group in section["default_groups"]]
+        assert [item for group in section["groups"] for item in group["items"]] == section["effective"]
 
     def test_hiding_an_unknown_label_is_ignored(self, client):
         """藏一个不是默认的标签没有意义（仓库删条后会留下这种过期条目）：不报错。"""
@@ -337,7 +390,7 @@ class TestCorruptFiles:
         assert {"archetypes", "timbre_axes", "delivery_axes", "hints", "synonyms"} <= set(taxonomy)
         assert len(taxonomy["timbre_axes"]) == 6
         assert len(taxonomy["delivery_axes"]) == 4
-        assert any(item["name"] == "空灵稚嫩" for item in taxonomy["archetypes"])
+        assert any(item["name"] == "空灵" and item["group"] == "灵动幼态" for item in taxonomy["archetypes"])
 
 
 class TestVocabReachesEveryConsumer:
@@ -360,7 +413,14 @@ class TestVocabReachesEveryConsumer:
 
         overview = AudiobookService(tmp_path).overview()
         groups = overview["emotion_groups"]
-        assert [group["label"] for group in groups] == ["基础情绪", "复合情绪", "态度"]
+        assert [group["label"] for group in groups] == [
+            "正向愉悦",
+            "低落内收",
+            "强硬对抗",
+            "紧张惊疑",
+            "克制抽离",
+            "亲近互动",
+        ]
         assert [word for group in groups for word in group["words"]] == overview["emotions"]
 
     def test_prompt_lists_the_effective_words(self, tmp_path, data_dir: Path):
@@ -394,7 +454,7 @@ class TestVocabReachesEveryConsumer:
 
         assert seen, "该发一次请求"
         assert CUSTOM in seen[0]
-        assert "开心、悲伤" in seen[0], "默认那批照列"
+        assert "开心、兴奋" in seen[0], "默认那批照列"
 
     def test_writeback_accepts_words_from_the_vocab(self, tmp_path, data_dir: Path):
         """回写关口：模型给了词表里的词才写回；表外的词保留这一行原来的情绪。"""

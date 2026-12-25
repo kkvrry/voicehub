@@ -76,7 +76,8 @@
           :option-groups="optionGroups"
           :option-hints="optionHints"
           :option-synonyms="optionSynonyms"
-          :presets="presets"
+          :preset-groups="presetGroups"
+          :target-text="store.audition.text"
           @update="onField"
         />
         <div v-else class="hint">这台引擎没有可调的参数。</div>
@@ -186,8 +187,8 @@ const optionGroups = computed(() => ({ emotion: actions.emotionGroups() }))
 const optionHints = computed(() => ({ emotion: actions.emotionHints() }))
 const optionSynonyms = computed(() => ({ emotion: actions.emotionSynonyms() }))
 
-/** 引导指令预设：用户词表的生效值（后端算好，不按引擎分组）。 */
-const presets = computed(() => ({ instruction: store.lexicon.instructions?.effective || [] }))
+/** 引导指令分组预设：用户词表的生效分组（旧后端自动降级单组平铺，按文案语言自动选中文/英文指令）。 */
+const presetGroups = computed(() => ({ instruction: actions.instructionGroups() }))
 
 /** 指令预设不在引擎自描述里现拿了：开窗口时确保词表已加载（其余页面可能先取过）。 */
 onMounted(() => {

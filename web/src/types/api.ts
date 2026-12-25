@@ -884,6 +884,7 @@ export interface TagSection {
 
 export interface TaxonomyArchetype {
   name: string
+  group?: string
   hint: string
   traits: string[]
 }
@@ -904,6 +905,13 @@ export interface LexiconTaxonomy {
 export interface InstructionPreset {
   label: string
   text: string
+  text_en?: string
+  group?: string
+}
+
+export interface InstructionGroup {
+  label: string
+  items: InstructionPreset[]
 }
 
 export interface LexiconEmotions {
@@ -924,6 +932,8 @@ export interface LexiconInstructions {
   renamed: Record<string, string>
   custom: InstructionPreset[]
   effective: InstructionPreset[]
+  groups?: InstructionGroup[]
+  default_groups?: InstructionGroup[]
 }
 
 export interface LexiconState {

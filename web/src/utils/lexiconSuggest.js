@@ -8,6 +8,9 @@
 
 /**
  * @typedef {import('../types/api').EmotionGroup} EmotionGroup
+ * @typedef {import('../types/api').InstructionGroup} InstructionGroup
+ * @typedef {import('../types/api').InstructionPreset} InstructionPreset
+ * @typedef {import('../types/api').LexiconInstructions} LexiconInstructions
  * @typedef {import('../types/api').LexiconTaxonomy} LexiconTaxonomy
  * @typedef {import('../types/api').TagOptionGroup} TagOptionGroup
  * @typedef {import('../types/api').TagSection} TagSection
@@ -85,17 +88,27 @@ export function buildTaxonomySections(taxonomy, fallbackVocab) {
   /** @type {TagSection[]} */
   const sections = []
 
-  const archetypeOptions = cleanPairs(
-    (taxonomy?.archetypes || []).map((item) => {
-      const name = String(item?.name || '').trim()
-      return /** @type {VocabPair} */ ([name, name])
-    })
-  )
-  if (archetypeOptions.length) {
+  /** @type {Map<string, VocabPair[]>} */
+  const archetypeGroupMap = new Map()
+  /** @type {Set<string>} */
+  const seenArchetypes = new Set()
+  for (const item of taxonomy?.archetypes || []) {
+    const name = String(item?.name || '').trim()
+    if (!name || seenArchetypes.has(name)) continue
+    seenArchetypes.add(name)
+    const groupLabel = String(item?.group || '').trim() || '感性原型'
+    let list = archetypeGroupMap.get(groupLabel)
+    if (!list) {
+      list = []
+      archetypeGroupMap.set(groupLabel, list)
+    }
+    list.push([name, name])
+  }
+  if (archetypeGroupMap.size) {
     sections.push({
       key: 'archetypes',
       label: '感性',
-      groups: [{ label: '感性原型', options: archetypeOptions }],
+      groups: [...archetypeGroupMap.entries()].map(([label, options]) => ({ label, options })),
     })
   }
 
@@ -384,4 +397,110 @@ export function suggestTags(query, options = {}) {
     exclude: options.exclude,
     limit: options.limit ?? 6,
   })
+}
+
+/**
+ * 清洗引导指令条目列表，过滤空短名/空正文，并保留可选的 `text_en` 与 `group`。
+ *
+ * @param {InstructionPreset[] | null | undefined} items
+ * @returns {InstructionPreset[]}
+ */
+function cleanInstructionItems(items) {
+  if (!Array.isArray(items)) return []
+  /** @type {InstructionPreset[]} */
+  const out = []
+  for (const item of items) {
+    const label = String(item?.label ?? '').trim()
+    const text = String(item?.text ?? '').trim()
+    if (!label || !text) continue
+    const textEn = String(item?.text_en ?? '').trim()
+    const group = String(item?.group ?? '').trim()
+    /** @type {InstructionPreset} */
+    const entry = { label, text }
+    if (textEn) entry.text_en = textEn
+    if (group) entry.group = group
+    out.push(entry)
+  }
+  return out
+}
+
+/**
+ * 规范化引导指令分组；兼容旧后端（无 `groups` 时安全降级为单组平铺，组名为空串）。
+ *
+ * @param {Partial<LexiconInstructions> | null | undefined} instructions
+ * @returns {InstructionGroup[]}
+ */
+export function buildInstructionGroups(instructions) {
+  if (Array.isArray(instructions?.groups)) {
+    /** @type {InstructionGroup[]} */
+    const groups = []
+    for (const rawGroup of instructions.groups) {
+      const items = cleanInstructionItems(rawGroup?.items)
+      if (!items.length) continue
+      groups.push({
+        label: String(rawGroup?.label ?? '').trim(),
+        items,
+      })
+    }
+    if (groups.length) return groups
+  }
+  const flat = cleanInstructionItems(instructions?.effective)
+  return flat.length ? [{ label: '', items: flat }] : []
+}
+
+/**
+ * 判断目标正文的主导语言：拉丁字母数 > CJK 汉字数判为 `'en'`，否则 `'zh'`；
+ * 两者皆无（空串、纯数字或标点）返回 `''`。
+ *
+ * @param {string | null | undefined} text
+ * @returns {'en' | 'zh' | ''}
+ */
+export function detectTextLanguage(text) {
+  const raw = String(text ?? '')
+  const latin = (raw.match(/[A-Za-z]/g) || []).length
+  const cjk = (raw.match(/[\u3400-\u4dbf\u4e00-\u9fff]/g) || []).length
+  if (!latin && !cjk) return ''
+  return latin > cjk ? 'en' : 'zh'
+}
+
+/**
+ * 按目标正文语言选择将要填入的引导指令正文：
+ * 目标正文判为 `'en'` 且条目存在非空 `text_en` 时返回英文版，否则返回中文/默认 `text`。
+ *
+ * @param {Partial<InstructionPreset> | null | undefined} item
+ * @param {string | null | undefined} [targetText]
+ * @returns {string}
+ */
+export function resolveInstructionText(item, targetText = '') {
+  const base = String(item?.text ?? '')
+  const en = String(item?.text_en ?? '').trim()
+  if (en && detectTextLanguage(targetText) === 'en') return en
+  return base
+}
+
+/**
+ * 判断引导指令预设胶囊是否处于激活态：同时兼容中文 `text` 与英文 `text_en`。
+ *
+ * @param {string | null | undefined} currentValue
+ * @param {Partial<InstructionPreset> | null | undefined} item
+ * @returns {boolean}
+ */
+export function isInstructionActive(currentValue, item) {
+  const current = String(currentValue ?? '').trim()
+  if (!current) return false
+  const zh = String(item?.text ?? '').trim()
+  const en = String(item?.text_en ?? '').trim()
+  return (Boolean(zh) && current === zh) || (Boolean(en) && current === en)
+}
+
+/**
+ * 点选引导指令胶囊后的新值：已激活（匹配中文或英文任一版本）则取消清空，否则填入语言匹配文本。
+ *
+ * @param {string | null | undefined} currentValue
+ * @param {Partial<InstructionPreset> | null | undefined} item
+ * @param {string | null | undefined} [targetText]
+ * @returns {string}
+ */
+export function toggleInstructionPreset(currentValue, item, targetText = '') {
+  return isInstructionActive(currentValue, item) ? '' : resolveInstructionText(item, targetText)
 }

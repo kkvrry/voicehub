@@ -4,13 +4,18 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import {
+  buildInstructionGroups,
   buildTaxonomyHints,
   buildTaxonomySections,
+  detectTextLanguage,
+  isInstructionActive,
   resolveEmotionHints,
   resolveEmotionSynonyms,
+  resolveInstructionText,
   suggestEmotions,
   suggestFromLexicon,
   suggestTags,
+  toggleInstructionPreset,
 } from '../../web/src/utils/lexiconSuggest.js'
 import { toneOf } from '../../web/src/components/ui/tones.js'
 
@@ -87,6 +92,23 @@ test('buildTaxonomySections produces 感性 / 音色 / 语态 sections and keeps
   assert.equal(allWords.includes('烟酒嗓'), false)
   assert.equal(allWords.includes('娃娃音'), false)
   assert.equal(allWords.includes('电音'), false)
+})
+
+test('buildTaxonomySections groups archetypes by item.group while keeping ungrouped fallback', () => {
+  const grouped = buildTaxonomySections({
+    archetypes: [
+      { name: '空灵', group: '灵动幼态', hint: '空旷飘逸带轻气', traits: ['空旷'] },
+      { name: '稚嫩', group: '灵动幼态', hint: '清脆偏高显童真', traits: ['偏高'] },
+      { name: '温润书卷', group: '温润亲和', hint: '温和饱满带书卷', traits: ['温润'] },
+    ],
+  })
+  assert.deepEqual(
+    grouped[0].groups.map((g) => [g.label, g.options.map((p) => p[0])]),
+    [
+      ['灵动幼态', ['空灵', '稚嫩']],
+      ['温润亲和', ['温润书卷']],
+    ]
+  )
 })
 
 test('buildTaxonomySections safely falls back to legacy vocab when taxonomy is absent or empty', () => {
@@ -227,4 +249,115 @@ test('tones.js provides consistent semantic tones for new archetypes, timbre/del
   assert.equal(toneOf('播音腔'), 'indigo')
   assert.equal(toneOf('气虚'), 'blue')
   assert.equal(toneOf('齿音重'), 'coral')
+})
+
+test('detectTextLanguage classifies Chinese, English, mixed, and non-letter text', () => {
+  assert.equal(detectTextLanguage('今晚的月色真温柔。'), 'zh')
+  assert.equal(detectTextLanguage('Hello world, this is a test.'), 'en')
+  // 中英混排：拉丁字母数 > CJK 汉字数判为 en，相等或更少判为 zh
+  assert.equal(detectTextLanguage('你好 hello world'), 'en')
+  assert.equal(detectTextLanguage('这是一段带有 AI 词的中文正文'), 'zh')
+  assert.equal(detectTextLanguage('你a'), 'zh')
+  // 空串、纯空白、数字或标点返回空串
+  assert.equal(detectTextLanguage(''), '')
+  assert.equal(detectTextLanguage('   123456 !?.,  '), '')
+  assert.equal(detectTextLanguage(null), '')
+  assert.equal(detectTextLanguage(undefined), '')
+})
+
+test('resolveInstructionText picks zh/en variant by target text and degrades safely without text_en', () => {
+  const bilingual = {
+    label: '低声耳语',
+    text: '极低音量贴耳说话，气息比例明显增加，语速缓慢柔和。',
+    text_en: 'Speak in a soft close whisper, high breathiness, slow and gentle pace.',
+    group: '轻柔亲近',
+  }
+  const legacyOnly = {
+    label: '自定义指令',
+    text: '语速偏慢，尾音轻收。',
+  }
+
+  assert.equal(resolveInstructionText(bilingual, '请小声告诉我。'), bilingual.text)
+  assert.equal(resolveInstructionText(bilingual, 'Tell me quietly in secret.'), bilingual.text_en)
+  // 无正文或纯数字时默认用中文 text
+  assert.equal(resolveInstructionText(bilingual, ''), bilingual.text)
+  assert.equal(resolveInstructionText(bilingual, '2026'), bilingual.text)
+  // 无 text_en 或 text_en 为空串时（旧后端 / 自定义条目），英文正文安全回落 item.text
+  assert.equal(resolveInstructionText(legacyOnly, 'Hello world'), legacyOnly.text)
+  assert.equal(
+    resolveInstructionText({ label: '空白英文', text: '中文指令', text_en: '   ' }, 'Hello world'),
+    '中文指令'
+  )
+})
+
+test('isInstructionActive and toggleInstructionPreset match both zh and en variants and clear on second click', () => {
+  const item = {
+    label: '压抑怒火',
+    text: '压低音量，语速放慢，重音咬得紧且短促，不提高嗓门。',
+    text_en: 'Speak in a lowered voice, slower pace, tight and clipped stress on key words, without shouting.',
+  }
+
+  assert.equal(isInstructionActive('', item), false)
+  assert.equal(isInstructionActive(item.text, item), true)
+  assert.equal(isInstructionActive(item.text_en, item), true)
+  assert.equal(isInstructionActive('其他自由手写指令', item), false)
+
+  // 中文正文：未激活点击填入中文，再点一次清空
+  assert.equal(toggleInstructionPreset('', item, '你最好解释清楚。'), item.text)
+  assert.equal(toggleInstructionPreset(item.text, item, '你最好解释清楚。'), '')
+  // 英文正文：未激活点击填入英文，再点一次清空；即使正文切语言仍识别为激活并清空
+  assert.equal(toggleInstructionPreset('', item, 'You better explain this now.'), item.text_en)
+  assert.equal(toggleInstructionPreset(item.text_en, item, 'You better explain this now.'), '')
+  assert.equal(toggleInstructionPreset(item.text, item, 'You better explain this now.'), '')
+  assert.equal(toggleInstructionPreset(item.text_en, item, '你最好解释清楚。'), '')
+})
+
+test('buildInstructionGroups preserves scene groups, drops empty groups, and falls back to flat list for legacy backends', () => {
+  const grouped = buildInstructionGroups({
+    groups: [
+      {
+        label: '旁白叙述',
+        items: [
+          {
+            label: '自然口语',
+            text: '像面对面聊天一样自然放松。',
+            text_en: 'Speak naturally as in a casual conversation.',
+            group: '旁白叙述',
+          },
+        ],
+      },
+      { label: '空分组', items: [] },
+      {
+        label: '自定义',
+        items: [{ label: '我的语气', text: '略带戏谑，停顿利落。' }],
+      },
+    ],
+    effective: [{ label: '自然口语', text: '像面对面聊天一样自然放松。' }],
+  })
+  assert.equal(grouped.length, 2)
+  assert.deepEqual(
+    grouped.map((g) => g.label),
+    ['旁白叙述', '自定义']
+  )
+  assert.equal(grouped[0].items[0].text_en, 'Speak naturally as in a casual conversation.')
+  assert.equal('text_en' in grouped[1].items[0], false)
+
+  // 旧后端无 groups 时安全降级为单组平铺（label 为空串）
+  const legacy = buildInstructionGroups({
+    effective: [
+      { label: '朗读', text: '像有声书旁白那样念。' },
+      { label: '耳语', text: '压低音量贴耳说话。' },
+    ],
+  })
+  assert.equal(legacy.length, 1)
+  assert.equal(legacy[0].label, '')
+  assert.deepEqual(
+    legacy[0].items.map((item) => item.label),
+    ['朗读', '耳语']
+  )
+
+  // 全隐藏或未加载时返回空数组
+  assert.deepEqual(buildInstructionGroups({ groups: [], effective: [] }), [])
+  assert.deepEqual(buildInstructionGroups(null), [])
+  assert.deepEqual(buildInstructionGroups(undefined), [])
 })

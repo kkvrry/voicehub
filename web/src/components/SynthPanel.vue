@@ -271,7 +271,8 @@
           </div>
           <InstructionField
             :model-value="store.synth.values.instruction || ''"
-            :presets="instructionPresets"
+            :groups="instructionGroups"
+            :target-text="store.synth.text"
             @update="(value) => onField('instruction', value)"
           />
           <ParamFields
@@ -426,31 +427,8 @@ const speedFields = computed(() => fieldsByKeys(['speed', 'volume', 'pitch']))
 /** CFG 跟着引导指令走（有指令才需要配强度）。 */
 const cfgFields = computed(() => fieldsByKeys(['guidance_scale']))
 
-/**
- * 正文是中文还是英文：官方要求指令语言与正文一致，预设按它排先后。
- *
- * @param {any} text
- */
-function textLanguage(text) {
-  const raw = String(text || '')
-  const latin = (raw.match(/[A-Za-z]/g) || []).length
-  const cjk = (raw.match(/[\u3400-\u4dbf\u4e00-\u9fff]/g) || []).length
-  if (!latin && !cjk) return ''
-  return latin > cjk ? 'en' : 'zh'
-}
-
-/** 引导指令的现成说法：用户词表的生效值——各引擎默认的并集加上用户自己加的，
- *  由后端一次算清（``GET /api/v1/vocab``）。不按引擎分组：指令是自由文本，
- *  不支持的引擎发请求时那一项会被剔掉。
- *  正文是中文就先把中文说法摆前面，英文同理；同一语言内保持后端顺序。 */
-const instructionPresets = computed(() => {
-  const items = store.lexicon.instructions?.effective || []
-  const target = textLanguage(store.synth.text)
-  if (!target) return items
-  /** @param {string} text */
-  const rank = (text) => (textLanguage(text) === target ? 0 : 1)
-  return [...items].sort((a, b) => rank(a.text) - rank(b.text))
-})
+/** 引导指令预设分组：全站统一来自 `/api/v1/vocab`，点选时按当前正文语言自动匹配中/英指令。 */
+const instructionGroups = computed(() => actions.instructionGroups())
 
 /**
  * @param {string} key

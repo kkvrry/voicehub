@@ -6,11 +6,11 @@
 - 默认情绪：:data:`~app.domain.models.EMOTION_GROUPS`（基础 / 复合 / 态度三组，
   基础 9 + 复合 13 + 态度 5；基础那一组与 MiMo 官方的基础情绪表逐字一致，
   见 ``docs/request-spec.md`` §4.5）；
-- 默认引导指令：各引擎自己 ``instructions.json`` 的**并集**。曾在前端按引擎合并
-  （``presetsOf``），现在后端一次算清：设置页显示的"生效值"就是生成页、试听、
+- 默认引导指令：由全局声学引导指令库（:mod:`~app.domain.instruction_presets`）打底，
+  再合并已发现引擎 ``instructions.json`` 中未重复的特色条目（如方言）。曾在前端按引擎
+  合并（``presetsOf``），现在后端一次算清：设置页显示的"生效值"就是生成页、试听、
   行参数弹框实际看到的那一份，不会两处对不上。引导指令是自由文本，不支持的引擎
-  发请求时那一项会被剔掉，所以合并不按引擎分组，也与启停无关（见
-  :func:`_default_instructions`）。
+  发请求时那一项会被剔掉，所以合并不按引擎启停增减（见 :func:`_default_instructions`）。
 
 生效规则（两节同一条）
 --------------------
@@ -30,6 +30,12 @@ import re
 from typing import Any
 
 from app.domain.emotions import EMOTION_SYNONYMS
+from app.domain.instruction_presets import (
+    CUSTOM_PRESET_GROUP,
+    ENGINE_FEATURE_GROUP,
+    INSTRUCTION_GROUP_LABELS,
+    INSTRUCTION_PRESETS,
+)
 from app.domain.models import EMOTION_CHOICES, EMOTION_GROUPS
 from app.domain.taxonomy import EMOTION_HINTS, taxonomy_payload
 from app.engines.registry import list_engines
@@ -46,6 +52,7 @@ __all__ = [
     "emotion_groups",
     "emotion_state",
     "emotions",
+    "instruction_groups",
     "instruction_state",
     "instructions",
     "save",
@@ -69,20 +76,36 @@ def _preset_key(text: str) -> str:
 
 
 def _default_instructions() -> list[dict[str, str]]:
-    """**所有已发现**引擎 ``instructions.json`` 的并集：按引擎顺序、短名与正文去重。
+    """全局默认引导指令库 + **所有已发现**引擎 ``instructions.json`` 的未重复特色条目。
 
     与启停无关。这一格是自由文本，预设在语义上就是"可以照抄的一句话"，不指向哪台
     引擎；按已启用收束只会让一张静态的说法表随开关增减——停用一台，候选里凭空虚少
     一段，读起来像被删了。发给不认这一格的引擎也无害：装配时按插件声明的参数表
     过滤掉（``usecase/gateway.py``），不报错。
 
-    正文去重是后加的：以前只按短名，两家插件用不同短名写同一句话时菜单里会出现
-    两条一模一样的说法。先出现的算数（引擎按 key 排序，``fish_audio`` 在
-    ``kitta`` 之前），后来者即使换了短名也不重复摆。
+    先加载全局默认指令库（中英双语成对、按场景分组），再合并引擎插件声明中
+    短名与正文（含英文正文）均未重复的特色条目（如方言），归入「引擎特色」组。
     """
     merged: list[dict[str, str]] = []
     seen_labels: set[str] = set()
     seen_texts: set[str] = set()
+    for preset in INSTRUCTION_PRESETS:
+        label = preset["label"]
+        text = preset["text"]
+        text_en = preset["text_en"]
+        seen_labels.add(label)
+        for candidate in (text, text_en):
+            key = _preset_key(candidate)
+            if key:
+                seen_texts.add(key)
+        merged.append(
+            {
+                "label": label,
+                "text": text,
+                "text_en": text_en,
+                "group": preset["group"],
+            }
+        )
     for plugin in list_engines().values():
         for label, text in plugin.field_presets().get("instruction", ()):
             key = _preset_key(text)
@@ -91,7 +114,13 @@ def _default_instructions() -> list[dict[str, str]]:
             seen_labels.add(label)
             if key:
                 seen_texts.add(key)
-            merged.append({"label": label, "text": text})
+            merged.append(
+                {
+                    "label": label,
+                    "text": text,
+                    "group": ENGINE_FEATURE_GROUP,
+                }
+            )
     return merged
 
 
@@ -163,8 +192,30 @@ def _emotion_groups(
     return groups
 
 
+def _instruction_groups_from(
+    items: list[dict[str, str]], *, include_custom: bool = False
+) -> list[dict[str, Any]]:
+    """按预设自带 ``group`` 顺序分组摆好；空组不返回。"""
+    grouped: dict[str, list[dict[str, str]]] = {}
+    order: list[str] = []
+    for item in items:
+        group_name = item.get("group") or (
+            CUSTOM_PRESET_GROUP if include_custom else ENGINE_FEATURE_GROUP
+        )
+        if group_name not in grouped:
+            grouped[group_name] = []
+            order.append(group_name)
+        grouped[group_name].append(dict(item))
+    preferred = [*INSTRUCTION_GROUP_LABELS, ENGINE_FEATURE_GROUP]
+    if include_custom:
+        preferred.append(CUSTOM_PRESET_GROUP)
+    ordered_names = [name for name in preferred if name in grouped]
+    ordered_names.extend(name for name in order if name not in ordered_names)
+    return [{"label": name, "items": grouped[name]} for name in ordered_names if grouped[name]]
+
+
 def instruction_state() -> dict[str, Any]:
-    """引导指令那一节的五件套（条目形状 ``{"label","text"}``）。"""
+    """引导指令那一节的七件套：默认 / 删除 / 改名 / 自定义 / 生效 / 分组 / 默认分组。"""
     user = vocab_store.load_instructions()
     defaults = _default_instructions()
     labels = {item["label"] for item in defaults}
@@ -177,7 +228,7 @@ def instruction_state() -> dict[str, Any]:
     }
     custom = user["custom"]
     by_label = {item["label"]: item for item in custom}
-    effective: list[dict[str, str]] = []
+    effective_defaults: list[dict[str, str]] = []
     seen: set[str] = set()
     for item in defaults:
         key = item["label"]
@@ -187,20 +238,36 @@ def instruction_state() -> dict[str, Any]:
         label = renamed.get(key, key)
         if label in seen:
             continue
-        text = (by_label.get(key) or item)["text"]
-        effective.append({"label": label, "text": text})
+        override = by_label.get(key)
+        entry: dict[str, str] = {
+            "label": label,
+            "text": (override or item)["text"],
+            "group": item["group"],
+        }
+        if override is not None:
+            if override.get("text_en"):
+                entry["text_en"] = override["text_en"]
+        elif item.get("text_en"):
+            entry["text_en"] = item["text_en"]
+        effective_defaults.append(entry)
         seen.add(label)
-    effective += [
-        item
+    extra = [
+        dict(item)
         for item in custom
         if item["label"] not in labels and item["label"] not in seen
     ]
+    effective = [*effective_defaults, *extra]
+    groups = _instruction_groups_from(effective_defaults)
+    if extra:
+        groups.append({"label": CUSTOM_PRESET_GROUP, "items": [dict(item) for item in extra]})
     return {
         "defaults": defaults,
         "hidden": hidden,
         "renamed": renamed,
         "custom": custom,
         "effective": effective,
+        "groups": groups,
+        "default_groups": _instruction_groups_from(defaults),
     }
 
 
@@ -217,6 +284,11 @@ def emotion_groups() -> list[dict[str, Any]]:
 def instructions() -> list[dict[str, str]]:
     """生效的引导指令预设（设置页展示与下游各页点选同一份）。"""
     return instruction_state()["effective"]
+
+
+def instruction_groups() -> list[dict[str, Any]]:
+    """生效引导指令的分组摆法：``[{"label", "items"}, …]``。"""
+    return instruction_state()["groups"]
 
 
 def taxonomy() -> dict[str, Any]:
@@ -310,6 +382,11 @@ def _check_custom_instructions(custom: list[dict[str, str]]) -> list[dict[str, s
         if len(item["text"]) > MAX_PRESET_TEXT_CHARS:
             raise VocabError(
                 f"「{label}」的句子超过 {MAX_PRESET_TEXT_CHARS} 字：{item['text'][:20]}……"
+            )
+        text_en = item.get("text_en") or ""
+        if text_en and len(text_en) > MAX_PRESET_TEXT_CHARS:
+            raise VocabError(
+                f"「{label}」的英文句子超过 {MAX_PRESET_TEXT_CHARS} 字：{text_en[:20]}……"
             )
     return custom
 

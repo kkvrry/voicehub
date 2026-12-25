@@ -70,7 +70,8 @@
                   :option-groups="optionGroups"
                   :option-hints="optionHints"
                   :option-synonyms="optionSynonyms"
-                  :presets="presets"
+                  :preset-groups="presetGroups"
+                  :target-text="rowText"
                   @update="setField"
                 />
               </section>
@@ -128,7 +129,13 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { AlertTriangle, RotateCcw, SlidersHorizontal, X } from 'lucide-vue-next'
 import ParamFields from '../../components/ParamFields.vue'
 import { store } from '../../store'
-import { emotionGroups, emotionHints, emotionSynonyms, ensureLexicon } from '../../store/lexicon'
+import {
+  emotionGroups,
+  emotionHints,
+  emotionSynonyms,
+  ensureLexicon,
+  instructionGroups,
+} from '../../store/lexicon'
 import { loadRowParams, saveRowParams } from './store'
 import { overlayTarget } from '../../composables/overlayTarget'
 import { useModalA11y } from '../../composables/modalA11y'
@@ -157,11 +164,8 @@ const voiceMissing = computed(() => Boolean(data.voice_missing))
 const engineLabel = computed(
   () => store.engines?.find(/** @param {any} item */ (item) => item.key === data.engine)?.label || data.engine
 )
-/** 引导指令的现成说法：用户词表的生效值（各引擎默认的并集 + 用户自定义，后端算好）。
- *  不按引擎分组——指令是自由文本，这台引擎不认的话，保存时那一项本就不支持、不发。 */
-const instructionPresets = computed(() => store.lexicon.instructions?.effective || [])
-/** ParamFields 要的是「按参数键分表」的预设与分组候选，不是一整排。 */
-const presets = computed(() => ({ instruction: instructionPresets.value }))
+/** ParamFields 要的是「按参数键分表」的分组预设与分组候选（点选按行正文语言自动匹配中/英指令）。 */
+const presetGroups = computed(() => ({ instruction: instructionGroups() }))
 const optionGroups = computed(() => ({ emotion: emotionGroups() }))
 const optionHints = computed(() => ({ emotion: emotionHints() }))
 const optionSynonyms = computed(() => ({ emotion: emotionSynonyms() }))
