@@ -944,12 +944,13 @@ const colWidths = computed(() => {
 })
 const voices = computed(() => store.allVoices)
 const emotions = computed(() => state.overview.emotions || [])
-/** 情绪候选的分组摆法（后端按词表算好）：下拉与行内情绪格都读这一份。 */
-const emotionGroups = computed(() =>
-  state.overview.emotion_groups?.length
-    ? state.overview.emotion_groups
-    : [{ label: '情绪', words: emotions.value }]
-)
+/** 情绪候选的分组摆法：优先读全站统一词表（设置页保存后即刻生效），未加载前暂用概览回落。 */
+const emotionGroups = computed(() => {
+  const groups = actions.emotionGroups()
+  if (actions.isLexiconLoaded() || groups.length) return groups
+  if (state.overview.emotion_groups?.length) return state.overview.emotion_groups
+  return emotions.value.length ? [{ label: '情绪', words: emotions.value }] : []
+})
 const chapter = computed(
   () => detail.value?.chapters.find(/** @param {any} item */ (item) => item.id === state.chapterId) || null
 )
@@ -1969,6 +1970,7 @@ watch(
 onMounted(() => {
   measure()
   window.addEventListener('resize', onResize)
+  void actions.ensureLexicon()
   if (!store.producers.length) void actions.loadProducers()
   if (!voices.value.length) void actions.loadAllVoices()
   if (!detail.value && store.producer.key) void refresh()

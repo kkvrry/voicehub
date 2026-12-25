@@ -46,7 +46,7 @@
             </div>
             <EmotionField
               :model-value="store.synth.values.emotion || ''"
-              :options="emotionOptions"
+              :groups="emotionGroups"
               @update="(value) => onField('emotion', value)"
             />
           </div>
@@ -414,10 +414,8 @@ function fieldsByKeys(keys) {
     .filter(Boolean)
 }
 
-/** 中栏"情绪"的候选（规范给的值 → 说法；第一项是空值 = 不指定）。 */
-const emotionOptions = computed(
-  () => store.spec.fields.find((field) => field.key === 'emotion')?.options || []
-)
+/** 中栏"情绪"的分组候选：全站统一走用户词表（/api/v1/vocab）。 */
+const emotionGroups = computed(() => actions.emotionGroups())
 
 /** 右栏三个滑块。 */
 const speedFields = computed(() => fieldsByKeys(['speed', 'volume', 'pitch']))
@@ -527,7 +525,10 @@ function visibleNotes(job) {
 
 // 换音色 = 换一份可选音频，所以名单要重新取（同时作废上一份选择）。
 watch(() => store.synth.voiceId, () => actions.loadSynthSamples())
-onMounted(() => actions.loadSynthSamples())
+onMounted(() => {
+  void actions.ensureLexicon()
+  void actions.loadSynthSamples()
+})
 
 /**
  * 每一格改动都落到 ``synth.values``：空串 = 没要求（那一项不进请求体）。

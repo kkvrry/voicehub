@@ -119,10 +119,15 @@ export function engineIconOf(key) {
   return row?.icon_url || ''
 }
 
+/** 词表驱动的参数键：UI 候选统一来自 `/api/v1/vocab`，不从引擎 `value_choices` 合并。
+ *  引擎的 `value_choices.emotion` 可能包含大量同义词（供上游校验），不应污染下拉菜单。 */
+const LEXICON_MANAGED_CHOICE_KEYS = new Set(['emotion'])
+
 /**
  * 各引擎声明的取值候选（``value_choices``）→ 按参数键分的表。
  * 生成页是一个音色扇出给好几台，合并 = "表里出现过的东西至少有一台认"，
  * 不会出现"选了也发不出去"的候选。去重与顺序（先出现的在前）在这一层定。
+ * 词表统一管理的字段（如 ``emotion``）不在此合并，其余参数（格式/采样率/码率/语言等）照常合并。
  *
  * @param {any[]} engines
  * @returns {Record<string, any[]>}
@@ -132,6 +137,7 @@ export function choicesOf(engines) {
   const merged = {}
   for (const engine of engines || []) {
     for (const [key, values] of Object.entries(engine?.value_choices || {})) {
+      if (LEXICON_MANAGED_CHOICE_KEYS.has(key)) continue
       const list = (merged[key] ||= [])
       for (const value of values) if (!list.includes(value)) list.push(value)
     }

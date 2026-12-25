@@ -9,6 +9,7 @@ import { store } from './state'
 import { say } from './shell'
 import { play, playAll } from './playback'
 import { loadVoices } from './library'
+import { ensureLexicon } from './lexicon'
 import { loadSpec } from './synth'
 
 /**
@@ -31,13 +32,14 @@ function errorText(error) {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** 打开历史页。音色名单与情绪候选与生成页同一份，只为入库弹层备着。 */
+/** 打开历史页。音色名单与情绪分组词表与全站同一份，只为入库弹层备着。 */
 export function openAudio() {
   store.view = 'audio'
   store.engineKey = ''
   store.detail = null
   if (!store.voices.length) void loadVoices()
   if (!store.spec.fields.length) void loadSpec()
+  void ensureLexicon()
   void loadAudios()
 }
 

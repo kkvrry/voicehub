@@ -116,9 +116,16 @@
             <label class="absorb-field absorb-emo">
               <span class="absorb-label">情绪</span>
               <select v-model="emotion" class="sh-field">
-                <option v-for="pair in emotionOptions" :key="pair[0]" :value="pair[0]">
-                  {{ pair[1] }}
-                </option>
+                <option value="">不指定</option>
+                <optgroup
+                  v-for="group in emotionGroups"
+                  :key="group.label"
+                  :label="group.label"
+                >
+                  <option v-for="word in group.words" :key="word" :value="word">
+                    {{ word }}
+                  </option>
+                </optgroup>
                 <option v-if="emotionExtra" :value="emotion">{{ emotion }}</option>
               </select>
               <span class="absorb-help">随音频写入样例，不是音色的属性。</span>
@@ -149,7 +156,7 @@ import { computed, ref, watch } from 'vue'
 import { Play, X } from 'lucide-vue-next'
 import { overlayTarget } from '../composables/overlayTarget'
 import { useModalA11y } from '../composables/modalA11y'
-import { store } from '../store'
+import { actions, store } from '../store'
 import { SOURCES } from '../store/audio'
 import ActionButton from './ui/ActionButton.vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
@@ -205,18 +212,14 @@ const transcriptFor = computed(() => {
   return list.every((row) => row.text === text) ? text : null
 })
 
-/** 情绪候选与生成页同一份（规范里的 emotion 那一格），不另写一套词表。 */
-const emotionOptions = computed(
-  () => store.spec.fields.find((field) => field.key === 'emotion')?.options || []
-)
+/** 情绪分组候选：全站统一来自用户词表（/api/v1/vocab），不另写一套词表。 */
+const emotionGroups = computed(() => actions.emotionGroups())
 
-/** 规范里没有这个词（自定义情绪）时补一项：带入的值不能在下拉里消失。 */
+/** 词表里没有这个词（自定义情绪）时补一项：带入的值不能在下拉里消失。 */
 const emotionExtra = computed(
   () =>
     Boolean(emotion.value) &&
-    !(/** @type {Array<[string, string]>} */ (emotionOptions.value)).some(
-      (pair) => pair[0] === emotion.value
-    )
+    !emotionGroups.value.some((group) => (group.words || []).includes(emotion.value))
 )
 
 /** 这一批情绪一致才带入，不一致就留空让用户选——不替用户猜。 */
@@ -270,6 +273,7 @@ watch(
   () => props.open,
   (open) => {
     if (!open) return
+    void actions.ensureLexicon()
     mode.value = originVoice.value ? 'origin' : 'voice'
     query.value = ''
     voiceId.value = ''

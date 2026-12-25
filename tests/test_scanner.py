@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from app.domain.emotions import EMOTION_SYNONYMS
 from app.domain.scanner import (
     audio_files_of,
     emotion_of,
@@ -71,6 +72,18 @@ class TestEmotion:
         assert emotion_of("主.wav") == ""
         # 去前缀之后才判：`胡桃_默认.wav` 在胡桃的目录里，剩下来那半段就是标记。
         assert emotion_of("胡桃_默认.wav", voice_name="胡桃") == ""
+
+    def test_english_and_acoustic_action_words_are_recognized(self):
+        assert emotion_of("Happy.wav") == "Happy"
+        assert emotion_of("whisper_01.wav") == "whisper"
+        assert emotion_of("胡桃_哭泣.wav", voice_name="胡桃") == "哭泣"
+        assert emotion_of("耳语_01.wav") == "耳语"
+        assert emotion_of("温柔.wav") == "温柔"
+
+    def test_emotion_synonyms_are_recognized(self):
+        """scanner 复用 EMOTION_SYNONYMS，所有同义词都能从文件名中识别出来。"""
+        for alias in EMOTION_SYNONYMS:
+            assert emotion_of(f"胡桃_{alias}_01.wav", voice_name="胡桃") == alias
 
 
 class TestMainSample:

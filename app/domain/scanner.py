@@ -10,6 +10,7 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
+from app.domain.emotions import EMOTION_SYNONYMS
 from app.domain.models import AUDIO_EXTS, EMOTIONS
 
 __all__ = [
@@ -27,18 +28,18 @@ __all__ = [
 #: 这几个词是文件名的结构标记，不是情绪：``emotion_of`` 认到它们时给空串。
 DEFAULT_MARKS: tuple[str, ...] = ("默认", "default", "主")
 
-#: 情绪词表：规范词加上训练语料与日常命名的常见同义词。
+#: 情绪词表：规范词 + ``EMOTION_SYNONYMS`` 同义词 + 少量英文/声学动作补充词。
 #:
 #: 文件名去壳剩下的未必是情绪（可能是正文式标题），认不出就空着（界面显示「未标」）；
 #: 词表外的值用户可手填（进 sidecar，重扫不覆盖）。
 _EMOTION_LEXICON: frozenset[str] = frozenset(
     {
         *EMOTIONS,
-        # 常见同义词 / 近义写法
-        "悲伤", "愤怒", "恐惧", "惊恐", "吃惊", "兴奋", "激动", "温柔", "冷淡",
-        "撒娇", "严肃", "傲慢", "羞涩", "哭泣", "哭", "笑", "耳语", "低语",
-        "喊叫", "呐喊", "疲惫", "陶醉", "疑惑", "冷漠", "慈祥", "沧桑", "轻蔑",
-        "惊慌", "慌张", "哀伤", "忧愁", "释然", "坚定", "猖狂", "狂笑",
+        *EMOTION_SYNONYMS.keys(),
+        # 语态 / 声学动作补充词（不进规范情绪归一，但常见于训练语料文件名）
+        "温柔", "傲慢", "哭泣", "哭", "笑", "耳语", "低语",
+        "喊叫", "呐喊", "疲惫", "陶醉", "慈祥", "沧桑",
+        "惊慌", "慌张", "忧愁", "坚定", "猖狂", "狂笑",
         # 英文（大小写不敏感，匹配时折小写）
         "happy", "sad", "angry", "afraid", "fearful", "surprised", "disgusted",
         "neutral", "calm", "excited", "gentle", "whisper", "shout", "cry", "laugh",

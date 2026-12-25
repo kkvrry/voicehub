@@ -312,8 +312,8 @@ def register(router: APIRouter, service: LibraryService, version: str) -> None:
     def spec() -> dict[str, Any]:
         """参数总表（分组、单位、区间、控件类型）。界面据此渲染，不硬编码字段。
 
-        情绪候选随用户词表走（设置页「词表」可改）：默认 18 词（基础 + 复合）+ 用户自定义、
-        减去被藏起的。词表外的值照旧原样发——候选不是白名单。
+        情绪候选随用户词表走（设置页「词表」可改）：基于仓库默认分组词表，
+        支持改名、隐藏与用户自定义。词表外的值照旧原样发——候选不是白名单。
         """
         return {"object": "spec", **spec_payload(vocab_uc.emotions())}
 

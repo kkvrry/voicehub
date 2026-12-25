@@ -327,8 +327,8 @@ def _value_type(field: SpecField) -> str:
 
 
 def _emotion_options(emotions: Sequence[str] | None) -> tuple[tuple[str, str], ...]:
-    """情绪那一格的候选。调用方给的是**用户词表的生效值**（设置页「词表」可改），
-    缺省 = 仓库默认那 8 个（见 §7.6：它们正好对上各家枚举的底）。"""
+    """情绪那一格的候选。调用方传入**用户词表的生效值**（设置页「词表」可改），
+    缺省使用仓库默认规范词表（:data:`EMOTION_CHOICES`）。"""
     values = EMOTION_CHOICES if emotions is None else tuple((word, word) for word in emotions)
     return (("", "不指定"), *values)
 
@@ -349,7 +349,7 @@ def spec_payload(emotions: Sequence[str] | None = None) -> dict[str, Any]:
     语气词标签不在此包——那是引擎之间的事，走 ``GET /api/v1/marks``。
 
     :param emotions: 情绪候选的生效值（用户词表，见 :mod:`app.usecase.vocab`）；
-        缺省 = 仓库默认的两组词（基础 + 复合）。
+        缺省使用仓库默认分组词表（:data:`EMOTION_CHOICES`）。
     """
     return {
         # 路由保留值：与规范参数分开——auto 是 engine 字段的取值，不是一台引擎。

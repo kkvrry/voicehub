@@ -67,6 +67,7 @@
                 <ParamFields
                   :fields="supportedOf(group.key)"
                   :values="form"
+                  :option-groups="optionGroups"
                   :presets="presets"
                   @update="setField"
                 />
@@ -125,7 +126,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { AlertTriangle, RotateCcw, SlidersHorizontal, X } from 'lucide-vue-next'
 import ParamFields from '../../components/ParamFields.vue'
 import { store } from '../../store'
-import { ensureLexicon } from '../../store/lexicon'
+import { emotionGroups, ensureLexicon } from '../../store/lexicon'
 import { loadRowParams, saveRowParams } from './store'
 import { overlayTarget } from '../../composables/overlayTarget'
 import { useModalA11y } from '../../composables/modalA11y'
@@ -157,8 +158,9 @@ const engineLabel = computed(
 /** 引导指令的现成说法：用户词表的生效值（各引擎默认的并集 + 用户自定义，后端算好）。
  *  不按引擎分组——指令是自由文本，这台引擎不认的话，保存时那一项本就不支持、不发。 */
 const instructionPresets = computed(() => store.lexicon.instructions?.effective || [])
-/** ParamFields 要的是「按参数键分表」的预设，不是一整排。 */
+/** ParamFields 要的是「按参数键分表」的预设与分组候选，不是一整排。 */
 const presets = computed(() => ({ instruction: instructionPresets.value }))
+const optionGroups = computed(() => ({ emotion: emotionGroups() }))
 const subtitle = computed(() => {
   const bits = []
   if (props.row) bits.push(`第 ${String(props.row.ordinal + 1).padStart(2, '0')} 行`)

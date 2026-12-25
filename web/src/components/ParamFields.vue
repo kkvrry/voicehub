@@ -78,11 +78,13 @@
             <RotateCcw :size="12" :stroke-width="1.8" />
           </button>
         </div>
-        <!-- 候选 + 手输：候选 = 规范自带的 + 选中引擎声明的，在这里合成一份。 -->
+        <!-- 候选 + 手输：词表驱动的分组候选优先，其余合并规范与引擎声明。 -->
         <ComboField
           v-else-if="field.widget === 'combo'"
           :field="field"
           :rows="rows(field)"
+          :groups="groupsOf(field)"
+          :blank-option="blankOptionOf(field)"
           :value="raw(field)"
           @update="(key, value) => emit('update', key, value)"
         />
@@ -154,8 +156,10 @@ const props = defineProps({
   fields: { type: Array, required: true },
   // 见下方 fieldList：Array 型 prop 在类型上只是 unknown[]。
   values: { type: Object, required: true },
-  //: ``{参数键: [值, …]}``——引擎声明的候选，与规范自带的合起来才是那一格的全部候选。
+  //: ``{参数键: [值, …]}``——引擎声明的候选，与规范自带的合起来才是那一格的全部候选（词表驱动字段除外）。
   extraOptions: { type: Object, default: () => ({}) },
+  //: ``{参数键: [{label, words}, …]}``——按分组下发的词表候选（如情绪），优先于平铺候选且不合并 extraOptions。
+  optionGroups: { type: Object, default: () => ({}) },
   //: ``{参数键: [{label, text}, …]}``——某一格的现成说法（长文本那一格用）。
   presets: { type: Object, default: () => ({}) },
 })
@@ -199,20 +203,51 @@ function shownValue(field) {
   return field.default ?? field.min ?? 0
 }
 
+/** 词表统一管理的参数键：UI 候选只认词表，不混入引擎 value_choices（extraOptions）。 */
+const LEXICON_MANAGED_KEYS = new Set(['emotion'])
+
+/**
+ * 该字段是否由调用方提供了分组词表。
+ * @param {any} field
+ */
+function hasOptionGroups(field) {
+  return Object.prototype.hasOwnProperty.call(props.optionGroups || {}, field.key)
+}
+
+/**
+ * @param {any} field
+ */
+function groupsOf(field) {
+  return hasOptionGroups(field) ? /** @type {any[]} */ (props.optionGroups[field.key] || []) : []
+}
+
+/**
+ * 分组模式下的首位空选项（保留规范里的「不指定」）。
+ * @param {any} field
+ */
+function blankOptionOf(field) {
+  if (!hasOptionGroups(field)) return null
+  const blank = (field.options || []).find(/** @param {any} pair */ (pair) => pair?.[0] === '')
+  return blank || ['', '不指定']
+}
+
 /**
  * 一行的宽度：长文本与没有候选的格子占一整行，有候选的挤在网格里。
  *
  * @param {any} field
  */
-const isWide = (field) => field.widget === 'textarea' || !field.options.length
+const isWide = (field) =>
+  field.widget === 'textarea' || (!(field.options || []).length && !groupsOf(field).length)
 
 /**
  * 这一格的候选 = 规范自带的 + 引擎声明的（值去重，先出现的说了算）。
+ * 词表统一管理（如 emotion）或已提供分组候选的字段不混入引擎 extraOptions。
  *
  * @param {any} field
  */
 function rows(field) {
-  const pairs = [...field.options]
+  const pairs = [...(field.options || [])]
+  if (LEXICON_MANAGED_KEYS.has(field.key) || hasOptionGroups(field)) return pairs
   const seen = new Set(pairs.map(/** @param {any} pair */ (pair) => pair[0]))
   for (const value of props.extraOptions[field.key] || []) {
     if (seen.has(value)) continue

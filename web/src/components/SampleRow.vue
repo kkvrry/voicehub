@@ -231,9 +231,9 @@ function togglePlay() {
   }
 }
 
-/** 情绪候选：生效词表分组摆（与创作页、角色卡上的语调同一个来源），自填词从弹层输入框进。 */
+/** 情绪候选：全站统一走用户词表分组（含未加载时的规范回落），自填词从弹层输入框进。 */
 const emotionGroups = computed(() =>
-  (store.lexicon.emotions?.groups || []).map(/** @param {any} group */ (group) => ({
+  actions.emotionGroups().map((group) => ({
     label: group.label,
     options: (group.words || []).map(/** @param {string} word */ (word) => [word, word]),
   }))

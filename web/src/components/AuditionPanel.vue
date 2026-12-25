@@ -73,6 +73,7 @@
           :fields="fields"
           :values="store.audition.values"
           :extra-options="extraOptions"
+          :option-groups="optionGroups"
           :presets="presets"
           @update="onField"
         />
@@ -175,8 +176,11 @@ watch(
 /** 这台引擎认得的那几格（判据与按钮上那颗小点同一个：`actions.auditionFields`）。 */
 const fields = computed(() => actions.auditionFields(engine.value))
 
-/** 候选（``value_choices``）——按参数键分的表，由勾选的引擎合并而成。 */
+/** 候选（``value_choices``）——按参数键分的表（不含词表托管的 emotion）。 */
 const extraOptions = computed(() => actions.choicesOf(engine.value ? [engine.value] : []))
+
+/** 情绪分组候选：全站统一来自 /api/v1/vocab，不混入引擎 value_choices.emotion。 */
+const optionGroups = computed(() => ({ emotion: actions.emotionGroups() }))
 
 /** 引导指令预设：用户词表的生效值（后端算好，不按引擎分组）。 */
 const presets = computed(() => ({ instruction: store.lexicon.instructions?.effective || [] }))
