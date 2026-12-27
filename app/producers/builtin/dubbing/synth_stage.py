@@ -26,11 +26,16 @@ from app.producers.builtin.dubbing.helpers import (
 )
 
 if TYPE_CHECKING:
+    from app.producers.builtin.dubbing.service import DubbingService
     from app.usecase.library import LibraryService
 
+__all__ = ["SynthStage"]
 
 
-class _SynthMixin:
+class SynthStage:
+    def __init__(self, service: DubbingService) -> None:
+        self._service = service
+
     def start_synth(
         self,
         project_id: str,
@@ -39,13 +44,13 @@ class _SynthMixin:
         *,
         force: bool = False,
     ) -> dict[str, Any]:
-        project = self._project(project_id)
+        project = self._service._project(project_id)
         # 「自动」角色在这一刻重新选一次实际引擎：调用方存的是 auto，换实例不必改配置。
-        self._refresh_auto_roles(project_id, library)
-        roles = self.store.roles(project_id)
-        cues = self._cues_out(project_id, roles)
-        stats = self._stats(cues, roles)
-        targets = self._synth_targets(project_id, cue_ids)
+        self._service._refresh_auto_roles(project_id, library)
+        roles = self._service.store.roles(project_id)
+        cues = self._service._cues_out(project_id, roles)
+        stats = self._service._stats(cues, roles)
+        targets = self._service._synth_targets(project_id, cue_ids)
         if not targets:
             detail = "先转录，或检查角色的处理方式是否为「配音 / 变声」且已选音色。"
             if cue_ids:
@@ -64,7 +69,7 @@ class _SynthMixin:
                 )
             raise ProducerError(f"没有需要合成的段落：{detail}")
         missing = 0 if cue_ids else stats["unvoiced"]
-        job = self._spawn(
+        job = self._service._spawn(
             project_id,
             "synth",
             len(targets),
@@ -86,13 +91,13 @@ class _SynthMixin:
             groups[group] = groups.get(group, 0) + 1
         summary = "；".join(f"{a} / {b} / {c} ×{count}" for (a, b, c), count in groups.items())
         note = f" · 跳过 {missing} 段缺音色" if missing else ""
-        self.store.update_job(
+        self._service.store.update_job(
             job["id"],
             message=f"准备合成 {len(targets)} 段{note}",
         )
         CHANNEL.info(
             f"开始配音：{len(targets)} 段{note} · {summary}"
-            f" · 并发 {self.settings.concurrency}{' · 强制重配' if force else ''}",
+            f" · 并发 {self._service.settings.concurrency}{' · 强制重配' if force else ''}",
             source="dubbing",
             project=project["id"],
             job=job["id"],
@@ -100,13 +105,13 @@ class _SynthMixin:
             voices=voices,
             targets=len(targets),
             skipped=missing,
-            concurrency=self.settings.concurrency,
+            concurrency=self._service.settings.concurrency,
             force=force,
         )
         return job
 
 
-    def _synth_targets(
+    def synth_targets(
         self, project_id: str, cue_ids: Sequence[str] | None
     ) -> list[dict[str, Any]]:
         """这一段要重做声音的段落：配音角色要有文本，变声角色要有时间区间。
@@ -114,10 +119,10 @@ class _SynthMixin:
         保留原声的角色（旁白常是这种）名下的一段都不进这个清单——它们本身
         就是成片里的声音，重念一遍只会把原声盖掉。
         """
-        roles = self.store.roles(project_id)
+        roles = self._service.store.roles(project_id)
         wanted = set(cue_ids or [])
         out: list[dict[str, Any]] = []
-        for cue in self.store.cues(project_id):
+        for cue in self._service.store.cues(project_id):
             if wanted and cue["id"] not in wanted:
                 continue
             role = role_of(cue, roles)
@@ -136,25 +141,25 @@ class _SynthMixin:
             out.append({**cue, "_role": role})
         return out
 
-    def _source_for(self, project_id: str) -> Path:
+    def source_for(self, project_id: str) -> Path:
         """变声的源音频：分轨好就用**人声**（RVC 只该换人声），否则整条原声。
 
         用哪条由项目当前状态决定，不为变声单独加一步——上一环节产出什么就用什么。
         """
-        project = self._project(project_id)
-        stems = self._stem_paths(project)
-        return stems[0] if stems is not None else self.original(project)
+        project = self._service._project(project_id)
+        stems = self._service._stem_paths(project)
+        return stems[0] if stems is not None else self._service.original(project)
 
-    def _source_stamp(self, project_id: str, project: dict[str, Any] | None = None) -> str:
+    def source_stamp(self, project_id: str, project: dict[str, Any] | None = None) -> str:
         """变声源音频的版本：换源、重新抽取、分轨换了，旧产物就不算数。"""
-        project = project or self.store.project(project_id)
+        project = project or self._service.store.project(project_id)
         if project is None:
             return ""
-        stems = self._stem_paths(project)
-        return _stamp(stems[0] if stems is not None else self.original(project))
+        stems = self._service._stem_paths(project)
+        return _stamp(stems[0] if stems is not None else self._service.original(project))
 
 
-    def _identity_for(self, engine_key: str) -> str:
+    def identity_for(self, engine_key: str) -> str:
         """本机当前引擎身份；引擎未安装时返回空串。停用不影响身份。"""
         from app.usecase import engines as engines_uc
         from app.usecase.engines import engine_identity
@@ -168,7 +173,7 @@ class _SynthMixin:
         return engine_identity(engine)
 
 
-    def _audio_key(
+    def audio_key(
         self,
         cue: dict[str, Any],
         role: dict[str, Any],
@@ -191,7 +196,7 @@ class _SynthMixin:
             stamp = (
                 source_stamp
                 if source_stamp is not None
-                else self._source_stamp(str(cue.get("project_id") or ""))
+                else self._service._source_stamp(str(cue.get("project_id") or ""))
             )
             key_fields: dict[str, Any] = {
                 "v": 3,
@@ -221,7 +226,7 @@ class _SynthMixin:
         return hashlib.sha256(payload.encode()).hexdigest()[:16]
 
 
-    def _legacy_audio_key(
+    def legacy_audio_key(
         self, cue: dict[str, Any], role: dict[str, Any], *, with_sample: bool = True
     ) -> str:
         """历史口径：整张读音表版本、没有引擎身份。只用于认旧产物。"""
@@ -240,7 +245,7 @@ class _SynthMixin:
         return hashlib.sha256(payload.encode()).hexdigest()[:16]
 
 
-    def _key_matches(
+    def key_matches(
         self,
         cue: dict[str, Any],
         role: dict[str, Any],
@@ -258,18 +263,18 @@ class _SynthMixin:
         if not stored:
             return False
         if identity is None:
-            identity = self._identity_for(str(role.get("engine") or ""))
+            identity = self._service._identity_for(str(role.get("engine") or ""))
         if str(role.get("mode") or "") == "rvc":
-            return stored == self._audio_key(
+            return stored == self._service._audio_key(
                 cue, role, identity=identity, source_stamp=source_stamp
             )
-        if stored == self._audio_key(cue, role, identity=identity):
+        if stored == self._service._audio_key(cue, role, identity=identity):
             return True
-        if stored == self._legacy_audio_key(cue, role):
+        if stored == self._service._legacy_audio_key(cue, role):
             return True
         # 没有样例策略的角色才认不带样例格的旧键：用户一旦明确选了
         # 「按情绪 / 固定样例」，这一段就必须按新策略重配。
-        return not role.get("sample_mode") and stored == self._legacy_audio_key(
+        return not role.get("sample_mode") and stored == self._service._legacy_audio_key(
             cue, role, with_sample=False
         )
 
@@ -282,19 +287,19 @@ class _SynthMixin:
         *,
         force: bool = False,
     ) -> str:
-        job = self.store.job(job_id)
+        job = self._service.store.job(job_id)
         assert job is not None
         project_id = job["project_id"]
-        project = self._project(project_id)
-        work = self._work(project_id, "tts")
-        concurrency = max(1, int(self.settings.concurrency))
+        project = self._service._project(project_id)
+        work = self._service._work(project_id, "tts")
+        concurrency = max(1, int(self._service.settings.concurrency))
         started = time.monotonic()
         # 变声的源音频一次定好：整批段落切的是同一条轨，逐段再去试分轨没意义。
         vc_source: Path | None = None
         vc_stamp = ""
         if any(str(item["_role"].get("mode") or "") == "rvc" for item in targets):
-            stems = self._stem_paths(project)
-            candidate = stems[0] if stems is not None else self.original(project)
+            stems = self._service._stem_paths(project)
+            candidate = stems[0] if stems is not None else self._service.original(project)
             if candidate.is_file():
                 vc_source = candidate
                 vc_stamp = _stamp(candidate)
@@ -317,7 +322,7 @@ class _SynthMixin:
             async def one(cue: dict[str, Any]) -> None:
                 nonlocal done, failed, blocked, produced, reused, written_bytes
                 nonlocal first_error
-                if self._cancelled(job_id):
+                if self._service._cancelled(job_id):
                     return
                 role = cue["_role"]
                 engine_key = str(role["engine"])
@@ -334,20 +339,20 @@ class _SynthMixin:
                         blocked += 1
                     return
                 if engine_key not in identities:
-                    identities[engine_key] = self._identity_for(engine_key)
+                    identities[engine_key] = self._service._identity_for(engine_key)
                 identity = identities[engine_key]
                 stamp = vc_stamp if mode == "rvc" else None
-                key = self._audio_key(cue, role, identity=identity, source_stamp=stamp)
-                if not force and cue["audio"] and self._key_matches(
+                key = self._service._audio_key(cue, role, identity=identity, source_stamp=stamp)
+                if not force and cue["audio"] and self._service._key_matches(
                     cue, role, identity=identity, source_stamp=stamp
                 ):
-                    existing = self.folder(project_id) / cue["audio"]
+                    existing = self._service.folder(project_id) / cue["audio"]
                     if existing.is_file():
                         # 键没变、文件还在：这一段本来就是好的。上一轮失败留下的
                         # failed 标记要在这里擦掉，否则它永远停在"失败"上。
                         was_failed = cue["state"] == "failed" or bool(cue["error"])
                         if cue["state"] != "ready" or cue["error"]:
-                            self.store.update_cue(cue["id"], state="ready", error="")
+                            self._service.store.update_cue(cue["id"], state="ready", error="")
                         if was_failed:
                             CHANNEL.info(
                                 f"{cue_pos} 复用已有配音：{role_text} · "
@@ -374,7 +379,7 @@ class _SynthMixin:
                         async with lock:
                             done += 1
                             reused += 1
-                            self.store.update_job(job_id, done=done, failed=failed)
+                            self._service.store.update_job(job_id, done=done, failed=failed)
                         return
                     CHANNEL.debug(
                         f"{cue_pos} 的旧音频文件已不在磁盘上（{cue['audio']}），"
@@ -398,7 +403,7 @@ class _SynthMixin:
                     )
                 async with semaphore:
                     # 排队期间可能已有别的段撞上「连不上」或用户点了取消。
-                    if self._cancelled(job_id):
+                    if self._service._cancelled(job_id):
                         return
                     if engine_key in halted:
                         async with lock:
@@ -446,8 +451,8 @@ class _SynthMixin:
                         raw.write_bytes(result.audio)
                         # 中间件统一 44.1k 单声道 PCM：各家引擎的采样率不同，
                         # 不统一就没法按时间轴拼。
-                        wav = self._to_middle(raw, cue["id"])
-                        rel = wav.relative_to(self.folder(project_id)).as_posix()
+                        wav = self._service._to_middle(raw, cue["id"])
+                        rel = wav.relative_to(self._service.folder(project_id)).as_posix()
                     except EngineError as exc:
                         if exc.code in CODES_ENGINE_UNAVAILABLE:
                             async with lock:
@@ -477,10 +482,10 @@ class _SynthMixin:
                             failed += 1
                             if not first_error:
                                 first_error = exc.reason
-                            self.store.update_cue(
+                            self._service.store.update_cue(
                                 cue["id"], state="failed", error=exc.reason
                             )
-                            self.store.update_job(job_id, done=done, failed=failed)
+                            self._service.store.update_job(job_id, done=done, failed=failed)
                         CHANNEL.warning(
                             f"{cue_pos} 合成失败：{role_text} · "
                             f"{len(cue['text'])} 字 · "
@@ -500,10 +505,10 @@ class _SynthMixin:
                             failed += 1
                             if not first_error:
                                 first_error = str(exc)
-                            self.store.update_cue(
+                            self._service.store.update_cue(
                                 cue["id"], state="failed", error=str(exc)
                             )
-                            self.store.update_job(job_id, done=done, failed=failed)
+                            self._service.store.update_job(job_id, done=done, failed=failed)
                         kept = (
                             "；旧音频保留，仍可试听。"
                             if cue["audio"]
@@ -528,17 +533,17 @@ class _SynthMixin:
                     # 的问题。以前把它算成 failed，界面就出现"显示失败、播放却是对的"。
                     # 合成期间用户改过字或角色时，产物已经不是当前参数的产物：
                     # 照写音频，但状态记成过期；改回去时键值仍对得上。
-                    latest = self.store.cue(cue["id"])
+                    latest = self._service.store.cue(cue["id"])
                     if latest is None:
                         wav.unlink(missing_ok=True)
                         return
-                    role_now = role_of(latest, self.store.roles(project_id))
+                    role_now = role_of(latest, self._service.store.roles(project_id))
                     current = bool(
                         role_now
-                        and self._audio_key(
+                        and self._service._audio_key(
                             latest,
                             role_now,
-                            identity=self._identity_for(
+                            identity=self._service._identity_for(
                                 str(role_now.get("engine") or "")
                             ),
                             source_stamp=stamp,
@@ -546,7 +551,7 @@ class _SynthMixin:
                         == key
                     )
                     try:
-                        self.store.update_cue(
+                        self._service.store.update_cue(
                             cue["id"],
                             audio=rel,
                             audio_key=key,
@@ -598,16 +603,16 @@ class _SynthMixin:
                         done += 1
                         produced += 1
                         written_bytes += size
-                        self.store.update_job(job_id, done=done, failed=failed)
+                        self._service.store.update_job(job_id, done=done, failed=failed)
 
             tasks = [asyncio.create_task(one(cue)) for cue in targets]
             for index, task in enumerate(asyncio.as_completed(tasks), start=1):
                 await task
-                if self._cancelled(job_id):
+                if self._service._cancelled(job_id):
                     for pending in tasks:
                         pending.cancel()
                     break
-                self.store.update_job(
+                self._service.store.update_job(
                     job_id,
                     done=done,
                     failed=failed,
@@ -626,7 +631,7 @@ class _SynthMixin:
             halted,
         ) = asyncio.run(run())
         elapsed = time.monotonic() - started
-        self.store.update_project(project_id, status="synthesized")
+        self._service.store.update_project(project_id, status="synthesized")
         parts = [f"新配 {produced} 段"]
         if reused:
             parts.append(f"复用 {reused} 段")
@@ -666,7 +671,7 @@ class _SynthMixin:
             bytes=written_bytes,
             elapsed=round(elapsed, 1),
         )
-        self.store.update_job(
+        self._service.store.update_job(
             job_id,
             done=done,
             failed=failed,

@@ -174,11 +174,47 @@ async def fetch_voices(cfg: KittaSettings, *, label: str) -> VoiceList:
         return VoiceList(why="拉音色清单失败：响应不是 JSON。")
 
     items = parse_voice_list(payload)
+    total = int(payload.get("total") or 0) if isinstance(payload, dict) else 0
     if items:
-        return VoiceList(items=items)
+        return VoiceList(items=items, total=total or len(items))
     if cfg.voice_scope == "personal":
         return VoiceList(why="账号下还没有个人音色——先用「音色克隆」建一个。")
     return VoiceList(why="音色清单返回 0 条，换一个拉取范围或稍后重试。")
+
+
+async def count_voices(cfg: KittaSettings, *, label: str) -> tuple[int | None, str]:
+    """轻量查询当前筛选条件下的平台音色总数（``GET /v3/voices?page=1&pageSize=1``）。"""
+    import httpx
+
+    if not cfg.configured:
+        return None, "还没填 API Key。"
+
+    params: dict[str, str] = {"page": "1", "pageSize": "1"}
+    if cfg.voice_scope == "personal":
+        params["modelType"] = "personal"
+    elif cfg.voice_scope == "public":
+        params["includePersonal"] = "false"
+    else:
+        params["includePersonal"] = "true"
+
+    try:
+        async with _client(cfg) as client:
+            response = await client.get(VOICES_PATH, params=params)
+    except httpx.HTTPError as exc:
+        return None, net_error(exc, cfg, label=label, step="统计音色数").reason
+
+    if response.status_code >= 400:
+        return None, f"统计音色数失败：HTTP {response.status_code}。{_reason(response)}"
+    try:
+        payload = response.json()
+    except ValueError:
+        return None, "统计音色数失败：响应不是 JSON。"
+    if isinstance(payload, dict) and payload.get("total") is not None:
+        try:
+            return max(0, int(payload["total"])), ""
+        except (TypeError, ValueError):
+            pass
+    return None, "平台接口未返回总数。"
 
 
 async def synthesize(

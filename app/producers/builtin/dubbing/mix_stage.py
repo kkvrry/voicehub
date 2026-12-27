@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from app.infra import ffmpeg as ffmpeg_tools
 from app.infra.archive import safe_segment
@@ -30,9 +30,17 @@ from app.producers.builtin.dubbing.helpers import (
 from app.producers.builtin.dubbing.settings import LOUDNESS_TARGETS
 from app.usecase import assembly
 
+if TYPE_CHECKING:
+    from app.producers.builtin.dubbing.service import DubbingService
 
-class _MixMixin:
-    def _to_middle(self, raw: Path, cue_id: str) -> Path:
+__all__ = ["MixStage"]
+
+
+class MixStage:
+    def __init__(self, service: DubbingService) -> None:
+        self._service = service
+
+    def to_middle(self, raw: Path, cue_id: str) -> Path:
         """引擎产物 → 中间件 wav（44.1k 单声道 PCM16）。
 
         ``raw`` 与目标同名时先挪成 ``.src.wav`` 再转：ffmpeg 不允许输入输出是
@@ -40,7 +48,7 @@ class _MixMixin:
         """
         target = raw.with_name(f"{cue_id}.wav")
         codec, rate, channels = (
-            self._stream_of(raw) if raw.suffix.lower() == ".wav" else ("", 0, 0)
+            self.stream_of(raw) if raw.suffix.lower() == ".wav" else ("", 0, 0)
         )
         if codec == "pcm_s16le" and rate == 44100 and channels == 1:
             if raw != target:
@@ -60,13 +68,13 @@ class _MixMixin:
 
 
     @staticmethod
-    def _stream_of(path: Path) -> tuple[str, int, int]:
+    def stream_of(path: Path) -> tuple[str, int, int]:
         from app.infra.audioprobe import probe_stream
 
         return probe_stream(path)
 
 
-    def _fit_slot(
+    def fit_slot(
         self, cue: dict[str, Any], audio: Path, slot_s: float, work: Path
     ) -> tuple[Path, bool]:
         """把产物限制在这一句的时隙内：能变速就交给拼装，放不下就按槽位截断。
@@ -80,7 +88,7 @@ class _MixMixin:
         duration = probe_duration(audio)
         if duration <= slot_s + 0.01:
             return audio, False
-        settings = self.settings
+        settings = self._service.settings
         max_speed = max(1.0, min(2.0, float(settings.max_speed)))
         if settings.fit and duration / slot_s <= max_speed:
             # plan_timeline 会按 fit_to_slot 的时隙变速，不必再切一版。
@@ -106,7 +114,7 @@ class _MixMixin:
         return target, True
 
 
-    def _assemble_service(
+    def assemble_service(
         self,
         project_id: str,
         *,
@@ -124,15 +132,15 @@ class _MixMixin:
         每次调用都重写 ``vocal.wav`` / ``mix.wav`` / 字幕：导出前必须走这一遍，
         否则改过的段落还在听上一版混音。
         """
-        self._ensure_idle(project_id, allow_job_id=job_id)
+        self._service._ensure_idle(project_id, allow_job_id=job_id)
         if check is not None:
             check()
         if stage is not None:
             stage(1, "贴齐时间轴")
-        project = self._project(project_id)
-        roles = self.store.roles(project_id)
-        cues = self.store.cues(project_id)
-        folder = self.folder(project_id)
+        project = self._service._project(project_id)
+        roles = self._service.store.roles(project_id)
+        cues = self._service.store.cues(project_id)
+        folder = self._service.folder(project_id)
         # 空文本的段不该再拿旧产物去配：合成清单本来就会跳过它们。
         dubbed = [
             cue
@@ -158,9 +166,9 @@ class _MixMixin:
             for cue in cues
             if not is_dubbed(cue, roles) and str(cue["text"] or "").strip()
         ]
-        work = self._work(project_id, "assemble")
-        out = self._out(project_id)
-        settings = self.settings
+        work = self._service._work(project_id, "assemble")
+        out = self._service._out(project_id)
+        settings = self._service.settings
         started = time.monotonic()
 
         slots = []
@@ -170,7 +178,7 @@ class _MixMixin:
                 check()
             path = folder / cue["audio"]
             slot_s = max(0.0, (int(cue["end_ms"]) - int(cue["start_ms"])) / 1000.0)
-            path, cut = self._fit_slot(cue, path, slot_s, work)
+            path, cut = self.fit_slot(cue, path, slot_s, work)
             if cut:
                 truncated.append(int(cue["ordinal"]) or index)
             slots.append(
@@ -217,8 +225,8 @@ class _MixMixin:
         level = float(options.get("original_gain", 0.0))
         dub_gain = float(options.get("dub_gain", 0.0))
         accompaniment_gain = float(options.get("accompaniment_gain", 0.0))
-        original = self.original(project)
-        stems = self._stem_paths(project)
+        original = self._service.original(project)
+        stems = self._service._stem_paths(project)
         # 原声要按**这一句在源音轨上的区间**静音，不是按 TTS 产物时长：
         # 产物通常比原句短，只静音产物会在后半个句子上冒出原声。
         mask = [
@@ -233,7 +241,7 @@ class _MixMixin:
                 tracks.append((accompaniment, accompaniment_gain))
             if level > -60 and kept and mask:
                 try:
-                    bed = self._silenced_original(
+                    bed = self._service._silenced_original(
                         vocals_stem,
                         mask,
                         work,
@@ -246,7 +254,7 @@ class _MixMixin:
         elif level > -60 and original.is_file() and mask:
             # 没分轨：整条原声在配音段静音，音乐也一起让位。
             try:
-                bed = self._silenced_original(
+                bed = self._service._silenced_original(
                     original, mask, work, out / "bed.wav", check=check
                 )
             except assembly.AssemblyError as exc:
@@ -268,7 +276,7 @@ class _MixMixin:
         except assembly.AssemblyError as exc:
             raise ProducerError(str(exc)) from exc
         if cuts:
-            self._trim_audio(
+            self.trim_audio(
                 raw_mix,
                 out / "mix.wav",
                 keeps,
@@ -301,20 +309,20 @@ class _MixMixin:
         entries.sort(key=lambda item: item[0])
         if cuts:
             entries = remap_subtitles(entries, cuts, duration_ms)
-        written = self._write_subtitles_for(
+        written = self._service._write_subtitles_for(
             project_id, entries, stem=subtitle_stem or None
         )
-        formats = self._subtitle_formats()
+        formats = self._service._subtitle_formats()
         # 本轮用过的静音 / 变速 / 截断件留着只会越积越多：下一轮会按当前
         # 时隙重新生成，旧名字不再被引用。
         keep = {path.name for path in plan.inputs if path.parent == work}
         for stale in work.iterdir():
             if stale.is_file() and stale.name not in keep:
                 stale.unlink(missing_ok=True)
-        self.store.update_project(
+        self._service.store.update_project(
             project_id,
             status="assembled",
-            assemble_key=self._assemble_key(self._project(project_id)),
+            assemble_key=self._service._assemble_key(self._service._project(project_id)),
         )
         elapsed = time.monotonic() - started
         if truncated:
@@ -376,34 +384,34 @@ class _MixMixin:
 
     def assemble(self, project_id: str, *, subtitle_stem: str = "") -> dict[str, Any]:
         """同步贴齐；接口层走 ``start_assemble``，这里留给脚本与测试。"""
-        lock = self._lock_project(project_id)
+        lock = self._service._lock_project(project_id)
         try:
-            return self._assemble_service(project_id, subtitle_stem=subtitle_stem)
+            return self.assemble_service(project_id, subtitle_stem=subtitle_stem)
         finally:
             lock.release()
 
 
     def start_assemble(self, project_id: str) -> dict[str, Any]:
         """贴齐进后台任务：完成后 ``jobs.message`` 就是替换 / 保留 / 截断的汇总。"""
-        self._project(project_id)
+        self._service._project(project_id)
 
         def work(job_id: str) -> str:
-            lock = self._lock_project(project_id)
+            lock = self._service._lock_project(project_id)
             try:
-                result = self._assemble_service(
+                result = self.assemble_service(
                     project_id,
                     job_id=job_id,
-                    stage=lambda done, message: self._stage(job_id, done, message),
-                    check=self._cancel_check(job_id),
+                    stage=lambda done, message: self._service._stage(job_id, done, message),
+                    check=self._service._cancel_check(job_id),
                 )
             finally:
                 lock.release()
             return _assembly_message(result)
 
-        return self._spawn(project_id, "assemble", 3, work)
+        return self._service._spawn(project_id, "assemble", 3, work)
 
 
-    def _silenced_original(
+    def silenced_original(
         self,
         source: Path,
         spans: Sequence[tuple[float, float]],
@@ -434,9 +442,7 @@ class _MixMixin:
         binary = ffmpeg_tools.find_ffmpeg()
         if not binary:
             raise assembly.AssemblyError("静音原声需要 ffmpeg：本机未找到。")
-        from app.producers.builtin.dubbing import service as _dubbing_service
-
-        windows = max(1, math.ceil(len(ranges) / _dubbing_service._MASK_RANGES_PER_CALL))
+        windows = max(1, math.ceil(len(ranges) / self._service._mask_ranges_per_call()))
         step = duration / windows
         parts: list[Path] = []
         for index in range(windows):
@@ -488,7 +494,7 @@ class _MixMixin:
         )
         return target
 
-    def _trim_audio(
+    def trim_audio(
         self,
         source: Path,
         target: Path,
@@ -580,7 +586,7 @@ class _MixMixin:
                 part.unlink(missing_ok=True)
         return target
 
-    def _export_trimmed_video(
+    def export_trimmed_video(
         self,
         video: Path,
         audio: Path,
@@ -715,7 +721,7 @@ class _MixMixin:
         return target
 
 
-    def _export_service(
+    def export_service(
         self,
         project_id: str,
         *,
@@ -730,13 +736,13 @@ class _MixMixin:
         封进成片的还是上一版混音——"导出的永远是旧的"。现在每次导出都重跑
         ``assemble``，文件名带时间戳，项目目录里保留历次成品。
         """
-        project = self._project(project_id)
-        self._ensure_idle(project_id, allow_job_id=job_id)
+        project = self._service._project(project_id)
+        self._service._ensure_idle(project_id, allow_job_id=job_id)
         if check is not None:
             check()
-        roles = self.store.roles(project_id)
-        cues = self._cues_out(project_id, roles)
-        stats = self._stats(cues, roles)
+        roles = self._service.store.roles(project_id)
+        cues = self._service._cues_out(project_id, roles)
+        stats = self._service._stats(cues, roles)
         blockers = stats["stale"] + stats["failed"] + stats["pending"]
         if blockers and not allow_incomplete:
             parts = []
@@ -751,9 +757,9 @@ class _MixMixin:
                 + "。先重新合成，或确认“用旧音频导出”（成片可能与字幕不一致）。"
             )
         started = time.monotonic()
-        out = self._out(project_id)
+        out = self._service._out(project_id)
         stem = safe_segment(project["name"], "配音")
-        settings = self.settings
+        settings = self._service.settings
         # 时间放在最前面：项目名常常很长（直接从源文件继承），排在后面的
         # 时间戳在成品列表与资源管理器里都会被截掉，看起来就像"还是旧同名"。
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -769,7 +775,7 @@ class _MixMixin:
             index += 1
         # 字幕与成片同名：播放器会把 `xxx.mp4` 与 `xxx.srt` 当成一套，
         # 用户下载后也不用再改名。贴齐时就直接按这个名字写。
-        self._assemble_service(
+        self.assemble_service(
             project_id,
             subtitle_stem=target.stem,
             job_id=job_id,
@@ -791,7 +797,7 @@ class _MixMixin:
             check()
         if stage is not None:
             stage(4, "封装成片")
-        project = self._project(project_id)
+        project = self._service._project(project_id)
         cuts = cuts_of(project)
         try:
             if project["kind"] == "video":
@@ -799,19 +805,19 @@ class _MixMixin:
                     keeps = keep_ranges(int(project.get("duration_ms") or 0), cuts)
                     if not keeps:
                         raise ProducerError("裁剪区间覆盖了整条片子，无法导出。")
-                    self._export_trimmed_video(
-                        self.source_file(project),
+                    self.export_trimmed_video(
+                        self._service.source_file(project),
                         mix,
                         target,
                         keeps=keeps,
                         subtitles=subtitle,
                         bitrate=settings.bitrate,
-                        work=self._work(project_id, "assemble"),
+                        work=self._service._work(project_id, "assemble"),
                         check=check,
                     )
                 else:
                     ffmpeg_tools.mux_media(
-                        self.source_file(project),
+                        self._service.source_file(project),
                         mix,
                         target,
                         subtitles=subtitle,
@@ -821,7 +827,7 @@ class _MixMixin:
                 ffmpeg_tools.encode_audio(mix, target, bitrate=settings.bitrate)
         except ffmpeg_tools.FfmpegError as exc:
             raise ProducerError(str(exc)) from exc
-        self.store.update_project(project_id, status="exported")
+        self._service.store.update_project(project_id, status="exported")
         size = target.stat().st_size
         elapsed = time.monotonic() - started
         CHANNEL.info(
@@ -859,9 +865,9 @@ class _MixMixin:
 
     def export(self, project_id: str, *, allow_incomplete: bool = False) -> dict[str, Any]:
         """同步导出；接口层走 ``start_export``，这里留给脚本与测试。"""
-        lock = self._lock_project(project_id)
+        lock = self._service._lock_project(project_id)
         try:
-            return self._export_service(
+            return self.export_service(
                 project_id, allow_incomplete=allow_incomplete
             )
         finally:
@@ -872,21 +878,21 @@ class _MixMixin:
         self, project_id: str, *, allow_incomplete: bool = False
     ) -> dict[str, Any]:
         """导出进后台任务：四个阶段分别是贴齐、混音、字幕、封装。"""
-        self._project(project_id)
+        self._service._project(project_id)
 
         def work(job_id: str) -> str:
-            lock = self._lock_project(project_id)
+            lock = self._service._lock_project(project_id)
             try:
-                result = self._export_service(
+                result = self.export_service(
                     project_id,
                     allow_incomplete=allow_incomplete,
                     job_id=job_id,
-                    stage=lambda done, message: self._stage(job_id, done, message),
-                    check=self._cancel_check(job_id),
+                    stage=lambda done, message: self._service._stage(job_id, done, message),
+                    check=self._service._cancel_check(job_id),
                 )
             finally:
                 lock.release()
             return _export_message(result)
 
-        return self._spawn(project_id, "export", 4, work)
+        return self._service._spawn(project_id, "export", 4, work)
 

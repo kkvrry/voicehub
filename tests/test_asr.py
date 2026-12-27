@@ -479,44 +479,17 @@ class TestQwen3Client:
         qwen3.transcribe(Qwen3AsrSettings(details=False), _audio(tmp_path))
         assert calls[0]["url"].endswith("/v1/audio/transcriptions")
 
-    def test_a_non_wav_is_converted_before_upload(
+    def test_audio_is_uploaded_as_multipart_without_plugin_side_transcode(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        """服务端核心只收 WAV；mp3/flac 的解码前端不一定开，所以统一先转。"""
+        """HTTP 客户端只负责上传；格式转换已上收到核心按引擎声明统一执行。"""
         from conftest import make_wav
 
-        source = _audio(tmp_path, name="素材.mp3", head=b"ID3" + b"\x00" * 64)
-        converted = tmp_path / "素材-转好的.wav"
-        make_wav(converted)
-        seen: list[Path] = []
-
-        def fake_convert(path: Path, **_kwargs: object) -> Path:
-            seen.append(Path(path))
-            return converted
-
-        monkeypatch.setattr(asr_http.ffmpeg, "to_wav", fake_convert)
-        calls = self._capture(monkeypatch)
-        result = qwen3.transcribe(Qwen3AsrSettings(), source)
-
-        assert seen == [source]
-        assert converted.name.encode() not in calls[0]["body"], "发出去的是内容，不是路径"
-        assert converted.exists() is False, "一次性转码：识别完就删"
-        assert b'filename="audio.wav"' in calls[0]["body"]
-        assert result.extra["transcoded_from"] == "mp3"
-
-    def test_a_wav_is_not_converted(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        from conftest import make_wav
-
-        def boom(*_args: object, **_kwargs: object) -> Path:
-            raise AssertionError("已经是 WAV 了，不该再转")
-
-        monkeypatch.setattr(asr_http.ffmpeg, "to_wav", boom)
         target = tmp_path / "真.wav"
         make_wav(target)
-        self._capture(monkeypatch)
+        calls = self._capture(monkeypatch)
         result = qwen3.transcribe(Qwen3AsrSettings(), target)
+        assert b'filename="audio.wav"' in calls[0]["body"]
         assert result.extra == {}
 
     def test_a_language_hint_is_sent_only_when_given(
@@ -619,6 +592,112 @@ class TestQwen3Client:
         ok, _message = qwen3.probe(Qwen3AsrSettings(base_url="http://127.0.0.1:18999"))
         assert ok is True
         assert seen == ["http://127.0.0.1:18999/v1/models"]
+
+
+class TestCoreAudioPreparation:
+    """核心按引擎 ``AsrCapabilities.formats`` 统一转码（与 TTS 参考音频同一套路数）。"""
+
+    def _wav_only_engine(self, monkeypatch: pytest.MonkeyPatch, data_dir: Path) -> _StubEngine:
+        class _WavOnly(_StubEngine):
+            def capabilities(self) -> AsrCapabilities:
+                return AsrCapabilities(
+                    languages="中 / 英",
+                    returns_language=True,
+                    local=True,
+                    formats=("wav",),
+                    sample_rate=16000,
+                )
+
+        engine = _WavOnly()
+        _StubEngine.seen = []
+        _StubEngine.failure = ""
+        monkeypatch.setattr(asr, "list_asr_engines", lambda: {engine.key: engine})
+        return engine
+
+    def test_non_wav_is_transcoded_by_core_and_cleaned_up(
+        self, monkeypatch: pytest.MonkeyPatch, data_dir: Path, tmp_path: Path
+    ) -> None:
+        from conftest import make_wav
+
+        self._wav_only_engine(monkeypatch, data_dir)
+        source = _audio(tmp_path, name="素材.mp3", head=b"ID3" + b"\x00" * 64)
+        converted = tmp_path / "素材-转好的.wav"
+        make_wav(converted)
+        calls: list[tuple[Path, int, bool]] = []
+
+        def fake_convert(path: Path, *, rate: int = 0, transient: bool = False, **_kw: object) -> Path:
+            calls.append((Path(path), rate, transient))
+            return converted
+
+        monkeypatch.setattr(asr.ffmpeg, "to_wav", fake_convert)
+        out = asr.transcribe_file(source)
+
+        assert calls == [(source, 16000, True)]
+        assert _StubEngine.seen == [converted]
+        assert converted.exists() is False, "一次性转码：识别完即删"
+        assert out["text"] == _StubEngine.text
+
+    def test_standard_wav_skips_conversion(
+        self, monkeypatch: pytest.MonkeyPatch, data_dir: Path, tmp_path: Path
+    ) -> None:
+        from conftest import make_wav
+
+        self._wav_only_engine(monkeypatch, data_dir)
+        target = tmp_path / "标准.wav"
+        make_wav(target)
+
+        def boom(*_a: object, **_kw: object) -> Path:
+            raise AssertionError("标准 WAV 不该触发转码")
+
+        monkeypatch.setattr(asr.ffmpeg, "to_wav", boom)
+        asr.transcribe_file(target)
+        assert _StubEngine.seen == [target]
+
+    def test_streaming_wav_is_reencoded_by_core(
+        self, monkeypatch: pytest.MonkeyPatch, data_dir: Path, tmp_path: Path
+    ) -> None:
+        import struct
+
+        from conftest import make_wav
+
+        self._wav_only_engine(monkeypatch, data_dir)
+        source = tmp_path / "流式.wav"
+        fmt = struct.pack("<HHIIHH", 1, 1, 48000, 96000, 2, 16)
+        body = (
+            b"WAVE"
+            + b"fmt "
+            + struct.pack("<I", 16)
+            + fmt
+            + b"data"
+            + struct.pack("<I", 0xFFFFFFFF)
+            + b"\x00\x00" * 32
+        )
+        source.write_bytes(b"RIFF" + struct.pack("<I", 0xFFFFFFFF) + body)
+
+        converted = tmp_path / "流式-修复.wav"
+        make_wav(converted)
+        seen: list[Path] = []
+        monkeypatch.setattr(
+            asr.ffmpeg,
+            "to_wav",
+            lambda p, **_kw: seen.append(Path(p)) or converted,
+        )
+        asr.transcribe_file(source)
+        assert seen == [source]
+        assert _StubEngine.seen == [converted]
+        assert converted.exists() is False
+
+    def test_engine_without_format_constraint_receives_original(
+        self, stub: _StubEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        source = _audio(tmp_path, name="原件.mp3", head=b"ID3" + b"\x00" * 64)
+
+        def boom(*_a: object, **_kw: object) -> Path:
+            raise AssertionError("未声明 formats 时核心不应转码")
+
+        monkeypatch.setattr(asr.ffmpeg, "to_wav", boom)
+        asr.transcribe_file(source)
+        assert _StubEngine.seen == [source]
 
 
 class TestSenseVoiceClient:
@@ -969,4 +1048,56 @@ class TestFillOnConnect:
         row2 = service._db.get_voice(p2.id, with_samples=True)
         assert row2 is not None and row2.samples[0].text == _StubEngine.text
         assert read_sidecar(linked_dir).samples["sample.wav"]["text"] == _StubEngine.text
+
+    def test_fill_all_does_not_retry_failed_files_across_batches(
+        self, stub: _StubEngine, service, demo_library: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """分批补全时，前一批失败的坏文件不能在后续批次被反复捞出来重跑。"""
+        service.save_folders([str(demo_library)])
+        missing = service.missing_transcripts()
+        assert len(missing) >= 3
+        bad_file = missing[0][1]
+        monkeypatch.setattr(asr, "_AUTO_FILL_BATCH", 2)
+
+        attempts: list[str] = []
+
+        def flaky(self: _StubEngine, cfg: Any, path: Path) -> Transcript:
+            attempts.append(path.name)
+            if path.name == bad_file:
+                raise AsrError("HTTP 500: bad wav")
+            return Transcript(text="ok", language="zh", seconds=0.05, model=self.key)
+
+        monkeypatch.setattr(_StubEngine, "transcribe", flaky)
+        asr._fill_cancel.clear()
+        with asr._fill_lock:
+            stats = asr.fill_all(service)
+
+        assert attempts.count(bad_file) == 1, "同一坏文件在本轮只能试一次"
+        assert stats["failed"] == 1
+        assert stats["written"] == len(missing) - 1
+
+    def test_fill_all_aborts_immediately_when_service_is_unreachable(
+        self, stub: _StubEngine, service, demo_library: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """识别服务中途断连（CODE_UNREACHABLE）时立刻熔断本轮，不把剩余样例全刷成失败。"""
+        from app.engines.base import CODE_UNREACHABLE
+
+        service.save_folders([str(demo_library)])
+        missing = service.missing_transcripts()
+        assert len(missing) >= 2
+
+        attempts: list[str] = []
+
+        def offline(self: _StubEngine, cfg: Any, path: Path) -> Transcript:
+            attempts.append(path.name)
+            raise AsrError("连不上识别服务", code=CODE_UNREACHABLE, retryable=True)
+
+        monkeypatch.setattr(_StubEngine, "transcribe", offline)
+        asr._fill_cancel.clear()
+        with asr._fill_lock:
+            stats = asr.fill_all(service)
+
+        assert len(attempts) == 1, "遇到服务不可达应立刻停手"
+        assert stats["written"] == 0
+        assert stats["failed"] == 0
 

@@ -31,7 +31,6 @@ from typing import Any
 
 from app.engines.audio_http import audio_bytes, loggable_body, net_error
 from app.engines.base import (
-    CODE_RATE_LIMITED,
     EngineError,
     SynthesisResult,
     VoiceList,
@@ -39,7 +38,13 @@ from app.engines.base import (
 )
 from app.engines.builtin.breeze_cloud.settings import BreezeCloudSettings
 from app.engines.builtin.breeze_cloud.voices import parse_voice_list
-from app.engines.http_pool import borrow, post_within
+from app.engines.cloud_http import (
+    MAX_PREVIEW_BYTES,
+    cloud_client,
+    download_preview_bytes,
+    raise_for_http_error,
+)
+from app.engines.http_pool import post_within
 from app.infra.loghub import CHANNEL
 
 __all__ = [
@@ -73,9 +78,6 @@ PAGE_SIZE = 100
 MAX_VOICES = 500
 #: 一批最多翻几页（与 ``MAX_VOICES`` 是同一件事的两道闸）。
 PAGE_LIMIT = MAX_VOICES // PAGE_SIZE
-
-#: 单条试听音频的上限。超过就不是"试听"了，宁可跳过也不把库撑大。
-MAX_PREVIEW_BYTES = 8 * 1024 * 1024
 
 #: 参考音频上限（官方 5 MB）。
 MAX_SAMPLE_BYTES = 5 * 1024 * 1024
@@ -131,12 +133,10 @@ def profile_of(fmt: str) -> str:
 
 def _client(cfg: BreezeCloudSettings):
     # ``trust_env=True``：云端引擎在配了代理的机器上照常走代理。
-    return borrow(
-        base_url=cfg.host,
+    return cloud_client(
+        cfg.host,
         headers=headers(cfg),
         timeout=float(cfg.timeout),
-        trust_env=True,
-        follow_redirects=True,
     )
 
 
@@ -208,12 +208,12 @@ async def fetch_voices(
         except httpx.HTTPError as exc:
             return VoiceList(why=net_error(exc, cfg, label=label, step="拉音色清单").reason)
 
-        if response.status_code >= 400:
-            hint = _HINTS.get(response.status_code, "")
-            prefix = f"{hint}。" if hint else ""
-            return VoiceList(
-                why=f"拉音色清单失败：{prefix}HTTP {response.status_code}。{_reason(response)}"
+        try:
+            raise_for_http_error(
+                response, label=label, step="拉音色清单", hints=_HINTS, reason_fn=_reason
             )
+        except EngineError as exc:
+            return VoiceList(why=exc.reason)
         try:
             payload = response.json()
         except ValueError:
@@ -251,34 +251,63 @@ async def fetch_voices(
     return VoiceList(why="音色清单返回 0 条，换一个拉取范围或筛选条件再试。")
 
 
+async def count_voices(
+    cfg: BreezeCloudSettings,
+    *,
+    label: str,
+    voice_type: str = "all",
+    language: str = "",
+    category: str = "",
+) -> tuple[int | None, str]:
+    """轻量查询当前筛选条件下的平台音色总数（仅请求 1 条，读取 ``total``）。"""
+    import httpx
+
+    if not cfg.configured:
+        return None, "还没填 API Key。"
+
+    params: dict[str, str] = {"page_size": "1", "page": "1"}
+    if voice_type in {"default", "personal"}:
+        params["voice_type"] = voice_type
+    if language.strip():
+        params["language_code"] = language.strip()
+    if category.strip():
+        params["primary_category_code"] = category.strip()
+
+    try:
+        async with _client(cfg) as client:
+            response = await client.get(VOICES_PATH, params=params)
+    except httpx.HTTPError as exc:
+        return None, net_error(exc, cfg, label=label, step="统计音色数").reason
+
+    try:
+        raise_for_http_error(
+            response, label=label, step="统计音色数", hints=_HINTS, reason_fn=_reason
+        )
+    except EngineError as exc:
+        return None, exc.reason
+    try:
+        payload = response.json()
+    except ValueError:
+        return None, "统计音色数失败：响应不是 JSON。"
+    if not isinstance(payload, dict) or payload.get("total") is None:
+        return None, "平台接口未返回总数。"
+    try:
+        return max(0, int(payload["total"])), ""
+    except (TypeError, ValueError):
+        return None, "平台接口返回的总数无法解析。"
+
+
 async def download_preview(cfg: BreezeCloudSettings, url: str, *, label: str) -> bytes | None:
     """下载一条试听音频。**失败返回 ``None``**：试听只是附加值，不阻断入库。
 
-    开头单独建一个**不带鉴权头**的连接：``preview_url`` 指向平台的对象存储，
-    把 ``xi-api-key`` 发给第三方域名等于泄露密钥。
+    底层固定不带鉴权头：``preview_url`` 指向平台的对象存储，把 ``xi-api-key`` 发给
+    第三方域名等于泄露密钥。
     """
-    import httpx
-
-    target = (url or "").strip()
-    if not target.startswith(("http://", "https://")):
-        return None
-    try:
-        async with borrow(
-            base_url=cfg.host,
-            headers={},
-            timeout=float(cfg.timeout),
-            trust_env=True,
-            follow_redirects=True,
-        ) as client:
-            response = await client.get(target)
-    except httpx.HTTPError:
-        return None
-    if response.status_code >= 400:
-        return None
-    data = response.content
-    if not data or len(data) > MAX_PREVIEW_BYTES:
-        return None
-    return data
+    return await download_preview_bytes(
+        url,
+        timeout=float(cfg.timeout),
+        max_bytes=MAX_PREVIEW_BYTES,
+    )
 
 
 async def synthesize(
@@ -318,18 +347,9 @@ async def synthesize(
     except httpx.HTTPError as exc:
         raise net_error(exc, cfg, label=label, step="合成") from exc
 
-    if response.status_code == 429:
-        raise EngineError(
-            f"{label} 合成失败：超出并发或额度。{_reason(response)}",
-            retryable=True,
-            code=CODE_RATE_LIMITED,
-        )
-    if response.status_code >= 400:
-        hint = _HINTS.get(response.status_code, "")
-        prefix = f"{hint}。" if hint else ""
-        raise EngineError(
-            f"{label} 拒绝了这次合成：{prefix}HTTP {response.status_code}。{_reason(response)}"
-        )
+    raise_for_http_error(
+        response, label=label, step="合成", hints=_HINTS, reason_fn=_reason
+    )
 
     audio = audio_bytes(response, label, hint="可能是正文为空、音色已删除或格式不受支持")
     # 格式照实际请求的 profile 写回容器名（``wav_24000`` → ``wav``）。
@@ -359,17 +379,16 @@ async def _save_preview(
         body["tags"] = list(tags)
 
     saved = await client.post(CLONE_SAVE_PATH.format(generated), json=body)
-    if saved.status_code == 429:
-        raise EngineError(
-            f"{label} 保存音色失败：超出并发或额度。{_reason(saved)} {_retry_after(saved)}",
-            retryable=True,
-            code=CODE_RATE_LIMITED,
-        )
-    if saved.status_code >= 400:
-        raise EngineError(
-            f"{label} 保存音色失败：HTTP {saved.status_code}。{_reason(saved)}"
-            "（预览已生成，但没保存成音色，无法用于合成）"
-        )
+
+    def _save_reason(resp: Any) -> str:
+        base = _reason(resp)
+        if resp.status_code == 429:
+            return f"{base} {_retry_after(resp)}".strip()
+        return f"{base}（预览已生成，但没保存成音色，无法用于合成）"
+
+    raise_for_http_error(
+        saved, label=label, step="保存音色", hints=_HINTS, reason_fn=_save_reason
+    )
     try:
         payload = saved.json()
     except ValueError:
@@ -428,13 +447,9 @@ async def create_voice(
                     data=fields,
                     files={"files": (source.name, handle, mime)},
                 )
-            if response.status_code >= 400:
-                hint = _HINTS.get(response.status_code, "")
-                prefix = f"{hint}。" if hint else ""
-                raise EngineError(
-                    f"{label} 拒绝了这次克隆：{prefix}HTTP {response.status_code}。"
-                    f"{_reason(response)}"
-                )
+            raise_for_http_error(
+                response, label=label, step="音色克隆", hints=_HINTS, reason_fn=_reason
+            )
             try:
                 preview = response.json()
             except ValueError:
@@ -511,13 +526,9 @@ async def create_design_voice(
             response = await client.post(
                 DESIGN_PATH, params={"output_format": "mp3"}, json=body
             )
-            if response.status_code >= 400:
-                hint = _HINTS.get(response.status_code, "")
-                prefix = f"{hint}。" if hint else ""
-                raise EngineError(
-                    f"{label} 拒绝了这次音色设计：{prefix}HTTP {response.status_code}。"
-                    f"{_reason(response)}"
-                )
+            raise_for_http_error(
+                response, label=label, step="音色设计", hints=_HINTS, reason_fn=_reason
+            )
             try:
                 payload = response.json()
             except ValueError:

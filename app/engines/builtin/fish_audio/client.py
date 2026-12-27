@@ -130,14 +130,47 @@ async def fetch_voices(cfg: FishAudioSettings, *, label: str) -> VoiceList:
         return VoiceList(why="拉音色清单失败：响应不是 JSON。")
 
     items = parse_voice_list(payload)
+    total = int(payload.get("total") or 0) if isinstance(payload, dict) else 0
     if items:
-        return VoiceList(items=items)
+        return VoiceList(items=items, total=total or len(items))
     if cfg.voice_scope == "self":
         return VoiceList(
             why="账号下还没有可用音色——先用「音色克隆」建一个，"
             "或把「拉取范围」改为公开音色库。"
         )
     return VoiceList(why="公开音色库没有返回条目。")
+
+
+async def count_voices(cfg: FishAudioSettings, *, label: str) -> tuple[int | None, str]:
+    """轻量查询当前筛选条件下的平台音色总数（``GET /model?page_size=1``）。"""
+    import httpx
+
+    if not cfg.configured:
+        return None, "还没填 API Key。"
+
+    params: dict[str, str] = {"page_size": "1"}
+    if cfg.voice_scope == "self":
+        params["self"] = "true"
+        params["sort_by"] = "created_at"
+
+    try:
+        async with _client(cfg) as client:
+            response = await client.get(MODELS_PATH, params=params)
+    except httpx.HTTPError as exc:
+        return None, net_error(exc, cfg, label=label, step="统计音色数").reason
+
+    if response.status_code >= 400:
+        return None, f"统计音色数失败：HTTP {response.status_code}。{_reason(response)}"
+    try:
+        payload = response.json()
+    except ValueError:
+        return None, "统计音色数失败：响应不是 JSON。"
+    if isinstance(payload, dict) and payload.get("total") is not None:
+        try:
+            return max(0, int(payload["total"])), ""
+        except (TypeError, ValueError):
+            pass
+    return None, "平台接口未返回总数。"
 
 
 async def synthesize(

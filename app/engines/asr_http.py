@@ -8,9 +8,8 @@ Qwen3-ASR 与 SenseVoice 在 audio.cpp 上的线协议相同：multipart 上传 
 共享文件系统时才成立；上传在本地、局域网、云端都成立。这两种发送方式不是用户
 该做的决定——音频本来就在项目手里，识别什么也由项目决定。
 
-**只发 WAV。** 服务端核心音频路由接收 WAV；MP3 / FLAC 需要额外的解码前端，
-是否启用取决于部署。为了让同一份引擎在"开了"和"没开"的服务上都工作，非 WAV
-先用 ffmpeg 转成 16 kHz 单声道 PCM16（临时文件，识别完即删）。
+**音频格式转换由核心按引擎能力声明统一完成**（见 :mod:`app.usecase.asr`）；
+本模块只负责 HTTP 上传、响应解析与错误口径转换。
 
 **本机请求必须绕开系统代理**（``ProxyHandler({})``）。这条是踩过的：环境里配了
 ``HTTP_PROXY`` 时，发给 ``127.0.0.1`` 的请求会被送到代理，拿回来的是
@@ -30,8 +29,7 @@ from typing import Any, Protocol
 
 from app.engines.asr_base import AsrError, Transcript
 from app.engines.audio_http import error_text
-from app.infra import ffmpeg
-from app.infra.loghub import CHANNEL
+from app.engines.base import CODE_UNREACHABLE
 
 __all__ = [
     "ASR_RATE",
@@ -106,36 +104,20 @@ def _post(url: str, body: bytes, content_type: str, timeout: float, *, label: st
         raise AsrError(
             f"连不上识别服务（{url}）：{detail}。"
             f"{label} 服务没起、或端口与「服务地址」不一致时都是这条。",
+            code=CODE_UNREACHABLE,
             retryable=True,
         ) from exc
     except TimeoutError as exc:
         raise AsrError(f"识别超时（{timeout:g}s）：音频可能太长，可调大超时。", retryable=True) from exc
 
 
-def _as_wav(path: Path, *, label: str, engine: str) -> tuple[Path, str, bool]:
-    """把待识别音频变成 WAV。返回 ``(文件, 原格式, 是否是临时文件)``。
-
-    本来就是 WAV 时原格式为空串、不是临时文件（那是调用方的文件，不能删）。
-    转出来的那份是**一次性**的：识别完就删，不留在缓存里（``ffmpeg.to_wav(transient=True)``）。
-    """
-    actual = ffmpeg.container_of(path) or path.suffix.lstrip(".").lower()
-    if actual == "wav":
-        return path, "", False
-    try:
-        converted = ffmpeg.to_wav(path, rate=ASR_RATE, transient=True)
-    except ffmpeg.FfmpegError as exc:
-        raise AsrError(
-            f"{label} 只接收 WAV，而「{path.name}」为 {actual or '无法识别的格式'}；"
-            f"转换失败：{exc.reason}"
-        ) from exc
-    CHANNEL.info(
-        f"识别音频「{path.name}」为 {actual or '无法识别的格式'}，"
-        f"已转换为 16 kHz 单声道 WAV：{converted.name}",
-        source="asr",
-        engine=engine,
-        from_format=actual or "unknown",
-    )
-    return converted, actual or "unknown", True
+_MIME_BY_SUFFIX: dict[str, tuple[str, str]] = {
+    ".wav": ("audio.wav", "audio/wav"),
+    ".mp3": ("audio.mp3", "audio/mpeg"),
+    ".flac": ("audio.flac", "audio/flac"),
+    ".ogg": ("audio.ogg", "audio/ogg"),
+    ".m4a": ("audio.m4a", "audio/mp4"),
+}
 
 
 def _multipart_body(cfg: AsrServiceConfig, path: Path) -> tuple[bytes, str]:
@@ -155,10 +137,11 @@ def _multipart_body(cfg: AsrServiceConfig, path: Path) -> tuple[bytes, str]:
     field("response_format", "verbose_json")
     if cfg.language.strip():
         field("language", cfg.language.strip())
+    filename, mime = _MIME_BY_SUFFIX.get(path.suffix.lower(), ("audio.wav", "audio/wav"))
     parts.append(
         (
             f'--{boundary}\r\nContent-Disposition: form-data; name="file"; '
-            f'filename="audio.wav"\r\nContent-Type: audio/wav\r\n\r\n'
+            f'filename="{filename}"\r\nContent-Type: {mime}\r\n\r\n'
         ).encode()
     )
     parts.append(path.read_bytes())
@@ -190,30 +173,22 @@ def parse_transcript(payload: Any, *, seconds: float = 0.0, model: str = "") -> 
 def transcribe(
     cfg: AsrServiceConfig, path: Path, *, engine: str, label: str
 ) -> Transcript:
-    """识别一个文件：非 WAV 先转 WAV，再 multipart 上传。"""
+    """识别一个文件：multipart 上传并解析响应（格式转换由核心按能力声明完成）。"""
+    _ = engine
     base = _base(cfg, label)
     target = path.resolve() if not path.is_absolute() else path
     if not target.is_file():
         raise AsrError(f"待识别音频不存在：{path}")
-    working, from_format, temporary = _as_wav(target, label=label, engine=engine)
+    url = base + (DETAIL_PATH if cfg.details else PLAIN_PATH)
+    body, content_type = _multipart_body(cfg, target)
+    started = time.perf_counter()
+    raw = _post(url, body, content_type, float(cfg.timeout), label=label)
+    seconds = time.perf_counter() - started
     try:
-        url = base + (DETAIL_PATH if cfg.details else PLAIN_PATH)
-        body, content_type = _multipart_body(cfg, working)
-        started = time.perf_counter()
-        raw = _post(url, body, content_type, float(cfg.timeout), label=label)
-        seconds = time.perf_counter() - started
-        try:
-            payload = json.loads(raw.decode("utf-8", "replace"))
-        except json.JSONDecodeError as exc:
-            raise AsrError(f"识别服务返回的不是 JSON：{raw[:120]!r}") from exc
-        result = parse_transcript(payload, seconds=seconds, model=cfg.model)
-        if from_format:
-            result.extra["transcoded_from"] = from_format
-        return result
-    finally:
-        # 一次性转码：上传完就没用了（失败也一样），不留在盘上。
-        if temporary:
-            working.unlink(missing_ok=True)
+        payload = json.loads(raw.decode("utf-8", "replace"))
+    except json.JSONDecodeError as exc:
+        raise AsrError(f"识别服务返回的不是 JSON：{raw[:120]!r}") from exc
+    return parse_transcript(payload, seconds=seconds, model=cfg.model)
 
 
 def probe(cfg: AsrServiceConfig, *, label: str) -> tuple[bool, str]:

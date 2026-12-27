@@ -190,24 +190,27 @@ def prepare(
     working = source
     notes: list[tuple[str, str]] = []
 
-    # ---- 1) 格式：引擎只读 wav 而这段不是，就转一道 ----
+    # ---- 1) 格式：引擎只读 wav 而这段不是（或 WAV 头不规范），就转一道 ----
     if spec.reference_formats:
         wanted = "、".join(spec.reference_formats)
         # 嗅探优先、后缀兜底：嗅探认得出后缀骗人的（如挂着错后缀的下载音频）。
-        actual = ffmpeg.container_of(source) or source.suffix.lstrip(".").lower()
-        if actual not in spec.reference_formats:
+        sniffed = ffmpeg.container_of(source)
+        actual = sniffed or source.suffix.lstrip(".").lower()
+        issue = ffmpeg.wav_issue(source) if sniffed == "wav" else ""
+        if actual not in spec.reference_formats or issue:
+            describe = issue or actual or "无法识别的格式"
             try:
                 working = ffmpeg.to_wav(source)
             except ffmpeg.FfmpegError as exc:
                 raise EngineError(
                     f"{engine.label} 的参考音频需要 {wanted}，而「{source.name}」"
-                    f"为 {actual or '无法识别的格式'}；转换失败：{exc.reason}"
+                    f"为 {describe}；转换失败：{exc.reason}"
                 ) from exc
             notes.append(
                 (
                     "audio_transcoded",
                     (
-                        f"参考音频「{source.name}」为 {actual or '无法识别的格式'}，"
+                        f"参考音频「{source.name}」为 {describe}，"
                         f"{engine.label} 的参考音频需要 {wanted}；"
                         f"已通过 ffmpeg 转换为 WAV（{working.name}）后发送。"
                     ),
@@ -215,7 +218,7 @@ def prepare(
             )
             # 转码耗时（几百毫秒到几秒），记下来供"这次为什么慢"排查。
             CHANNEL.info(
-                f"参考音频「{source.name}」为 {actual or '无法识别的格式'}，"
+                f"参考音频「{source.name}」为 {describe}，"
                 f"{engine.label} 需要 {wanted}；已转换为 WAV：{working.name}",
                 source="reference",
                 engine=engine.key,

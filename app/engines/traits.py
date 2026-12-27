@@ -14,7 +14,9 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 __all__ = [
     "AGES",
@@ -30,6 +32,7 @@ __all__ = [
     "detect_language",
     "genders_in",
     "languages_in",
+    "parse_tags",
     "read_traits",
 ]
 
@@ -455,3 +458,26 @@ def read_traits(*, voice_id: str = "", name: str = "", description: str = "") ->
         age=detect_age(name, description),
         characteristics=detect_characteristics(name, description),
     )
+
+
+_TAG_SPLIT_RE = re.compile(r"[,，;；]")
+
+
+def parse_tags(raw: Any) -> tuple[str, ...]:
+    """把平台标签（逗号/分号分隔串或字符串可迭代对象）归一为去重、去空白的元组。"""
+    if isinstance(raw, str):
+        parts: Iterable[Any] = _TAG_SPLIT_RE.split(raw)
+    elif isinstance(raw, Iterable) and not isinstance(raw, (bytes, bytearray, Mapping)):
+        parts = raw
+    else:
+        return ()
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in parts:
+        if item is None:
+            continue
+        tag = str(item).strip()
+        if tag and tag not in seen:
+            seen.add(tag)
+            out.append(tag)
+    return tuple(out)

@@ -54,6 +54,7 @@ import type {
   TextsEnvelope,
   TranscribeResponse,
   TreeResponse,
+  VoiceCountResponse,
   VoiceItem,
 } from './types/api'
 
@@ -469,6 +470,13 @@ export const api = {
       method: 'PUT',
       body: { dir, migrate },
       timeout: 600_000,
+    }),
+  /** 按当前筛选条件轻量查询平台音色总数与对应进度（不落盘、不入库）。 */
+  countEngineVoices: (key: string, filters: Record<string, unknown> = {}) =>
+    request<VoiceCountResponse>(`/api/v1/engines/${encodeURIComponent(key)}/voices/count`, {
+      method: 'POST',
+      body: filters,
+      timeout: 20_000,
     }),
   // 拉平台音色清单是一次外部网络请求，慢的时候十几秒。
   // restart = 丢掉记住的游标，这一组筛选条件从头拉；不给就接着上次的位置拉一批。

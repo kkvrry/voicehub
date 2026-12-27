@@ -1,0 +1,690 @@
+/* 房间即工作区：场景（用户传的一张图，或界面底色）铺满，名牌与台本直接落在画面上。
+ * 图是**内容**，不随外观压平；属于外观层的只有台本那层磨砂与名牌胶囊上的毛玻璃。 */
+.rc {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  padding: 10px 0 12px 14px;
+  /* 这一页把右槽让出来：房间贴着内容区的右沿，多出来的宽度全给画面。 */
+  margin-right: calc(-1 * var(--sh-gutter));
+  /* 房间按**自己的宽度**排版：它夹在导航、分类栏与音色列之后，
+     视口再宽，屋里也可能只剩六百来像素。断点全部走 @container。 */
+  container-type: inline-size;
+  container-name: room;
+}
+
+.rc-scene {
+  --rc-ink: var(--sh-media-text);
+  --rc-sub: color-mix(in srgb, var(--sh-media-text) 68%, transparent);
+  --rc-line: color-mix(in srgb, var(--sh-media-text) 16%, transparent);
+  --rc-accent: color-mix(in srgb, var(--sh-accent) 52%, var(--sh-media-text));
+  --rc-warm: color-mix(in srgb, var(--sh-warn) 45%, var(--sh-media-text));
+  --rc-danger: color-mix(in srgb, var(--sh-danger) 55%, var(--sh-media-text));
+
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-radius-card);
+  background-color: var(--sh-media-bg);
+  /* 一张画铺满整块：cover 是设计稿的取法，窗口再宽也不拼第二张。 */
+  background-position: 26% 34%;
+  background-size: cover;
+  background-repeat: no-repeat;
+  box-shadow: var(--sh-shadow-2);
+  isolation: isolate;
+}
+
+/* 轻度环境暗角：只托住左上名牌与底部悬浮栏的可读性，把人物与背景清晰留出来。 */
+.rc-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      0deg,
+      color-mix(in srgb, var(--sh-media-bg) 34%, transparent) 0%,
+      color-mix(in srgb, var(--sh-media-bg) 10%, transparent) 16%,
+      transparent 28%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--sh-media-bg) 28%, transparent) 0%,
+      transparent 18%
+    );
+}
+
+/* ---- 立绘 ---------------------------------------------------------- */
+
+/* 人站在房间里：透明底、脚贴地面，带柔和地面接触影与场景色温/明度协调，避免贴图感。 */
+.rc-figure-ground {
+  position: absolute;
+  z-index: 1;
+  height: 36px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--sh-media-bg) 68%, transparent) 0%,
+    color-mix(in srgb, var(--sh-media-bg) 28%, transparent) 48%,
+    transparent 74%
+  );
+  filter: blur(8px);
+  pointer-events: none;
+}
+
+.rc-figure {
+  position: absolute;
+  bottom: 0;
+  left: 2%;
+  z-index: 1;
+  height: 100%;
+  max-width: 58%;
+  object-fit: contain;
+  object-position: bottom left;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  filter:
+    drop-shadow(0 16px 28px color-mix(in srgb, var(--sh-media-bg) 56%, transparent))
+    drop-shadow(0 2px 10px color-mix(in srgb, var(--sh-media-bg) 34%, transparent))
+    brightness(0.94)
+    contrast(1.02)
+    saturate(0.95);
+  transition: filter var(--sh-t) var(--sh-ease);
+}
+
+.rc-figure.is-grounded {
+  mask-image: linear-gradient(to top, transparent 0%, rgb(0 0 0 / 82%) 3.5%, black 9%);
+}
+
+.is-bg-dawn .rc-figure {
+  filter:
+    drop-shadow(0 14px 24px color-mix(in srgb, var(--sh-media-bg) 34%, transparent))
+    brightness(0.99)
+    saturate(1.02);
+}
+
+.rc-figure.is-dragging {
+  cursor: grabbing;
+}
+
+/* ---- 气泡 ---------------------------------------------------------- */
+/* 气泡紧跟立绘位置与大小，按空间自动翻边并在上下安全边界内完整展示全部文字。 */
+.rc-bubble {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  width: max-content;
+  min-width: 140px;
+  flex-direction: column;
+  border: 1px solid color-mix(in srgb, var(--sh-media-text) 22%, transparent);
+  border-radius: var(--sh-r-lg);
+  background:
+    linear-gradient(
+      150deg,
+      color-mix(in srgb, var(--sh-media-text) 16%, transparent) 0%,
+      color-mix(in srgb, var(--sh-media-text) 4%, transparent) 48%,
+      transparent 100%
+    ),
+    color-mix(in srgb, var(--sh-media-bg) 42%, transparent);
+  box-shadow:
+    var(--sh-shadow-2),
+    inset 0 1px 0 color-mix(in srgb, var(--sh-media-text) 18%, transparent);
+  color: var(--rc-ink);
+  backdrop-filter: blur(18px) saturate(1.14);
+  transition: border-color var(--sh-t) var(--sh-ease);
+}
+
+.rc-bubble.is-speaking {
+  border-color: color-mix(in srgb, var(--sh-warn) 36%, color-mix(in srgb, var(--sh-media-text) 22%, transparent));
+}
+
+.rc-bubble.is-thinking {
+  min-width: 0;
+  padding: 12px 16px;
+}
+
+/* 指向立绘的尖角：随立绘头部锚点上下对齐，自动随左右翻边切换方向。 */
+.rc-bubble::after {
+  position: absolute;
+  top: var(--rc-tail-top, 26px);
+  width: 12px;
+  height: 12px;
+  background: color-mix(in srgb, var(--sh-media-bg) 42%, transparent);
+  content: '';
+  pointer-events: none;
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.rc-bubble.is-tail-left::after {
+  left: -7px;
+  border-bottom: 1px solid color-mix(in srgb, var(--sh-media-text) 20%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--sh-media-text) 20%, transparent);
+  border-radius: 0 0 0 3px;
+}
+
+.rc-bubble.is-tail-right::after {
+  right: -7px;
+  border-top: 1px solid color-mix(in srgb, var(--sh-media-text) 20%, transparent);
+  border-right: 1px solid color-mix(in srgb, var(--sh-media-text) 20%, transparent);
+  border-radius: 0 3px 0 0;
+}
+
+.rc-bubble.is-tail-none::after {
+  display: none;
+}
+
+.rc-bubble-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 13px 20px 14px 18px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--sh-media-text) 24%, transparent) transparent;
+}
+
+.rc-bubble-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.rc-bubble-scroll::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--sh-media-text) 24%, transparent);
+}
+
+.rc-bubble-text {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.78;
+  letter-spacing: 0.01em;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 14px color-mix(in srgb, var(--sh-media-bg) 70%, transparent);
+  text-wrap: pretty;
+  white-space: pre-wrap;
+}
+
+.rc-bubble-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--sh-media-bg) 42%, transparent);
+  color: color-mix(in srgb, var(--sh-media-text) 72%, transparent);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--sh-t-fast) var(--sh-ease), background var(--sh-t-fast) var(--sh-ease),
+    color var(--sh-t-fast) var(--sh-ease);
+}
+
+.rc-bubble:hover .rc-bubble-close,
+.rc-bubble:focus-within .rc-bubble-close {
+  opacity: 1;
+}
+
+.rc-bubble-close:hover {
+  background: color-mix(in srgb, var(--sh-media-text) 18%, transparent);
+  color: var(--rc-ink);
+}
+
+.rc-bubble-close:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--sh-accent-ring);
+}
+
+.rc-bubble-dots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 16px;
+}
+
+.rc-bubble-dots i {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--sh-media-text) 80%, transparent);
+  animation: rc-dot 1.2s infinite;
+}
+
+.rc-bubble-dots i:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.rc-bubble-dots i:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+@keyframes rc-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+.rc-bubble-enter-active {
+  transition: opacity 0.24s var(--sh-ease), transform 0.3s var(--sh-ease);
+}
+
+.rc-bubble-leave-active {
+  transition: opacity 0.2s var(--sh-ease), transform 0.2s var(--sh-ease);
+}
+
+.rc-bubble-enter-from,
+.rc-bubble-leave-to {
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+}
+
+/* 晨光整体偏亮：底部多补一点柔和过渡，保证悬浮栏文字清晰。 */
+.is-bg-dawn .rc-shade {
+  background:
+    linear-gradient(
+      0deg,
+      color-mix(in srgb, var(--sh-media-bg) 42%, transparent) 0%,
+      color-mix(in srgb, var(--sh-media-bg) 14%, transparent) 18%,
+      transparent 30%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--sh-media-bg) 34%, transparent) 0%,
+      transparent 20%
+    );
+}
+
+/* ---- 名牌 ---------------------------------------------------------- */
+
+.rc-plate {
+  position: absolute;
+  top: 28px;
+  left: 28px;
+  z-index: 2;
+  display: flex;
+  width: min(320px, 34%);
+  flex-direction: column;
+  gap: var(--sh-gap-2);
+}
+
+.rc-plate.is-open {
+  z-index: 6;
+}
+
+/* 名牌落在左上角：垫一层从左上散开的暗雾，字才读得出来。 */
+.rc-plate::before {
+  position: absolute;
+  z-index: -1;
+  inset: -28px -64px -22px -38px;
+  background: radial-gradient(
+    120% 120% at 12% 10%,
+    color-mix(in srgb, var(--sh-media-bg) 52%, transparent) 0%,
+    color-mix(in srgb, var(--sh-media-bg) 26%, transparent) 46%,
+    color-mix(in srgb, var(--sh-media-bg) 8%, transparent) 68%,
+    transparent 80%
+  );
+  content: '';
+  pointer-events: none;
+}
+
+.rc-name {
+  margin: 0;
+  color: var(--rc-ink);
+  font-family: var(--sh-font-serif);
+  font-size: 36px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  line-height: 1.08;
+  text-wrap: balance;
+  text-shadow: 0 2px 24px color-mix(in srgb, var(--sh-media-bg) 80%, transparent);
+}
+
+.rc-intro {
+  margin: 0;
+  max-width: 26ch;
+  color: var(--rc-sub);
+  font-size: 12.5px;
+  line-height: 1.8;
+  text-wrap: pretty;
+}
+
+/* 编辑角色：名字后面只留一颗图标，与切角色那颗同一副长相。 */
+.rc-edit {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--sh-media-text) 22%, transparent);
+  border-radius: var(--sh-r-xs);
+  background: color-mix(in srgb, var(--sh-media-bg) 34%, transparent);
+  color: color-mix(in srgb, var(--sh-media-text) 74%, transparent);
+  cursor: pointer;
+  transition: border-color var(--sh-t) var(--sh-ease), color var(--sh-t) var(--sh-ease),
+    background var(--sh-t) var(--sh-ease);
+}
+
+.rc-edit:hover,
+.rc-edit[aria-expanded='true'] {
+  border-color: color-mix(in srgb, var(--sh-accent) 56%, transparent);
+  background: color-mix(in srgb, var(--sh-media-bg) 52%, transparent);
+  color: var(--rc-ink);
+}
+
+.rc-edit:focus-visible,
+.rc-switch:focus-visible,
+.rc-corner-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--sh-accent-ring);
+}
+
+.rc-name-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.rc-switch-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.rc-switch {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--sh-media-text) 22%, transparent);
+  border-radius: var(--sh-r-xs);
+  background: color-mix(in srgb, var(--sh-media-bg) 34%, transparent);
+  color: color-mix(in srgb, var(--sh-media-text) 74%, transparent);
+  cursor: pointer;
+  transition: border-color var(--sh-t) var(--sh-ease), color var(--sh-t) var(--sh-ease),
+    background var(--sh-t) var(--sh-ease);
+}
+
+.rc-switch:hover,
+.rc-switch[aria-expanded='true'] {
+  border-color: color-mix(in srgb, var(--sh-accent) 56%, transparent);
+  background: color-mix(in srgb, var(--sh-media-bg) 52%, transparent);
+  color: var(--rc-ink);
+}
+
+.rc-roster {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 6;
+  display: flex;
+  width: max-content;
+  min-width: 190px;
+  max-width: 300px;
+  flex-direction: column;
+  padding: 6px;
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-r-md);
+  background: var(--sh-panel);
+  box-shadow: var(--sh-shadow-2);
+}
+
+.rc-roster-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: var(--sh-r-2xs);
+  background: none;
+  color: var(--sh-text-2);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rc-roster-row:hover {
+  background: var(--sh-chip);
+  color: var(--sh-text);
+}
+
+.rc-roster-row.is-active {
+  color: var(--sh-accent);
+}
+
+.rc-roster-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rc-roster-row.is-add {
+  margin-top: 4px;
+  border-top: 1px solid var(--sh-line-soft);
+  border-radius: 0 0 var(--sh-r-2xs) var(--sh-r-2xs);
+  color: var(--sh-text-3);
+}
+
+.rc-menu-enter-active,
+.rc-menu-leave-active {
+  transition: opacity 0.16s var(--sh-ease), transform 0.18s var(--sh-ease);
+}
+
+.rc-menu-enter-from,
+.rc-menu-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+/* ---- 右上角精简入口 ------------------------------------------------ */
+
+.rc-corner-acts {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: var(--sh-gap-2);
+}
+
+.rc-corner-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--sh-media-text) 18%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sh-media-bg) 32%, transparent);
+  color: color-mix(in srgb, var(--sh-media-text) 84%, transparent);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0.86;
+  backdrop-filter: blur(12px) saturate(1.1);
+  transition: opacity var(--sh-t) var(--sh-ease), background var(--sh-t) var(--sh-ease),
+    border-color var(--sh-t) var(--sh-ease), color var(--sh-t) var(--sh-ease);
+}
+
+.rc-corner-btn.is-icon {
+  width: 34px;
+  padding: 0;
+}
+
+.rc-corner-btn:hover {
+  opacity: 1;
+  border-color: color-mix(in srgb, var(--sh-media-text) 30%, transparent);
+  background: color-mix(in srgb, var(--sh-media-bg) 48%, transparent);
+  color: var(--rc-ink);
+}
+
+.rc-corner-n {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sh-media-text) 14%, transparent);
+  color: color-mix(in srgb, var(--sh-media-text) 82%, transparent);
+  font-size: 11px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 空态 / 报错 --------------------------------------------------- */
+
+@keyframes rc-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.rc-blank {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  animation: rc-rise 0.3s var(--sh-ease-out) both;
+}
+
+.rc-blank-line {
+  margin: 0;
+  color: color-mix(in srgb, var(--sh-media-text) 62%, transparent);
+  font-size: 13px;
+}
+
+.rc-blank-sub {
+  margin: 0;
+  max-width: 34ch;
+  color: color-mix(in srgb, var(--sh-media-text) 68%, transparent);
+  font-size: 12.5px;
+  line-height: 1.8;
+}
+
+.rc-blank.is-scene {
+  flex: 1;
+  min-height: 0;
+  padding: 32px;
+}
+
+/* ---- 房间宽度 ------------------------------------------------------ */
+/* 这一页夹在导航、分类栏与音色列之后：按房间自己的宽度（container-name: room）排版。 */
+
+@container room (max-width: 960px) {
+  .rc-plate {
+    top: 22px;
+    left: 22px;
+    width: min(260px, 42%);
+  }
+
+  .rc-name {
+    font-size: 30px;
+  }
+}
+
+/* 较窄档：历史抽屉以轻浮层盖在右侧，模型胶囊收成纯图标，把宽度全让给输入框。 */
+@container room (max-width: 640px) {
+  .rc-plate {
+    top: 16px;
+    left: 16px;
+    width: min(220px, 56%);
+  }
+
+  .rc-name {
+    font-size: 24px;
+  }
+
+  .rc-intro {
+    display: none;
+  }
+
+  .rc-corner-acts {
+    top: 14px;
+    right: 14px;
+  }
+
+  .rc-corner-label {
+    display: none;
+  }
+}
+
+@container room (min-width: 1400px) {
+  .rc-plate {
+    top: 38px;
+    left: 38px;
+    width: 340px;
+  }
+
+  .rc-name {
+    font-size: 44px;
+  }
+
+  .rc-intro {
+    max-width: 28ch;
+    font-size: 13px;
+  }
+}
+
+/* 手机：壳已经把导航横到顶上，这里只把留白与圆角收掉。 */
+@media (max-width: 760px) {
+  .rc {
+    padding: 0;
+  }
+
+  .rc-scene {
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+  }
+}
+
+/* 全屏：房间铺满整块屏，记录与设置照旧压在它上面。 */
+.rc.is-fullscreen,
+.rc:fullscreen {
+  padding: 0;
+}
+
+.rc.is-fullscreen .rc-scene,
+.rc:fullscreen .rc-scene {
+  border-radius: 0;
+  border: 0;
+}
+
+.rc.is-fullscreen .rc-plate,
+.rc:fullscreen .rc-plate {
+  top: 40px;
+  left: 48px;
+  width: 360px;
+}
+
+.rc.is-fullscreen .rc-name,
+.rc:fullscreen .rc-name {
+  font-size: 48px;
+}
+
+.rc.is-fullscreen :deep(.rc-dock),
+.rc:fullscreen :deep(.rc-dock) {
+  bottom: 30px;
+}

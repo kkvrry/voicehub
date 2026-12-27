@@ -778,6 +778,15 @@ class EnginePlugin(ABC):
         """拉音色清单。``token`` 是上次留下的分页游标（空 = 从头拉）。"""
         return VoiceList(why=f"{self.label} 没有提供音色清单。")
 
+    async def count_voices(self, cfg: BaseModel) -> tuple[int | None, str]:
+        """按当前筛选条件轻量查询平台总音色数（不入库）。
+
+        返回 ``(total, note)``：
+        - ``total >= 0``：平台返回的准确总数；
+        - ``total is None``：平台接口不提供总数（或尚未支持），``note`` 说明原因。
+        """
+        return None, ""
+
     async def synthesize(self, cfg: BaseModel, req: SynthesisRequest) -> SynthesisResult:
         raise EngineError(f"{self.label} 尚未接入合成。", code="engine_unsupported")
 

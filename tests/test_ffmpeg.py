@@ -75,6 +75,53 @@ class TestSniffing:
         assert ffmpeg.container_of(tmp_path / "没有这个文件.wav") == ""
 
 
+class TestWavIssue:
+    """纯字节 WAV 头部健康检查：拦下流式 WAV、截断 WAV 与非 16-bit PCM。"""
+
+    def _raw_wav(
+        self,
+        path: Path,
+        *,
+        riff_size: int | None = None,
+        audio_format: int = 1,
+        bits: int = 16,
+        data_size: int | None = None,
+        payload: bytes = b"\x00\x00" * 16,
+    ) -> Path:
+        fmt = struct.pack("<HHIIHH", audio_format, 1, 16000, 32000, 2, bits)
+        dsize = len(payload) if data_size is None else data_size
+        body = b"WAVE" + b"fmt " + struct.pack("<I", 16) + fmt + b"data" + struct.pack("<I", dsize) + payload
+        rsize = len(body) if riff_size is None else riff_size
+        path.write_bytes(b"RIFF" + struct.pack("<I", rsize) + body)
+        return path
+
+    def test_a_standard_pcm16_wav_has_no_issue(self, tmp_path: Path) -> None:
+        from conftest import make_wav
+
+        path = tmp_path / "ok.wav"
+        make_wav(path)
+        assert ffmpeg.wav_issue(path) == ""
+
+    def test_a_streaming_wav_is_flagged(self, tmp_path: Path) -> None:
+        path = self._raw_wav(tmp_path / "stream.wav", riff_size=0xFFFFFFFF, data_size=0xFFFFFFFF)
+        assert "流式 WAV" in ffmpeg.wav_issue(path)
+
+    def test_a_truncated_wav_is_flagged(self, tmp_path: Path) -> None:
+        path = self._raw_wav(tmp_path / "cut.wav", data_size=409600, payload=b"\x00" * 64)
+        assert "截断" in ffmpeg.wav_issue(path)
+
+    def test_a_non_pcm16_wav_is_flagged(self, tmp_path: Path) -> None:
+        float_wav = self._raw_wav(tmp_path / "float.wav", audio_format=3, bits=32)
+        assert "非 PCM" in ffmpeg.wav_issue(float_wav)
+        bit24_wav = self._raw_wav(tmp_path / "24bit.wav", audio_format=1, bits=24)
+        assert "16-bit" in ffmpeg.wav_issue(bit24_wav)
+
+    def test_non_wav_files_return_empty(self, tmp_path: Path) -> None:
+        mp3 = tmp_path / "a.mp3"
+        mp3.write_bytes(b"ID3" + b"\x00" * 32)
+        assert ffmpeg.wav_issue(mp3) == ""
+
+
 # --------------------------------------------------------------------------- #
 # 找 ffmpeg
 # --------------------------------------------------------------------------- #

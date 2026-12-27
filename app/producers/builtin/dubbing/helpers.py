@@ -59,6 +59,35 @@ _TRIM_SEGMENTS_PER_CALL = 100
 #: 引擎中文名只在这里查一次：日志里写 key 等于让人自己翻译。
 _ENGINE_NAMES: dict[str, str] = {}
 
+#: 撤销日志最多留几条；超出后最旧的一条连同它暂存的音频一起清掉。
+_UNDO_KEEP = 20
+
+#: 流水线步骤的唯一清单：插件的步骤说明与项目详情里的状态卡共用这一份，
+#: 改步骤只改这里，两处不会各写一套。
+STEP_MANIFEST: tuple[tuple[str, str, str, str], ...] = (
+    ("extract", "抽音轨", "解复用源文件，取出一条完整音轨。", "project"),
+    (
+        "separate",
+        "分轨",
+        "可选：分出人声与伴奏。配音段只静音原声人声，伴奏继续。",
+        "project",
+    ),
+    ("transcribe", "转录", "按静音切段逐段识别，段落边界即字幕时间码。", "project"),
+    ("synth", "配音", "按角色逐段合成，只重跑改动过的段。", "row"),
+    (
+        "align",
+        "贴齐与混音",
+        "按时间码补静音、加速贴齐，超出原句时隙的按槽位截断；再与人声按电平混合。",
+        "project",
+    ),
+    ("export", "导出", "封装成片并写出字幕。", "project"),
+)
+STEP_LABELS = {key: label for key, label, _note, _unit in STEP_MANIFEST}
+STEP_NOTES = {key: note for key, _label, note, _unit in STEP_MANIFEST}
+
+#: 角色的处理方式：配音（文本→音频）、变声（音频→音频，保时长）、原声（保留源文件）。
+_ROLE_MODES = frozenset({"tts", "rvc", "original"})
+
 
 class _JobCancelled(Exception):
     """任务被用户取消：由检查点抛出，``_run_job`` 记成 cancelled 而不是 failed。"""

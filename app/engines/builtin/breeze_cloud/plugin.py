@@ -281,6 +281,16 @@ class BreezeCloudEngine(EnginePlugin):
             category=settings.voice_category,
         )
 
+    async def count_voices(self, cfg: BaseModel) -> tuple[int | None, str]:
+        settings = _as_settings(cfg)
+        return await client.count_voices(
+            settings,
+            label=self.label,
+            voice_type=settings.voice_scope,
+            language=settings.voice_language,
+            category=settings.voice_category,
+        )
+
     async def download_sample(self, cfg: BaseModel, url: str) -> bytes | None:
         return await client.download_preview(_as_settings(cfg), url, label=self.label)
 

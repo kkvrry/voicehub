@@ -614,6 +614,20 @@ export interface EngineInfo {
   [key: string]: unknown
 }
 
+export interface VoiceCountResponse {
+  ok: boolean
+  total: number | null
+  note: string
+  pull_key: string
+  progress?: {
+    token?: string
+    fetched?: number
+    total?: number
+    done?: boolean
+    updated_at?: number
+  }
+}
+
 export interface RefreshEngineResponse {
   ok: boolean
   reason: string

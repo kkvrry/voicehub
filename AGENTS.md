@@ -20,6 +20,7 @@ VoiceHub 是本地优先的有声书生产工作台：FastAPI 后端（`app/`）
 |---|---|
 | [`docs/design.md`](docs/design.md) | 总体架构、音色模型、插件协议、API、前端与文案规范 |
 | [`docs/request-spec.md`](docs/request-spec.md) | 合成请求字段、单位、取值、语气词与映射边界 |
+| [`docs/voice-taxonomy.md`](docs/voice-taxonomy.md) | 声音特征双轨词表、情绪与引导指令双语预设规范、AI 打标路线 |
 | [`docs/engine-integration.md`](docs/engine-integration.md) | 引擎接入契约、目录、请求链路、语义对齐与步骤 |
 | [`docs/audiobook-flow.md`](docs/audiobook-flow.md) | 有声书数据模型、阶段、状态、失效与成品规则 |
 | [`docs/audiobook-auto.md`](docs/audiobook-auto.md) | 有声书一键执行：书级方针、预检、编排执行器与外部 Agent 契约 |

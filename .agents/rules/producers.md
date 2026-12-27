@@ -26,7 +26,7 @@ description: >-
 ## 3. 配音（`dubbing`）
 
 - 引用项目（`source_linked`）删项目不删原片；重指源文件须校验时长与原音轨序号。
-- 角色分「配音 / 原声」：原声段不进合成清单；配音段按槽位静音（分轨后仅静音原声人声），`volume=0:enable=` 前置 `asetnsamples=n=256` 避免段首漏音。
+- 角色分「配音 / 变声 / 原声」：原声段不进合成清单；配音与变声段按槽位静音（分轨后仅静音原声人声），`volume=0:enable=` 前置 `asetnsamples=n=256` 避免段首漏音。
 - 角色 `engine=auto` 每次合成前通过 `usecase.engines.auto_engine_keys` 仅从已启用、可用、本地引擎重选，并随 `SynthesisResult.engine` 回落。
 - 贴齐/导出同一项目共用操作锁；字幕整片写出并与成片同名；前端行内编辑以输入框 DOM 值为准（组字期间让路）并丢弃过期轮询快照（`writeRev`）。
 

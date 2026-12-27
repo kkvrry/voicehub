@@ -61,12 +61,12 @@
 
 | 凭据 | 含义 | 条件 |
 |---|---|---|
-| `platform` | 平台音色 id | 预置音色回到自己的平台 |
+| `platform` | 平台音色 id | 预置音色回到自己的平台，或云端设计/克隆后保存了可复用 `voice_id` 的音色回到自己平台 |
 | `reference` | 参考音频 + 参考文本 | 本地音色、复刻音色、跨平台且有样例 |
-| `design` | 一句音色描述 | 设计音色，任何声明 `voice_design` 的引擎都能用 |
+| `design` | 一句音色描述 | 仅保存描述的设计音色，任何声明 `voice_design` 的引擎都能用 |
 | `none` | 落不到这台引擎 | 发请求前报 `voice_not_usable` |
 
-两条硬规则：预置音色一律发平台 id，不拿它自己的样例复刻；样例是通用素材，任何接受参考音频的引擎都能借。
+三条硬规则：预置音色一律发平台 id，不拿它自己的样例复刻；云端设计音色若平台返回了可复用 `voice_id`（`design_platform_id=True`），入库写入 `payload.voice_id`，凭据按 `platform` 判定，跨平台只能借样例、不再按描述重造；样例是通用素材，任何接受参考音频的引擎都能借。
 
 「音色通道」（`domain/channel.py`）只决定配置与分配弹窗的默认供给方式，不参与单次路由。网关不得读通道来决定发什么。
 
@@ -105,6 +105,9 @@
 | `voice_cloning` | 路由 | 平台注册式克隆、页签、分配候选 |
 | `sample_cloning` | 路由 | 样本式克隆（样本即音色，平台不保存 id） |
 | `voice_design` | 路由 / 能力 | 凭据判定、可合成引擎筛选、页签 |
+| `design_platform_id` | 路由（隐藏） | 云端设计音色保存平台可复用 `voice_id`（`credential_of` 按 `platform` 判定） |
+| `voice_paging` | 路由（隐藏） | 清单分页游标与进度持久化（`config.voice_pulls`） |
+| `preview_sample` | 路由（隐藏） | 清单拉取时通过 `download_sample()` 落盘试听样例 |
 | `voice_conversion` | 路由 / 能力 | 网关允许空正文直通、跳过读音与语气词空文拦截；带 `source_audio` 时 `reference.prepare` 跳过逐字稿识别；配音工作区变声引擎筛选与「声音转换」能力标签 |
 | `reference_audio` | 路由 | 凭据判定、通道推导、分配候选；**不作为能力标签** |
 | `max_chars` | 路由 / 限制 | 网关 `validate_against_spec`、有声书计划期；界面放在「引擎要求」 |
@@ -117,7 +120,7 @@
 
 新增能力字段前先回答：它会改变路由吗？会，就必须同时给出消费方与守卫测试；不会，才放进展示类。
 
-`describe()` 的 `capabilities` 包**不手抄**字段：它从 `Capabilities` 的 dataclass 字段自动派生，只排除语言面（顶层 `languages` 单独下发）与 `sample_formats`（只给核心校验）。所以新增能力只需要改 dataclass；要让界面显示中文标签，再在 `CAPABILITY_LABELS` 里登记。
+`describe()` 的 `capabilities` 包**不手抄**字段：它从 `Capabilities` 的 dataclass 字段自动派生，只排除语言面（顶层 `languages` 单独下发）以及只供核心消费的隐藏字段（`sample_formats`、`design_platform_id`、`voice_paging`、`preview_sample`）。所以新增能力只需要改 dataclass；要让界面显示中文标签，再在 `CAPABILITY_LABELS` 里登记。
 
 ### 2.10 文案唯一产地在后端
 
@@ -133,7 +136,14 @@
 
 ### 2.12 不做的抽象
 
-不做「万能适配器」，不把各家请求体强行统一。参数映射只统一声明方式，装配仍在该引擎目录内。跨引擎的公共逻辑只在被至少两台引擎证明重复后上收，例如 `audio_http.py` 只服务同一套 `/v1/audio/speech` 的三台本机引擎。
+不做「万能适配器」，不把各家请求体强行统一。参数映射只统一声明方式，装配仍在该引擎目录内。跨引擎的公共逻辑只在被至少两台引擎证明重复后上收，已沉淀的可复用模块包括：
+
+- `app/engines/audio_http.py`：面向 `/v1/audio/speech` 协议族的请求与网络错误翻译（`net_error`）；
+- `app/engines/http_pool.py`：进程内 `httpx.AsyncClient` 连接复用（`borrow`）与整次请求总超时控制（`post_within`）；
+- `app/engines/seed.py`：负数随机种子抽取、上限截断与日志回报（`resolve_seed`）；
+- `app/engines/traits.py`：从平台音色清单的 `id` / `name` / `description` 自动识别语言、性别、年龄与特点（`read_traits`）；
+- `app/domain/emotion_instruction.py`：无原生情绪枚举、通过引导指令表达情绪的引擎共用的中英双语翻译表（`emotion_instruction`）；
+- `app/engines/fish_tags.py`：Fish Audio S2+ 家族共用的方括号表达标签与语气词翻译。
 
 ## 3. 目录与文件
 
@@ -145,11 +155,11 @@ app/engines/builtin/<key>/
   client.py          HTTP 调用、响应解析、错误翻译
   mapping.py         参数映射表（参数多或形状复杂时拆）
   voices.py          清单响应解析（仅清单结构复杂时拆）
-  instructions.json  引导指令预设（可选，数据文件；与别家合并成一张全局候选表，不绑定本插件）
+  instructions.json  引擎特色引导指令预设（可选，数据文件；补充到全局预设库「引擎特色」组）
   icon.svg           平台图标（可选，缺省用中性图标）
 ```
 
-- 引导指令预设是"可以照抄的一句话"，合并后全局共用：按全部已发现插件的 `instructions.json` 合并，按短名与正文去重（标点差异也算同一句），与启停无关。不认这一格的引擎在装配时被剔掉，所以别家写得再具体也不会出错——写给自己这台听得懂的说法即可。
+- 全局默认引导指令预设统一维护在 `app/domain/instruction_presets.py`（中英双语成对、按场景分组，遵循 [voice-taxonomy.md](voice-taxonomy.md) 的声学可执行公式）。各插件目录下的 `instructions.json` 只写本引擎特有的补充说法（如方言），由 `usecase/vocab.py` 与全局库按短名与正文（含英文正文、忽略标点差异）去重后并入「引擎特色」组，与启停无关。不认这一格的引擎在装配时被剔掉，不会出错。
 
 - 内置发现按 `__init__.py` 认定子目录（引擎、识别、对话模型、向量模型同一套），导入包；包的 `__init__` 必须把插件类带到模块顶层。生产方插件写在 `plugin.py` 里，发现判据不同（`app/producers/registry.py`）。
 - 第三方包在 `pyproject.toml` 声明 `voicehub.engines` entry point，同名覆盖内置。
@@ -210,7 +220,7 @@ app/engines/builtin/<key>/
 
 `EngineMapping.constants` 是每次请求原样带上的固定量（模型名、`stream: false` 等），会随 `describe()` 下发到前端，**不得放密钥**。`cautions` 是跨参数约束，界面逐条显示；「情绪与引导指令只发一路」由核心追加，插件不重复写。
 
-`unsupported()` 回答「规范里有、这台没有落点」的项及原因，参数映射页按它画「—」。`dynamic_mappings()` 只回答「有落点但映射表表达不了」的项，不参与装配；它与映射表一起组成 `accepted_extra_keys()`，网关照这份白名单过滤 `extra`。`value_choices()` 只给枚举描述，不参与门禁：认不出的值由映射的 `drop_unmapped` 决定是剔除还是报错。
+`unsupported()` 回答「规范里有、这台没有落点」的项及原因，参数映射页按它画「—」。`dynamic_mappings()` 只回答「有落点但映射表表达不了」的项，不参与装配；它与映射表一起组成 `accepted_extra_keys()`，网关照这份白名单过滤 `extra`。`value_choices()` 只给引擎面板说明与逐行打标/受限枚举参考，不参与门禁，也不决定界面下拉候选（界面情绪下拉统一由 `GET /api/v1/vocab` 供给）：认不出的值由映射的 `drop_unmapped` 决定是剔除还是报错。
 
 语言格另有一道声明检查：`capabilities().languages` 与 `dialects` 归一成的代码合起来是这台引擎认得的集合（`describe()` 的 `languages.supported_codes` 下发同一份）。网关（`usecase.gateway._settle_language`）在装配前剔掉集合外的 `language` / `reference_language`，按不指定发送并在 `notes` 回报；生成页「语言」栏按同一份列出不支持的引擎。不支持的语种仍列「不支持」；只有已支持的方言（`languages.dialect_codes`）才用 `languages.hint` 说明实际口音由什么决定（如 OmniVoice 的粤语由参考音频决定），提示摆在生成页音频条下面。统一词表外的代码不判——词表只覆盖界面能选的那些，600+ 语言的插件可能认得更多。
 
@@ -261,7 +271,7 @@ app/engines/builtin/<key>/
 - `skip_empty` 默认 True：空值不发送。`0` 不是空值，照发；`-1` 是种子自己的哨兵值，由插件抽成非负整数并在 `notes` 回报抽到的值。
 - 区间校验分两层：`SPEC_FIELDS` 的 `min` / `max` 是界面滑块边界；平台更窄的硬区间由插件在发前守卫（MiniMax 的语速、音量、音高）。统一层不替平台截断，也不静默钳制。
 - 认不出的枚举：情绪可以剔（整章不因一个词失败）；语言同样可以剔——把服务端不认的代码发过去会整段失败，而引擎自己会按正文判断，剔掉这一格更接近“不指定”。两种策略都要在 `notes` 里说清，不能静默。
-- `value_choices()` 只给界面候选与逐行打标，不是白名单；真正是否接受由映射与插件守卫决定。
+- `value_choices()` 只用于引擎面板说明与逐行打标（前端下拉候选统一走 `GET /api/v1/vocab`），不是白名单；真正是否接受由映射与插件守卫决定。
 
 #### 本仓库的对照例子
 
@@ -305,7 +315,7 @@ app/engines/builtin/<key>/
 |---|---|---|
 | 清单 | `list_voices(cfg, *, token="")` | 拉不到返回 `VoiceList(why=...)`，不抛异常；界面叫「内置音色」。`token` 是上次留下的分页游标，不分页的引擎忽略它 |
 | 克隆 | `clone_voice(cfg, CloneRequest)` | 平台保存音色 id；`sample_cloning` 时样本即音色，样本容器由 `Capabilities.sample_formats` 声明（空 = 默认 mp3 / wav） |
-| 设计 | `clone_voice` + `design_prompt` | 平台不保存音色，描述随音色入库，每次合成重新生成 |
+| 设计 | `clone_voice` + `design_prompt` | 默认平台不保存音色，描述随音色入库，每次合成重新生成；若声明 `design_platform_id=True`，平台返回可复用 `voice_id` 写入 `payload.voice_id`（凭据走 `platform`） |
 | 参考音频 | 核心供给 | `reference_audio=True`：每次合成把本地音色的样例交给引擎；界面合并显示为「音色克隆」 |
 
 `VoiceMeta.id` 是发给平台的值，`name` 只给界面。清单每次调用都重新拉取，不缓存；`VoiceList` 是 `items` / `why` / `cost_note` / `total` / `next_token`，`VoiceMeta` 多一个 `preview_url`（可空的试听地址）与 `archive_path`（归档分组，见 4.8）。分页与试听都要先声明能力：`voice_paging` 时核心按插件的 `voice_pull_key(cfg)` 把 `next_token` 与已拉条数记进 `config.voice_pulls`（同一组筛选条件共用一条进度，下次自动接着拉；`{"restart": true}` 丢掉游标从头拉），`preview_sample` 时核心按 `preview_url` 调 `download_sample()` 把音频落成样例——下载不带鉴权头，`preview_url` 指向的是平台对象存储。
@@ -346,18 +356,19 @@ POST /api/v1/synthesize
   → api/sections/studio.py::synthesize
   → usecase.gateway.synthesize（统一记成败，批量时只记 debug）
       _route:
-        1. 正文去空白；空 → empty_text
-        2. 读音替换 pronunciation.apply（线程池）
-        3. 取已启用引擎 active_engines → engine_not_enabled / engine_not_found
-        4. prepare_text（语气词翻译与删除）
+        1. 正文去空白；取已启用引擎 active_engines（engine=auto 时按已启用且在跑的本地引擎解析 → engine_auto_unavailable；否则查表 → engine_not_enabled / engine_not_found）
+        2. 非变声引擎（voice_conversion=False）正文为空 → empty_text
+        3. 正文非空时读音替换 pronunciation.apply（线程池）
+        4. prepare_text（语气词翻译与删除；非变声引擎删空 → empty_text）
         5. normalize_voice（credential_of）→ platform / reference / design / none
-           库中没有时回落：先按「引擎键:名字」查库，再问实时清单（仅有 voice_listing）
+           库中没有时回落：先按「引擎键:名字」查库，再问实时清单（仅有 voice_listing），最后允许录音/直传参考音频
         6. settings_for(engine) → cfg（解密后的真实配置）
         7. _settle_expression：情绪与引导指令都有原生落点时只发指令
-        8. reference.prepare（转码 / 截取 / 补逐字稿 / ASCII 路径，线程池）
-        9. _settle_extra：只保留 accepted_extra_keys 里的键，其余剔除并记 warning
-       10. validate_against_spec（requires、formats、max_chars）
-       11. _call_engine：ratelimit.permit → engine.synthesize
+        8. _settle_language：剔除不在引擎支持集合内的 language / reference_language，按不指定发送并记 language_ignored
+        9. reference.prepare（转码 / 截取 / 补逐字稿 / ASCII 路径，线程池）
+       10. _settle_extra：只保留 accepted_extra_keys 里的键，其余剔除并记 warning
+       11. validate_against_spec（requires、formats、max_chars）
+       12. _call_engine：ratelimit.permit → engine.synthesize
              → build_body（apply_mapping + 配置默认值）→ client（HTTP）
       → SynthesisResult
   → api 层按 persist 落盘（none / cache / sample）并返回
@@ -403,6 +414,7 @@ CosyVoice3 变声打 audio.cpp 的 `POST /v1/tasks/run`，`model` 发「主模�
 | `engine_unreachable` | 连接被拒、端口没人听 | `net_error` | 停掉整台引擎 |
 | `engine_not_enabled` | 引擎已停用 | 网关 | 停掉整台引擎 |
 | `engine_not_found` | 插件不存在 | 网关 | 停掉整台引擎 |
+| `engine_auto_unavailable` | `engine=auto` 找不到可用本地运行中引擎 | 网关 | 该行失败 |
 | `rate_limited` | 平台限流 | 插件翻译平台回复 | 冷却 + 退避，不判死 |
 | `engine_unsupported` | 这台做不到该操作 | 基类默认实现 | 该行失败 |
 | `empty_text` | 正文为空或标签删完 | 网关 | 该行失败 |
@@ -434,10 +446,10 @@ CosyVoice3 变声打 audio.cpp 的 `POST /v1/tasks/run`，`model` 发「主模�
 3. 声明 `capabilities()`：形态、清单（界面叫内置音色）、克隆、设计、参考音频、引导指令、情绪、语言、上限；复刻音色另声明 `sample_formats`。只声明真的能做的。
 4. 声明 `synthesis_spec()`：必填、格式、参考音频要求。
 5. 写 `mapping.py`：逐项按 §4.4 的四问确认语义，再写落点、换算、`unsupported()` 原因；插件会读、但映射表表达不了的私有键必须登记进 `dynamic_mappings()`，否则网关会把它当不认识而剔除。
-6. 写 `client.py`：端点、鉴权、超时、状态码策略、错误翻译；网络失败用 `audio_http.net_error` 或同口径文案。对外函数接一个 `label` 关键字参数，文案里的引擎名只从这里取。
-7. 实现 `build_body()` 与 `synthesize()`：先映射上游值，再补配置默认值；不静默丢参数；调 client 时传 `label=self.label`。
-8. 按能力实现 `list_voices()` / `clone_voice()`；清单失败回 `VoiceList(why=...)`。
-9. 需要时加 `mark_map()`、`field_presets()` / `instructions.json`、`ui_sections()`。
+6. 写 `client.py`：端点、鉴权、超时、状态码策略、错误翻译；优先复用 `http_pool.borrow` / `http_pool.post_within` 管理连接池与总超时，网络失败用 `audio_http.net_error` 或同口径文案。对外函数接一个 `label` 关键字参数，文案里的引擎名只从这里取。
+7. 实现 `build_body()` 与 `synthesize()`：先映射上游值，再补配置默认值；随机种子复用 `seed.resolve_seed`，无原生情绪枚举时复用 `emotion_instruction`；不静默丢参数；调 client 时传 `label=self.label`。
+8. 按能力实现 `list_voices()` / `clone_voice()`；清单解析复用 `traits.read_traits` 补齐缺失属性，清单失败回 `VoiceList(why=...)`。
+9. 需要时加 `mark_map()`、`field_presets()` / `instructions.json`（仅填本引擎特色补充）、`ui_sections()`。
 10. 跑验证：
 
 ```

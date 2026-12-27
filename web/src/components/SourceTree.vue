@@ -107,7 +107,7 @@
             <div
               v-if="engineNodes(engine).length && !isCollapsed('platform:' + engine.source)"
               class="tree-children"
-              style="--rail-x: 39px"
+              style="--rail-x: 41px"
             >
               <CategoryNode
                 v-for="(node, index) in engineNodes(engine)"
@@ -250,7 +250,7 @@
             <div
               v-if="root.children && root.children.length && !isCollapsed(root.path)"
               class="tree-children"
-              style="--rail-x: 39px"
+              style="--rail-x: 41px"
             >
               <CategoryNode
                 v-for="(node, index) in root.children"

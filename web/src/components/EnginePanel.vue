@@ -84,9 +84,18 @@
             @toggle-clear="toggleClear"
           />
 
-          <div v-if="pullPaging && (pullFetched || pullDone)" class="hint">
-            <span v-if="pullDone">这一批已拉完，共 {{ pullTotal }} 条。</span>
-            <span v-else>已拉 {{ pullFetched }} / {{ pullTotal || '未知' }} 条。</span>
+          <div class="hint pull-count-line">
+            <span v-if="countLoading">正在统计当前筛选的平台音色数……</span>
+            <template v-else-if="effectiveTotal !== null">
+              <span>当前筛选平台共 <b>{{ effectiveTotal }}</b> 条音色</span>
+              <span v-if="pullPaging && pullDone">（本批已拉完）</span>
+              <span v-else-if="pullPaging && pullFetched">（已拉 {{ pullFetched }} / {{ effectiveTotal }} 条）</span>
+            </template>
+            <template v-else-if="pullPaging && (pullFetched || pullDone)">
+              <span v-if="pullDone">这一批已拉完，共 {{ pullFetched }} 条。</span>
+              <span v-else>已拉 {{ pullFetched }} 条<template v-if="countNote"> · {{ countNote }}</template></span>
+            </template>
+            <span v-else-if="countNote">{{ countNote }}</span>
           </div>
 
           <!-- 只有一颗按钮，从哪儿开始由后端记的进度决定：拉完就没有了（不再摆一颗
@@ -100,6 +109,15 @@
               @click="pull()"
             >
               {{ pullLabel }}
+            </ActionButton>
+            <ActionButton
+              v-else-if="hasNewRemoteVoices"
+              size="sm"
+              variant="primary"
+              :loading="pulling"
+              @click="pull(true)"
+            >
+              拉取更新（+{{ newRemoteCount }}）
             </ActionButton>
             <span v-else class="hint">这一批已经拉完了。换一个分类或语言，就是新的一批。</span>
           </div>
@@ -417,6 +435,7 @@ import { Cpu, TriangleAlert } from 'lucide-vue-next'
 import { api } from '../api'
 import { formatBytes } from '../utils/format'
 import NoteText from './NoteText.vue'
+import { useVoicePullCount } from '../composables/useVoicePullCount'
 import ActionButton from './ui/ActionButton.vue'
 import PanelCard from './ui/PanelCard.vue'
 import SchemaFields from './ui/SchemaFields.vue'
@@ -685,10 +704,26 @@ const libraryCount = computed(() => store.tree.roots.reduce((sum, root) => sum +
 /** 属于「拉取」的字段名：后端声明，画在音色页、不进设置页。 */
 const pullFields = computed(() => engine.value?.pull?.fields || [])
 const pullPaging = computed(() => Boolean(engine.value?.pull?.paging))
-const pullProgress = computed(() => engine.value?.pull?.progress || {})
+const {
+  loading: countLoading,
+  total: remoteTotal,
+  note: countNote,
+  liveProgress,
+  refresh: refreshPullCount,
+} = useVoicePullCount(engine, activeSection, values, pullFields)
+const pullProgress = computed(() => liveProgress.value ?? engine.value?.pull?.progress ?? {})
 const pullFetched = computed(() => Number(pullProgress.value.fetched || 0))
 const pullTotal = computed(() => Number(pullProgress.value.total || 0))
+const effectiveTotal = computed(() => {
+  if (remoteTotal.value !== null) return remoteTotal.value
+  return pullTotal.value > 0 ? pullTotal.value : null
+})
 const pullDone = computed(() => Boolean(pullProgress.value.done))
+const newRemoteCount = computed(() => {
+  if (!pullPaging.value || !pullDone.value || effectiveTotal.value === null) return 0
+  return Math.max(0, effectiveTotal.value - pullFetched.value)
+})
+const hasNewRemoteVoices = computed(() => newRemoteCount.value > 0)
 /** 按钮上那句话只说"这一次会做什么"：没拉过是开始，拉过一半是继续，拉完了不出现。 */
 const pullLabel = computed(() => {
   if (!pullPaging.value) return '拉取音色清单'
@@ -700,8 +735,10 @@ const pulling = ref(false)
  * 拉一批。**先把拉取那几格存下去再拉**：改了筛选条件不点保存就拉，等于没改。
  * 进度由后端按筛选组合记（游标、已拉、总数、是否拉完），这里只负责点——
  * 从哪儿接着拉不在界面上做选择，换筛选条件才算新的一批。
+ *
+ * @param {boolean} [restart]
  */
-async function pull() {
+async function pull(restart = false) {
   const current = engine.value
   if (!current) return
   pulling.value = true
@@ -712,7 +749,8 @@ async function pull() {
       for (const name of pullFields.value) patch[name] = values.value[name]
       await api.saveEngineSettings(current.key, patch)
     }
-    await actions.refreshEngine(current.key)
+    await actions.refreshEngine(current.key, restart)
+    await refreshPullCount()
   } catch (error) {
     say(error instanceof Error ? error.message : String(error), { kind: 'error' })
   } finally {

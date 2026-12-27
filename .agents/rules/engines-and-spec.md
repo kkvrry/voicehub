@@ -18,7 +18,7 @@ description: >-
 ## 2. 参数映射与表达标注
 
 - 映射前先确认语义一致，禁止按名字相似直译；空值代表「未要求」，不得补成默认值再发送；无落点项写入 `unsupported()`。
-- 引导指令预设按全部已发现插件的 `instructions.json` 合并去重，不随启停增减。
+- 全局默认引导指令预设统一维护在 `app/domain/instruction_presets.py`（中英双语成对）；各已发现插件的 `instructions.json` 去重后补充进「引擎特色」组，不随启停增减。
 - 统一语气词写法为 `[[笑]]` / `[[停顿:0.4]]`；翻译只在网关通过 `EnginePlugin.prepare_text` 执行一次，不支持的标签删除（删空报 `empty_text`）。改动 `mark_map` 后运行 `scripts/marks_audit.py` 核对。
 - 本机单模型服务声明 `max_concurrency = 1`；有每分钟配额的云端插件须提供 `rpm` 并接入 `engines/ratelimit.py`。
 

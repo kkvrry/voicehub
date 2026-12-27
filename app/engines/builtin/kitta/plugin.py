@@ -213,8 +213,15 @@ class KittaEngine(EnginePlugin):
     # 能力
     # ------------------------------------------------------------------ #
 
+    @classmethod
+    def voice_pull_fields(cls) -> tuple[str, ...]:
+        return ("voice_scope",)
+
     async def list_voices(self, cfg: BaseModel, *, token: str = "") -> VoiceList:
         return await client.fetch_voices(_as_settings(cfg), label=self.label)
+
+    async def count_voices(self, cfg: BaseModel) -> tuple[int | None, str]:
+        return await client.count_voices(_as_settings(cfg), label=self.label)
 
     async def synthesize(self, cfg: BaseModel, req: SynthesisRequest) -> SynthesisResult:
         settings = _as_settings(cfg)

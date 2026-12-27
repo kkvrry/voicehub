@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from app.infra import ffmpeg as ffmpeg_tools
 from app.infra.audioprobe import probe_duration
@@ -30,20 +30,28 @@ from app.producers.builtin.dubbing.helpers import (
 from app.usecase import asr as asr_uc
 from app.usecase import assembly
 
+if TYPE_CHECKING:
+    from app.producers.builtin.dubbing.service import DubbingService
 
-class _TranscribeMixin:
+__all__ = ["TranscribeStage"]
+
+
+class TranscribeStage:
+    def __init__(self, service: DubbingService) -> None:
+        self._service = service
+
     def start_separate(self, project_id: str, model_id: str = "") -> dict[str, Any]:
         """把原音轨分成人声与伴奏；后台任务，按十分钟一块跑。"""
-        project = self._project(project_id)
-        self._ensure_idle(project_id)
-        if not self.original(project).is_file():
-            self.ensure_audio(project_id)
-            project = self._project(project_id)
-        original = self.original(project)
+        project = self._service._project(project_id)
+        self._service._ensure_idle(project_id)
+        if not self._service.original(project).is_file():
+            self._service.ensure_audio(project_id)
+            project = self._service._project(project_id)
+        original = self._service.original(project)
         duration = probe_duration(original) or project["duration_ms"] / 1000.0
         if duration <= 0:
             raise ProducerError("原音轨读不出时长，无法分轨。")
-        running = self._running_stem_models(fresh=True)
+        running = self._service._running_stem_models(fresh=True)
         if not running:
             raise ProducerError(
                 "没有正在运行的分离模型：到 audio.cpp 页安装并加载一个分轨模型后再试。"
@@ -56,15 +64,15 @@ class _TranscribeMixin:
         chunks = max(1, math.ceil(duration / _STEM_CHUNK_S))
 
         def work(job_id: str) -> str:
-            lock = self._lock_project(project_id)
+            lock = self._service._lock_project(project_id)
             try:
                 seconds = self._separate(
                     project_id,
                     chosen,
                     job_id=job_id,
                     chunks=chunks,
-                    stage=lambda done, message: self._stage(job_id, done, message),
-                    check=self._cancel_check(job_id),
+                    stage=lambda done, message: self._service._stage(job_id, done, message),
+                    check=self._service._cancel_check(job_id),
                 )
             finally:
                 lock.release()
@@ -73,7 +81,7 @@ class _TranscribeMixin:
                 f" · {seconds:.1f}s · {chunks} 块"
             )
 
-        return self._spawn(project_id, "separate", chunks, work)
+        return self._service._spawn(project_id, "separate", chunks, work)
 
 
     def _separate(
@@ -92,10 +100,10 @@ class _TranscribeMixin:
         两小时的音频同时留在响应与解码后的内存里，必须分块。相邻块重叠一点，
         拼之前把重叠切掉，接缝处才有上下文。
         """
-        project = self._project(project_id)
-        original = self.original(project)
+        project = self._service._project(project_id)
+        original = self._service.original(project)
         duration = probe_duration(original) or project["duration_ms"] / 1000.0
-        work = self._work(project_id, "stems")
+        work = self._service._work(project_id, "stems")
         # 上一轮的块文件按当前块数重写，旧名字不会再被引用。
         for stale in work.iterdir():
             if stale.is_file():
@@ -237,7 +245,7 @@ class _TranscribeMixin:
                 f"分轨结果时长对不上：人声 {vocals_seconds:.2f}s / "
                 f"伴奏 {accompaniment_seconds:.2f}s，原片 {duration:.2f}s。"
             )
-        audio_dir = self.folder(project_id) / "audio"
+        audio_dir = self._service.folder(project_id) / "audio"
         try:
             _publish_media(vocals_target, audio_dir / "vocals.wav")
             _publish_media(accompaniment_target, audio_dir / "accompaniment.wav")
@@ -249,7 +257,7 @@ class _TranscribeMixin:
             if path.is_file():
                 path.unlink(missing_ok=True)
 
-        fresh = self._project(project_id)
+        fresh = self._service._project(project_id)
         options = dict(fresh["options"])
         options["stems"] = {
             "key": _stamp(original),
@@ -259,9 +267,9 @@ class _TranscribeMixin:
         }
         options.setdefault("dub_gain", 0.0)
         options.setdefault("accompaniment_gain", 0.0)
-        self.store.update_project(project_id, options=options)
+        self._service.store.update_project(project_id, options=options)
         # 分轨换了一版：旧混音不能继续代表当前声音。
-        self.store.touch(project_id)
+        self._service.store.touch(project_id)
         if stage is not None:
             stage(chunks, "分轨完成")
         CHANNEL.info(
@@ -289,17 +297,17 @@ class _TranscribeMixin:
 
     def remove_stems(self, project_id: str) -> dict[str, Any]:
         """删除分轨产物：回到整条原声的混音方式，并释放两份 WAV 的空间。"""
-        project = self._project(project_id)
-        self._ensure_idle(project_id)
-        lock = self._lock_project(project_id)
+        project = self._service._project(project_id)
+        self._service._ensure_idle(project_id)
+        lock = self._service._lock_project(project_id)
         try:
-            folder = self.folder(project_id) / "audio"
+            folder = self._service.folder(project_id) / "audio"
             for name in ("vocals.wav", "accompaniment.wav"):
                 (folder / name).unlink(missing_ok=True)
-            options = dict(self._project(project_id)["options"])
+            options = dict(self._service._project(project_id)["options"])
             options.pop("stems", None)
-            self.store.update_project(project_id, options=options)
-            self.store.touch(project_id)
+            self._service.store.update_project(project_id, options=options)
+            self._service.store.touch(project_id)
         finally:
             lock.release()
         CHANNEL.info(
@@ -307,11 +315,11 @@ class _TranscribeMixin:
             source="dubbing",
             project=project_id,
         )
-        return self.detail(project_id)
+        return self._service.detail(project_id)
 
 
     def start_transcribe(self, project_id: str) -> dict[str, Any]:
-        project = self._project(project_id)
+        project = self._service._project(project_id)
         reason = asr_uc.unavailable_reason()
         if reason:
             raise ProducerError(reason)
@@ -321,21 +329,21 @@ class _TranscribeMixin:
         ok, note = asr_uc.reachable()
         if not ok:
             raise ProducerError(f"识别服务连不上：{note}")
-        if not self.original(project).is_file():
-            self.ensure_audio(project_id)
-        return self._spawn(project_id, "transcribe", 0, self._transcribe)
+        if not self._service.original(project).is_file():
+            self._service.ensure_audio(project_id)
+        return self._service._spawn(project_id, "transcribe", 0, self._transcribe)
 
 
     def _transcribe(self, job_id: str) -> str:
-        job = self.store.job(job_id)
+        job = self._service.store.job(job_id)
         assert job is not None
-        project = self._project(job["project_id"])
+        project = self._service._project(job["project_id"])
         project_id = project["id"]
-        stems = self._stem_paths(project)
+        stems = self._service._stem_paths(project)
         # 分轨后切段与识别都走人声：音乐会把停顿填满，静音检测只剩硬切。
-        source = stems[0] if stems else self.original(project)
+        source = stems[0] if stems else self._service.original(project)
         duration = probe_duration(source) or project["duration_ms"] / 1000.0
-        settings = self.settings
+        settings = self._service.settings
         started = time.monotonic()
         CHANNEL.info(
             f"开始转录：{'人声轨' if stems else '原音轨'} {duration:.1f}s"
@@ -356,7 +364,7 @@ class _TranscribeMixin:
         segments = _speech_segments(spans, duration, max_segment=settings.max_segment)
         if not segments:
             raise ProducerError("没有切出可识别的语音段：检查静音阈值是否高于人声。")
-        self.store.update_job(
+        self._service.store.update_job(
             job_id,
             total=len(segments),
             message=f"切出 {len(segments)} 段，开始识别",
@@ -365,9 +373,9 @@ class _TranscribeMixin:
         # 重新识别时保住角色归属：新段与旧段按重叠时长取最近的一条，
         # 改一句话不该让整张角色表白填。认不出来的归旁白（第一条角色），
         # 明确写进去而不是留空——留空就没人说得清它到底该不该配音。
-        old = self.store.cues(project_id)
-        narrator = next((role["id"] for role in self.store.roles(project_id)), "")
-        work = self._work(project_id, "segments")
+        old = self._service.store.cues(project_id)
+        narrator = next((role["id"] for role in self._service.store.roles(project_id)), "")
+        work = self._service._work(project_id, "segments")
         # 片段缓存按「源指纹 + 序号 + 边界」命名：改了静音阈值后同一序号不再是
         # 同一段音频，沿用旧文件名会把上一轮另一段时间的识别结果贴进来。
         stamp = _stamp(source)
@@ -376,7 +384,7 @@ class _TranscribeMixin:
         failed = 0
         first_error = ""
         for index, (start, end) in enumerate(segments):
-            if self._cancelled(job_id):
+            if self._service._cancelled(job_id):
                 return "已取消"
             digest = hashlib.sha1(
                 f"{stamp}:{start:.3f}:{end:.3f}".encode()
@@ -402,11 +410,11 @@ class _TranscribeMixin:
                         "start_ms": _now_ms(start),
                         "end_ms": _now_ms(end),
                         "text": text,
-                        "role_id": self._nearest_role(old, start, end) or narrator,
+                        "role_id": self.nearest_role(old, start, end) or narrator,
                         "_seg": index,
                     }
                 )
-            self.store.update_job(
+            self._service.store.update_job(
                 job_id,
                 done=index + 1,
                 failed=failed,
@@ -424,13 +432,13 @@ class _TranscribeMixin:
                 items[position]["start_ms"], items[position - 1]["end_ms"]
             )
         for cue in old:
-            self._remove_cue_audio(project_id, cue)
-        self._clear_undo(project_id)
-        self.store.replace_cues(project_id, items)
-        self.store.update_project(project_id, status="transcribed")
+            self._service._remove_cue_audio(project_id, cue)
+        self._service._clear_undo(project_id)
+        self._service.store.replace_cues(project_id, items)
+        self._service.store.update_project(project_id, status="transcribed")
         # 转录完就把字幕落进成品区：等贴齐才写的话，用户得先混一遍音才能下载
         # 自己刚识别出来的字幕。
-        self.sync_subtitles(project_id, announce=True)
+        self._service.sync_subtitles(project_id, announce=True)
         # 这一轮没用的片段删掉：缓存只为重试服务，不为上一套切分留档。
         for stale in work.glob("*.wav"):
             if stale.name not in keep:
@@ -470,9 +478,9 @@ class _TranscribeMixin:
         """
         if not items:
             return 0
-        if self._cancelled(job_id):
+        if self._service._cancelled(job_id):
             return 0
-        if not self.settings.speaker_diar:
+        if not self._service.settings.speaker_diar:
             return 0
         models = _running_speaker_models()
         if not models:
@@ -484,10 +492,8 @@ class _TranscribeMixin:
             )
             return 0
         try:
-            from app.producers.builtin.audiocpp import tasks as audiocpp_tasks
-
             # 分离模型只吃 16 kHz 单声道：项目音轨的采样率跟随源，先转一份。
-            converted = self._work(project_id, "speakers") / "diar-16k.wav"
+            converted = self._service._work(project_id, "speakers") / "diar-16k.wav"
             ffmpeg_tools.slice_audio(source, converted, start=0.0)
             row = models[0]
             turns = audiocpp_tasks.run_diar(row["url"], model=row["id"], audio=converted)
@@ -503,13 +509,13 @@ class _TranscribeMixin:
         if not labels:
             return 0
         # 每个簇一个角色：同名角色复用，重新转录时用户的改名与音色不丢。
-        by_name = {role["name"]: role["id"] for role in self.store.roles(project_id)}
+        by_name = {role["name"]: role["id"] for role in self._service.store.roles(project_id)}
         role_of_cluster: dict[int, str] = {}
         for cluster in sorted(set(labels.values())):
             name = f"说话人 {cluster + 1}"
             role_id = by_name.get(name)
             if role_id is None:
-                role_id = self.store.add_role(project_id, name=name)["id"]
+                role_id = self._service.store.add_role(project_id, name=name)["id"]
                 CHANNEL.info(
                     f"说话人分离新建角色：{name}",
                     source="dubbing",
@@ -525,7 +531,7 @@ class _TranscribeMixin:
 
 
     @staticmethod
-    def _nearest_role(old: list[dict[str, Any]], start: float, end: float) -> str:
+    def nearest_role(old: list[dict[str, Any]], start: float, end: float) -> str:
         best, best_overlap = "", 0.0
         for cue in old:
             left = max(start, cue["start_ms"] / 1000.0)

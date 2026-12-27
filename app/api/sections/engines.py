@@ -31,6 +31,7 @@ from app.usecase.engines import (
     catalog_payload,
     clear_engine_voices,
     clone_voice,
+    count_voices,
     engine_choices,
     engine_voices,
     marks_payload,
@@ -143,6 +144,13 @@ def register(router: APIRouter, service: LibraryService, version: str) -> None:
         越界的模式回落到默认值而不是报错：能力是上限，配置越界只应回落。
         """
         return {"object": "engine_channel", **save_engine_channel(key, body or {})}
+
+    @router.post("/engines/{key}/voices/count", summary="查询平台筛选音色总数", tags=["engines"])
+    async def count_voices_of_engine(
+        key: str, body: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """按当前筛选条件轻量查询平台总音色数与对应拉取进度（不修改已保存设置、不入库）。"""
+        return {"object": "voice_count", **await count_voices(key, overrides=body or None)}
 
     @router.post("/engines/{key}/refresh", summary="拉取引擎音色清单", tags=["engines"])
     async def refresh_engine(key: str, body: dict[str, Any] | None = None) -> dict[str, Any]:

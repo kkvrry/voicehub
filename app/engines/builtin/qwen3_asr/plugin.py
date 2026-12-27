@@ -64,7 +64,8 @@ class Qwen3AsrEngine(AsrEngine):
             timestamps=False,
             local=True,
             formats=("wav",),
-            format_note="其余格式先转 16 kHz 单声道 WAV 后上传。",
+            sample_rate=16000,
+            format_note="其余格式与非标准 WAV 先由核心转为 16 kHz 单声道 WAV 后上传。",
             streaming=False,
             streaming_note="服务端支持 SSE，本引擎按整段结果调用。",
         )

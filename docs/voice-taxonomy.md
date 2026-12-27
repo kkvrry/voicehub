@@ -1,15 +1,17 @@
 # VoiceHub 声音特征分类、AI 打标与引导指令设计
 
-本文档定义 VoiceHub 下一代声音特征分类体系（音色、语态、情绪、演绎与感性原型）、AI 自动打标路线、引导指令（`instruction`）编写规范以及跨应用层联动设计。
+本文档定义 VoiceHub 的声音特征分类体系（音色、语态、情绪、演绎与感性原型）、引导指令（`instruction`）双语预设规范、跨应用层联动设计，以及长期演进中的 AI 自动打标路线。
 
-## 1. 背景与现状问题
+> 落地状态：方案二双轨词表（6 组 34 情绪 + 25 感性原型 + 6 音色轴 + 5 语态轴）、全量声学微提示、同义词实时联想、双语引导指令默认库与 `GET /api/v1/vocab` 统一契约均已落地（见 `app/domain/models.py`、`app/domain/taxonomy.py`、`app/domain/instruction_presets.py`、`app/usecase/vocab.py`）；§4 AI 自动打标插件与方案三连续语义向量检索为后续演进项。
 
-当前实现中，情绪、音色、语调与引导指令存在以下结构性问题：
+## 1. 设计动机与已收敛边界
 
-1. **情绪词职责未完全收敛**：规范词表（`app/domain/models.py` 的 `EMOTION_GROUPS` / `EMOTIONS`）只有一份，但围绕情绪还分散维护着同义词归一表（`app/domain/emotions.py`）、指令翻译表（`app/domain/emotion_instruction.py`）、文件名扫描词表（`app/domain/scanner.py`）和各引擎映射表（如 `fish_tags.py`、`minimax/mapping.py`、`mimo/mapping.py`）。
-2. **UI 候选与引擎识别集耦合**：生成样例弹窗（`AuditionPanel.vue` → `ParamFields.vue`）会合并引擎声明的 `value_choices.emotion`。MiniMax 插件将 `EMOTION_MAP` 与全部 `EMOTION_SYNONYMS` 合并下发，导致下拉框里混入大量同义词；而生成页（`SynthPanel.vue`）只读 `spec` 的规范词表且无分组标题，各入口表现不一致。
-3. **平面词表难以表达连续声音特征**：音色与语调在角色卡中无分组平铺，既缺乏清晰的物理维度边界，也缺少易混词的听感提示，导致人工打标和选角时容易犹豫。
-4. **引导指令预设质量参差不齐**：现有预设分散在各引擎的 `instructions.json` 中，经 `/api/v1/vocab` 无差别并集下发。语言混杂（部分英文、部分中文）、命名方式不一（两字动作、四字成语、方言标签混排），且不少描述偏文学比喻、缺乏 TTS 模型可直接执行的声学指令。
+为消除早期词表分散、UI 与引擎识别集耦合、引导指令风格割裂等问题，当前架构执行以下收敛边界：
+
+1. **情绪词表单一来源**：34 个规范情绪词与 6 个听感分组统一定义在 `app/domain/models.py`（`EMOTION_GROUPS` / `EMOTIONS`）；同义词归一（`app/domain/emotions.py`）、指令翻译（`app/domain/emotion_instruction.py`）、文件名扫描（`app/domain/scanner.py`）与各引擎映射表均以该词表为锚点对齐。
+2. **UI 候选与引擎识别集解耦**：生成页、生成样例弹窗、样例行、有声书行内情绪与历史入库统一消费 `GET /api/v1/vocab` 的分组词表；引擎声明的 `value_choices` 仅用于能力说明、逐行打标或受限枚举提示，不直接并入下拉菜单。
+3. **双轨声音特征与声学微提示**：通过 25 个 4 字感性原型（6 个气质象限）+ 6 个正交音色轴 + 5 个正交语态轴组织声音特征（`app/domain/taxonomy.py`），全量配备 4–8 字声学微提示与同义词实时联想。
+4. **引导指令双语预设收口**：全局默认引导指令以中英双语成对、场景分组的形式统一维护在 `app/domain/instruction_presets.py`；各引擎目录下的 `instructions.json` 仅补充本引擎特色条目（如方言），经去重后归入「引擎特色」组下发。
 
 ## 2. 核心设计原则
 
@@ -189,9 +191,9 @@
    - 配音工作区与实时对话角色复用同一套音色档案和演绎字段。
    - 外部 Agent / MCP 工具直接读取 `/api/v1/vocab` 的结构化定义，无需在提示词里硬编码另一份词表。
 
-## 7. 建议演进路线
+## 7. 演进状态
 
-1. **先修口径割裂**：将 `value_choices.emotion` 从 UI 下拉候选合并逻辑中解耦（保留用于校验/提示），统一生成页、生成样例弹窗、样例行与有声书的情绪分组来源。
-2. **重构词表契约与微提示**：按方案二定义 `timbre_axes` / `delivery_axes` / `emotion`（VA + 强度）/ `acting` / `archetypes` 数据文件，复用现有同义词表作为检索联想与 `scanner.py` 唯一来源。
-3. **升级引导指令库**：按 5.2 公式与 5.3 双语成对结构重写并收口默认预设，按场景分组下发，逐步替代散落各引擎的异构短词表。
-4. **接入 AI 打标插件**：按「客观声学 → SER 情绪 → 多模态感性原型 → 向量检索」渐进落地。
+1. **已完成 — 口径收敛与解耦**：`value_choices.emotion` 已与 UI 下拉候选解耦，生成页、生成样例弹窗、样例行、历史入库与有声书统一消费 `GET /api/v1/vocab` 分组数据源。
+2. **已完成 — 双轨词表、微提示与同义词联想**：`app/domain/taxonomy.py` 落地 6 音色轴、5 语态轴、25 个感性原型（6 气质象限）与 34 情绪微提示，同义词索引供实时联想与 `scanner.py` 共用。
+3. **已完成 — 双语引导指令默认库**：`app/domain/instruction_presets.py` 按 5.2 声学公式与场景分组提供中英双语默认预设，各引擎 `instructions.json` 仅补充「引擎特色」组。
+4. **待演进 — AI 自动打标插件与连续语义检索**：按「客观声学 → SER 情绪 → 多模态感性原型 → 音频/文本嵌入向量检索」作为可选插件渐进接入。

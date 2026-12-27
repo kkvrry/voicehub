@@ -466,8 +466,12 @@ class MimoEngine(EnginePlugin):
         """
         return VoiceList(
             items=PRESET_VOICES,
+            total=len(PRESET_VOICES),
             cost_note="MiMo 当前标注限时免费（官方文档 2026-07），以控制台账单为准。",
         )
+
+    async def count_voices(self, cfg: BaseModel) -> tuple[int | None, str]:
+        return len(PRESET_VOICES), ""
 
     async def synthesize(self, cfg: BaseModel, req: SynthesisRequest) -> SynthesisResult:
         settings = _as_settings(cfg)

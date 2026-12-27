@@ -30,8 +30,10 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from app.engines.asr_base import AsrEngine, AsrError, Transcript
+from app.engines.base import CODE_UNREACHABLE
 from app.engines.registry import list_asr_engines
 from app.engines.traits import detect_language
+from app.infra import ffmpeg
 from app.infra.config import load_config, update_config
 from app.infra.files import file_stamp
 from app.infra.loghub import CHANNEL
@@ -68,6 +70,9 @@ __all__ = [
     "unavailable_reason",
     "write_language",
 ]
+
+#: 核心为识别引擎转码时的默认目标采样率（Hz）；引擎声明了 ``sample_rate`` 时优先用声明值。
+_DEFAULT_ASR_RATE = 16000
 
 #: 「连接时自动识别」一轮补多少条。识别是串行的（一台服务通常一次只跑一条），
 #: 几千条一次跑完要几小时；按批来，下一轮连接接着补，界面上不会长时间挂着任务。
@@ -281,20 +286,82 @@ def _prepared() -> tuple[AsrEngine, BaseModel]:
     return engine, asr_settings_for(engine)
 
 
-def _listen(path: Path, engine: AsrEngine, cfg: BaseModel) -> dict[str, Any]:
-    """真正跑一遍，返回给调用方的扁平形状（``text`` / ``language`` / ``model`` / ``seconds``）。"""
-    result: Transcript = engine.transcribe(cfg, path)
-    text = _clean(result.text)
-    converted = str(result.extra.get("transcoded_from") or "")
+def _prepare_audio(
+    path: Path, engine: AsrEngine, *, subject: str
+) -> tuple[Path, str, bool]:
+    """按引擎声明的 ``capabilities().formats`` 准备待识别音频。
+
+    返回 ``(实际发送的文件, 转换来源说明, 是否是临时文件)``。
+    规则与 TTS 参考音频（``usecase/reference.py``）一致：
+    - 引擎未声明 ``formats`` 时原样透传；
+    - 已在允许列表且通过 WAV 头部健康检查（排除流式/截断/非 PCM16 WAV）时原样透传；
+    - 否则经 ffmpeg 一次性转为单声道 PCM16 WAV（识别完即删，不进缓存）。
+    """
+    caps = engine.capabilities()
+    if not caps.formats:
+        return path, "", False
+    sniffed = ffmpeg.container_of(path)
+    actual = sniffed or path.suffix.lstrip(".").lower()
+    issue = ffmpeg.wav_issue(path) if sniffed == "wav" else ""
+    if actual in caps.formats and not issue:
+        return path, "", False
+    rate = caps.sample_rate or _DEFAULT_ASR_RATE
+    wanted = "、".join(caps.formats)
+    describe = issue or actual or "无法识别的格式"
+    try:
+        converted = ffmpeg.to_wav(path, rate=rate, transient=True)
+    except ffmpeg.FfmpegError as exc:
+        raise AsrError(
+            f"{engine.label} 只接收 {wanted}，而「{subject}」为 {describe}；"
+            f"转换失败：{exc.reason}"
+        ) from exc
+    rate_label = f"{rate / 1000:g} kHz"
     CHANNEL.info(
-        f"识别完成（{engine.label}）：{len(text)} 字 / {result.seconds:g}s"
+        f"识别音频「{subject}」为 {describe}，"
+        f"已转换为 {rate_label} 单声道 WAV：{converted.name}",
+        source="asr",
+        engine=engine.key,
+        file=path.name,
+        from_format=actual or "unknown",
+    )
+    return converted, describe, True
+
+
+def _listen(
+    path: Path,
+    engine: AsrEngine,
+    cfg: BaseModel,
+    *,
+    subject: str = "",
+    voice: str = "",
+) -> dict[str, Any]:
+    """真正跑一遍，返回给调用方的扁平形状（``text`` / ``language`` / ``model`` / ``seconds``）。"""
+    label = subject or path.name
+    working, converted, temporary = _prepare_audio(path, engine, subject=label)
+    try:
+        result: Transcript = engine.transcribe(cfg, working)
+    finally:
+        # 一次性转码：识别完（含失败）立刻删除，不留在盘上。
+        if temporary:
+            working.unlink(missing_ok=True)
+    text = _clean(result.text)
+    if not converted:
+        converted = str(result.extra.get("transcoded_from") or "")
+    extra_fields: dict[str, Any] = {
+        "model": engine.key,
+        "file": path.name,
+        "seconds": result.seconds,
+        "chars": len(text),
+        "language": result.language,
+    }
+    if voice:
+        extra_fields["voice"] = voice
+    CHANNEL.info(
+        f"识别完成（{engine.label}）「{label}」：{len(text)} 字 / {result.seconds:g}s"
         + (f" / {result.language}" if result.language else "")
         + (f" / 由 {converted} 转为 WAV" if converted else ""),
         source="asr",
-        model=engine.key,
-        seconds=result.seconds,
-        chars=len(text),
-        language=result.language,
+        **extra_fields,
     )
     return {
         "text": text,
@@ -452,11 +519,20 @@ def transcribe(service: LibraryService, voice_id: str, file: str) -> dict[str, A
     sample = next((item for item in voice.samples if item.file == file), None)
     if sample is None:
         raise AsrError(f"该音色不包含文件 {file}。")
+    subject = f"{voice.display or voice.name} / {sample.file}"
     # 失败也记一笔（界面上红字一刷新就没了）；只在这一处记，两个入口不说两遍。
     try:
-        out = _listen(Path(voice.folder) / sample.file, engine, cfg)
+        out = _listen(
+            Path(voice.folder) / sample.file,
+            engine,
+            cfg,
+            subject=subject,
+            voice=voice.id,
+        )
     except AsrError as exc:
-        CHANNEL.warning(f"识别失败：{exc}", source="asr", voice=voice_id, file=file)
+        CHANNEL.warning(
+            f"识别失败「{subject}」：{exc}", source="asr", voice=voice_id, file=file
+        )
         raise
     written = (
         write_language(service, voice.id, sample.file, out.get("language", ""))
@@ -474,59 +550,102 @@ def fill_missing(
     limit: int = _AUTO_FILL_BATCH,
     stop: threading.Event | None = None,
     on_step: Callable[[str], None] | None = None,
+    skip: set[tuple[str, str]] | None = None,
+    aborted: threading.Event | None = None,
 ) -> dict[str, int]:
     """把库里还没有逐字稿的样例听一批，写回「说话内容」。
 
-    串行跑：一台识别服务通常一次只处理一条，并发只会让每条都更慢。一条失败不
-    影响后面的——日志里留下 voice / file，下一轮还会再试。写回成功的样例文字非空，
-    下一轮查询自然不再选中它，不会重复识别。
+    串行跑：一台识别服务通常一次只处理一条，并发只会让每条都更慢。单条格式或请求
+    失败跳过并记入 ``skip``（同一轮不重复重试）；若遇到服务不可达则置位 ``aborted``
+    直接熔断本轮，避免服务离线后刷屏报错。写回成功的样例文字非空，下一轮查询自然
+    不再选中它，不会重复识别。
 
     :param limit: 这一批最多补多少条（``0`` = 全部）。
     :param stop: 停止信号；置位后当前这条收尾、不再开始下一条。
     :param on_step: 每走一条回调 ``"listening"``（真的要听这一条了）/ ``"written"`` /
         ``"failed"``，给进度用。
+    :param skip: 本轮已经处理过但未写回（失败或空文本）的 ``(voice_id, file)`` 集合，
+        防止 ``fill_all`` 分批重复捞出同一批坏文件。
+    :param aborted: 服务不可达时置位，通知外层提前结束本轮。
     """
     engine, cfg = _prepared()
-    rows = service.missing_transcripts(limit)
+    if skip:
+        raw_rows = service.missing_transcripts(limit + len(skip) if limit else 0)
+        rows = [row for row in raw_rows if row not in skip]
+        if limit:
+            rows = rows[:limit]
+    else:
+        rows = service.missing_transcripts(limit)
     heard = written = failed = 0
     cached_id = ""
     cached_folder = ""
+    cached_name = ""
     for voice_id, file in rows:
         if stop is not None and stop.is_set():
             break
         # 同一音色的连续多条只查一次库：get_voice 要读 sidecar 与生成目录索引。
         if voice_id != cached_id:
             try:
-                cached_folder = service.get_voice(voice_id).folder or ""
+                voice = service.get_voice(voice_id)
+                cached_folder = voice.folder or ""
+                cached_name = voice.display or voice.name or voice_id
             except LibraryError:
                 cached_folder = ""
+                cached_name = ""
             cached_id = voice_id
         if not cached_folder:
+            if skip is not None:
+                skip.add((voice_id, file))
             continue
         path = Path(cached_folder) / file
         if not path.is_file():
+            if skip is not None:
+                skip.add((voice_id, file))
             continue
+        subject = f"{cached_name} / {file}" if cached_name else file
         _step(on_step, "listening")
         try:
-            out = _listen(path, engine, cfg)
+            out = _listen(path, engine, cfg, subject=subject, voice=voice_id)
         except AsrError as exc:
+            if exc.code == CODE_UNREACHABLE:
+                CHANNEL.warning(
+                    f"识别服务不可达，提前结束本轮自动识别：{exc}",
+                    source="asr",
+                    voice=voice_id,
+                    file=file,
+                )
+                if aborted is not None:
+                    aborted.set()
+                break
             failed += 1
+            if skip is not None:
+                skip.add((voice_id, file))
             _step(on_step, "failed")
             CHANNEL.warning(
-                f"自动识别跳过一条：{exc}", source="asr", voice=voice_id, file=file
+                f"自动识别跳过「{subject}」：{exc}",
+                source="asr",
+                voice=voice_id,
+                file=file,
             )
             continue
         heard += 1
         text = str(out.get("text") or "").strip()
         if not text:
+            if skip is not None:
+                skip.add((voice_id, file))
             continue
         try:
             service.update_sample(voice_id, file, {"text": text})
         except LibraryError as exc:
             failed += 1
+            if skip is not None:
+                skip.add((voice_id, file))
             _step(on_step, "failed")
             CHANNEL.warning(
-                f"自动识别写入失败：{exc}", source="asr", voice=voice_id, file=file
+                f"自动识别写入失败「{subject}」：{exc}",
+                source="asr",
+                voice=voice_id,
+                file=file,
             )
             continue
         written += 1
@@ -556,30 +675,42 @@ def _bump(kind: str) -> None:
 
 
 def fill_all(service: LibraryService) -> dict[str, int]:
-    """一直补到没有可补的（或被停止）。
+    """一直补到没有可补的（或被停止 / 服务不可达）。
 
     每批重新查库：补的过程里音色库可能新增/删除；也避免一次把几万条读进内存。
-    一条都没写回就收手——再查还是同一批，空转没有意义（失败原因已经进日志）。
+    本轮内失败或空结果的样例记入 ``skipped``，后续批次自动排除，不再反复重跑同一批坏文件。
     """
     _fill_state.update(done=0, failed=0, total=len(service.missing_transcripts()), filling=False)
     totals = {"total": 0, "heard": 0, "written": 0, "failed": 0}
+    skipped: set[tuple[str, str]] = set()
+    aborted = threading.Event()
     try:
-        while not _fill_cancel.is_set():
-            rows = service.missing_transcripts(_AUTO_FILL_BATCH)
-            if not rows:
+        while not _fill_cancel.is_set() and not aborted.is_set():
+            stats = fill_missing(
+                service,
+                stop=_fill_cancel,
+                on_step=_bump,
+                skip=skipped,
+                aborted=aborted,
+            )
+            if stats["total"] == 0:
                 break
-            stats = fill_missing(service, stop=_fill_cancel, on_step=_bump)
             for key in totals:
                 totals[key] += stats[key]
-            if _fill_cancel.is_set() or stats["written"] == 0:
+            if _fill_cancel.is_set() or aborted.is_set():
                 break
     finally:
         # 这一轮结束了就立刻收起 toast：别等到锁释放（此刻还可能有一小段收尾）。
         _fill_state["filling"] = False
-    stopped = _fill_cancel.is_set()
+    stopped = _fill_cancel.is_set() or aborted.is_set()
     if totals["total"]:
+        prefix = (
+            "连接时自动识别已中止（服务不可达）："
+            if aborted.is_set()
+            else ("连接时自动识别已停止：" if _fill_cancel.is_set() else "连接时自动识别：")
+        )
         CHANNEL.info(
-            ("连接时自动识别已停止：" if stopped else "连接时自动识别：")
+            prefix
             + f"补上 {totals['written']} 条逐字稿"
             + (f"，{totals['failed']} 条失败" if totals["failed"] else ""),
             source="asr",

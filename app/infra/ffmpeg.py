@@ -15,6 +15,7 @@ import hashlib
 import os
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import threading
@@ -48,6 +49,7 @@ __all__ = [
     "stage_ascii_path",
     "to_wav",
     "trim_cache",
+    "wav_issue",
 ]
 
 
@@ -128,6 +130,72 @@ def container_of(path: Path) -> str:
     except OSError:
         return ""
     return container_of_bytes(head)
+
+
+#: 扫描 WAV 块的上限：正常 WAV 只有 fmt/LIST/fact/AIGC/data 等几个块，设上限防损坏文件死循环。
+_MAX_WAV_CHUNKS = 64
+
+
+def wav_issue(path: Path) -> str:
+    """检查 WAV 文件头是否符合标准 16-bit PCM 规范；正常返回空串，否则返回可读原因。
+
+    纯字节只读检查、不起子进程。只针对已是 ``RIFF....WAVE`` 壳的文件：
+    拦下流式 WAV（``RIFF`` / ``data`` 大小为 ``0xFFFFFFFF``）、截断 WAV（头声明的
+    ``data`` 长度大于实际文件）以及非 16-bit PCM 编码（如 IEEE float / 24-bit），
+    让上层交给 ffmpeg 重封装，避免严格解析 WAV 头的本地服务直接报 500。
+    """
+    try:
+        file_size = path.stat().st_size
+        with path.open("rb") as handle:
+            head = handle.read(12)
+            if len(head) < 12 or head[:4] != b"RIFF" or head[8:12] != b"WAVE":
+                return ""
+            riff_size = struct.unpack_from("<I", head, 4)[0]
+            if riff_size == 0xFFFFFFFF:
+                return "流式 WAV（头未记录长度）"
+            pos = 12
+            found_fmt = False
+            found_data = False
+            for _ in range(_MAX_WAV_CHUNKS):
+                if pos + 8 > file_size:
+                    break
+                handle.seek(pos)
+                chunk = handle.read(8)
+                if len(chunk) < 8:
+                    break
+                cid = chunk[:4]
+                csz = struct.unpack_from("<I", chunk, 4)[0]
+                data_pos = pos + 8
+                if csz == 0xFFFFFFFF:
+                    return (
+                        "流式 WAV（data 块长度未定）"
+                        if cid == b"data"
+                        else "流式 WAV（块长度未定）"
+                    )
+                if cid == b"fmt ":
+                    if csz < 16 or data_pos + 16 > file_size:
+                        return "WAV 的 fmt 块不完整"
+                    fmt = handle.read(16)
+                    audio_format, _ch, _sr, _br, _ba, bits = struct.unpack_from("<HHIIHH", fmt)
+                    if audio_format != 1:
+                        return f"非 PCM 编码 WAV（格式码 {audio_format}）"
+                    if bits != 16:
+                        return f"非 16-bit PCM WAV（{bits}-bit）"
+                    found_fmt = True
+                elif cid == b"data":
+                    found_data = True
+                    if csz == 0:
+                        return "空 WAV（无音频数据）"
+                    if data_pos + csz > file_size:
+                        return "WAV 头声明长度超出实际文件（可能已截断）"
+                if found_fmt and found_data:
+                    return ""
+                pos = data_pos + csz + (csz & 1)
+    except OSError:
+        return ""
+    if not found_fmt or not found_data:
+        return "WAV 缺少 fmt 或 data 块"
+    return ""
 
 
 def _cache_dir(folder: str = "refaudio", *, create: bool = True) -> Path:

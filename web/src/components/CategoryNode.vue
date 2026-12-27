@@ -85,13 +85,13 @@ const isActive = computed(() => {
 const children = computed(() => props.node.children || [])
 const hasChildren = computed(() => children.value.length > 0)
 const collapsed = ref(false)
-/** 行左内边距：每层多一级缩进（18px 一档 = 图标列宽，与 theme.css 的五列栅格对齐）。
- *  30px 是"来源行"那一档——本组件的 depth=1 挂在来源行的子项容器里。 */
-const indent = computed(() => 30 + props.depth * 18)
+/** 行图标左沿：来源行在 32px（21px 竖轨 + 5px 横枝 + 6px 左内边距），
+ *  每往下一层步进 20px，确保子级竖轨精准落在父节点图标中心。 */
+const indent = computed(() => 32 + props.depth * 20)
 /** 图标列的一半：子级竖轨正好落在父节点图标中心。 */
 const iconHalf = 9
-/** 本行的竖轨：落在**父行**图标中心，也就是本行图标列再往左一格。 */
-const railX = computed(() => indent.value - iconHalf)
+/** 本行的竖轨：落在**父行**图标中心（本行图标左沿往左 11px = 6px 内边距 + 5px 横枝）。 */
+const railX = computed(() => indent.value - 11)
 
 /** 点整行：选中这一类；有子级时顺带展开 / 收起（折角在右侧，去够它更费事）。 */
 function pick() {

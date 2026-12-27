@@ -163,15 +163,18 @@ curl http://127.0.0.1:17865/api/v1/audio/speech \
 | Fish Audio | 云端 | 平台清单（含公开音色库）+ 克隆；情绪与演法写成正文标签 |
 | Kitta Audio | 云端 | 平台清单 + 克隆；供应商无关的 v3 协议，情绪并进引导指令 |
 | BreezeTTS Cloud | 云端 | Breeze Blue 官方托管；平台清单 + 克隆 + 描述设计，按字计费 |
+| MOSS | 云端 | MOSS 2.0；公开/私有音色库（按场景归档）+ 克隆 + 描述设计，¥0.20/万字 |
 | MiMo | 云端 | 预置音色；参考音频复刻；描述设计（每次合成按描述重新设计） |
 | GPT-SoVITS | 本机 | 音色库供给（参考音频 + 参考文本） |
 | BreezeTTS 2 | 本机 | 音色库供给 + 一句话描述音色 |
 | IndexTTS2 | 本机 | 音色库供给，带情感控制 |
 | dots.tts | 本机 | 音色库供给 |
 | VoxCPM2 | 本机 | 参考音频克隆 + 一句话描述音色 |
-| CosyVoice3 | 本机 | 参考音频克隆 + 跨语种 + 指令控制 |
+| CosyVoice3 | 本机 | 参考音频克隆 + 跨语种 + 指令控制 + 零样本变声 |
+| Fish Audio S2 Pro | 本机 | 参考音频克隆 + 方括号表达标签与语气词 |
 | Qwen3-TTS | 本机 | 参考音频克隆（需逐字稿），10 种语言 |
 | OmniVoice | 本机 | 参考音频克隆（需逐字稿），600+ 语言 |
+| RVC | 本机 | 声音转换（模型清单式变声，用于配音工作区） |
 | Qwen3-ASR | 本机 / 局域网 | 语音识别（连接外部服务） |
 | SenseVoice-Small | 本机 / 局域网 | 语音识别（连接 audio.cpp 实例） |
 
@@ -201,7 +204,7 @@ curl http://127.0.0.1:17865/api/v1/audio/speech \
 3. 左栏「引擎」里选一台，填 API Key 或本机推理地址。
 4. 生成页挑一条音色试听；「创作」里导入书稿即可开始。
 
-> 本机引擎（GPT-SoVITS / BreezeTTS 2 / IndexTTS2 / dots.tts / VoxCPM2 / CosyVoice3 / Qwen3-TTS / OmniVoice）需自行启动推理服务：
+> 本机引擎（GPT-SoVITS / BreezeTTS 2 / IndexTTS2 / dots.tts / VoxCPM2 / CosyVoice3 / Fish Audio S2 Pro / Qwen3-TTS / OmniVoice / RVC）需自行启动推理服务：
 > VoiceHub 只写请求侧，不下载权重、不部署服务。例外是侧栏的「audio.cpp」运行时插件，
 > 它可在用户触发下下载、启动、卸载自管的二进制与模型，文件只落在自己的数据目录。
 
@@ -252,6 +255,19 @@ data/                config.json、hub.db、项目库、缓存、录音
 - **插件化** —— 引擎、识别、对话模型、生产方四类插件都是「一个目录 = 一个插件」，
   自声明配置模型、能力、参数映射与路由。
 - **ffmpeg** —— 时长探测、逐行拼接、BGM 混音、变速贴齐与字幕时间轴。
+
+## 文档
+
+| 文件 | 说明 |
+|---|---|
+| [`docs/design.md`](docs/design.md) | 总体架构、音色模型、插件协议、API 与前端规范 |
+| [`docs/request-spec.md`](docs/request-spec.md) | 合成请求字段、单位、取值、语气词与映射边界 |
+| [`docs/voice-taxonomy.md`](docs/voice-taxonomy.md) | 声音特征双轨词表、情绪与引导指令双语预设规范 |
+| [`docs/engine-integration.md`](docs/engine-integration.md) | 引擎接入契约、目录结构、请求链路与接入步骤 |
+| [`docs/audiobook-flow.md`](docs/audiobook-flow.md) | 有声书数据模型、阶段、状态、失效与成品规则 |
+| [`docs/audiobook-auto.md`](docs/audiobook-auto.md) | 有声书一键执行：书级方针、预检与编排执行器 |
+| [`docs/media-pipeline.md`](docs/media-pipeline.md) | 配音工作区：数据、执行、变声、剪辑与导出 |
+| [`docs/sapi-bridge.md`](docs/sapi-bridge.md) | SAPI 桥接：Windows 系统朗读接入本机接口 |
 
 ## 使用边界
 

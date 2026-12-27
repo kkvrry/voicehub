@@ -2149,31 +2149,30 @@ select.sh-field {
   color: var(--sh-accent);
 }
 
-/* 组级容器只负责一件事：把"来源行"那一档缩进（30px）交给行。
+/* 组级容器只负责一件事：把"来源行"那一档缩进（32px）交给无竖轨的行（如 tree-hint）。
    `--rail-x` 由模板按组下发（21px = 分组头图标中心），行继承它。 */
 .sh-sidebar .source-tree .tree-children {
-  --indent: 30px;
+  --indent: 32px;
 }
 /* 竖轨：**每一行自己画一段**——从上一行底边画到本行底边，本组最后一行（`is-last`）
-   只画到中线就收口。画在行上而不是容器上，线的起止永远落在行的边界：不会跨过同级
-   最后一行继续往下拖，也不会在嵌套层级里出现"外层那道线被下一行的底色压掉、内层
-   那道却压在上面"的错乱（容器级 ::before 与行底色的绘制顺序就是那样）。
-   `--rail-x` = 父行图标中心（父行 `--indent` + 9），横线从那里接到本行图标列。 */
+   只画到中线就收口。行盒自身从竖轨右侧（`--rail-x + 5px`）起画，悬停底色、选中底色
+   与左侧强调条因此落在树线内侧，绝不切穿或压住左侧竖轨；竖轨与横枝挂在行左沿外侧
+   （`-5px`），与本行高亮框干净衔接。 */
 .sh-sidebar .source-tree .tree-item.has-rail {
   position: relative;
+  margin-left: calc(var(--rail-x, 21px) + 5px);
+  padding-left: 6px;
 }
 .sh-sidebar .source-tree .tree-item.has-rail::before,
 .sh-sidebar .source-tree .tree-item.has-rail::after {
   content: '';
   position: absolute;
   background: var(--sh-tree-line);
-  /* 竖轨只是辅助线：按行高亮垫在下面时它也从行上穿过，所以压淡一档，
-     别让人以为那是另一条边框。 */
-  opacity: 0.55;
+  opacity: 0.65;
   pointer-events: none;
 }
 .sh-sidebar .source-tree .tree-item.has-rail::before {
-  left: var(--rail-x, 21px);
+  left: -5px;
   top: -1px;
   bottom: -1px;
   width: 1px;
@@ -2181,11 +2180,11 @@ select.sh-field {
 .sh-sidebar .source-tree .tree-item.has-rail.is-last::before {
   bottom: 50%;
 }
-/* 横向那 9px：从竖轨搭到本行图标列左沿，一眼看出挂在哪一层下面。 */
+/* 横向 5px：从竖轨精准搭到本行高亮框左沿，一眼看出挂在哪一层下面。 */
 .sh-sidebar .source-tree .tree-item.has-rail::after {
-  left: var(--rail-x, 21px);
+  left: -5px;
   top: 50%;
-  width: 9px;
+  width: 5px;
   height: 1px;
 }
 .sh-sidebar .source-tree .tree-caret {

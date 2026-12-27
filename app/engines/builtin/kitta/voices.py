@@ -27,7 +27,7 @@ from typing import Any
 
 from app.domain.models import LANGUAGES
 from app.engines.base import VoiceMeta
-from app.engines.traits import read_traits
+from app.engines.traits import parse_tags, read_traits
 
 __all__ = ["parse_voice_list", "voice_items"]
 
@@ -58,16 +58,6 @@ def _language_of(item: dict[str, Any], fallback: str) -> str:
     return fallback
 
 
-def _tags_of(raw: Any) -> tuple[str, ...]:
-    if isinstance(raw, str):
-        parts = raw.replace("，", ",").split(",")
-    elif isinstance(raw, (list, tuple)):
-        parts = [str(item) for item in raw]
-    else:
-        return ()
-    return tuple(part.strip() for part in parts if part.strip())
-
-
 def parse_voice_list(payload: Any) -> tuple[VoiceMeta, ...]:
     """响应体 → 音色清单。``voiceId`` 是发给平台的值，名称只给界面。"""
     items: list[VoiceMeta] = []
@@ -85,7 +75,7 @@ def parse_voice_list(payload: Any) -> tuple[VoiceMeta, ...]:
                 id=voice_id,
                 name=name,
                 description=description,
-                tags=_tags_of(item.get("tags")),
+                tags=parse_tags(item.get("tags")),
                 gender=traits.gender,
                 age=traits.age,
                 language=_language_of(item, traits.language),

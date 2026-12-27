@@ -39,29 +39,13 @@ from __future__ import annotations
 from typing import Any
 
 from app.engines.base import VoiceMeta
-from app.engines.traits import read_traits
+from app.engines.traits import parse_tags, read_traits
 
 __all__ = ["parse_voice_list", "voice_items"]
 
 
 def _as_list(raw: Any) -> list[Any]:
     return list(raw) if isinstance(raw, (list, tuple)) else []
-
-
-def _tags_of(raw: Any) -> tuple[str, ...]:
-    """平台的 ``tag_list`` → 一串标签。
-
-    文档里它是**字符串数组**，而同一平台的别的端点上偶有逗号串的形式（``"新闻,旁白"``）。
-    两种都认——认错了的症状是标签里挂着 ``新闻,旁白`` 一整条，搜"旁白"搜不到，
-    而界面上看不出哪里不对（它确实显示成了一行字）。
-    """
-    if isinstance(raw, str):
-        parts = raw.replace("，", ",").split(",")
-    elif isinstance(raw, (list, tuple)):
-        parts = [str(item) for item in raw]
-    else:
-        return ()
-    return tuple(part.strip() for part in parts if part.strip())
 
 
 def _text_of(raw: Any) -> str:
@@ -90,7 +74,7 @@ def _traits_tags(raw_tags: Any, characteristics: tuple[str, ...]) -> tuple[str, 
     "界面上只能当一串字看，筛不了"——现在它落成 ``Voice.language`` 那一格，与性别、
     年龄感并排成为第三个筛选维度。
     """
-    tags = _tags_of(raw_tags)
+    tags = parse_tags(raw_tags)
     if not characteristics:
         return tags
     extra = tuple(word for word in characteristics if word not in tags)

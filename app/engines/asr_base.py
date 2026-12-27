@@ -107,7 +107,9 @@ class AsrCapabilities:
     :param timestamps: 会不会给逐词 / 逐段时间轴。
         注意区分服务端的推理计时（``timing`` 里的 ``wall_ms``）——那不是时间轴。
     :param local: 是不是本地 / 局域网推理（决定界面上要不要说"会联网/计费"）。
-    :param formats: 引擎**直接接收**的音频容器（其余格式由插件自己转换或拒绝）。
+    :param formats: 引擎**直接接收**的音频容器（空 = 不限制，交由插件自行处理；
+        非空时由核心在调用前按需转码为标准 WAV）。
+    :param sample_rate: 核心转码为 WAV 时的目标采样率（Hz）；``0`` = 使用核心默认（16000）。
     :param format_note: 输入格式的处理方式，界面原样显示。
     :param streaming: 这个插件的识别接口是否能边流边返回。
         核心的连续麦克风（``/asr/stream``）**不走这一项**：它由核心 VAD 分段后
@@ -124,6 +126,7 @@ class AsrCapabilities:
     timestamps: bool = False
     local: bool = True
     formats: tuple[str, ...] = ()
+    sample_rate: int = 0
     format_note: str = ""
     streaming: bool = False
     streaming_note: str = ""

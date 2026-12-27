@@ -267,6 +267,30 @@ class TestConversion:
         assert notes == ()
         assert spy["convert"] == []
 
+    def test_a_streaming_wav_is_reencoded_for_a_wav_only_engine(
+        self, service, tmp_path: Path, spy
+    ) -> None:
+        """流式 WAV（0xFFFFFFFF 头）虽然魔数是 RIFF/WAVE，但仍需重封装为标准 WAV。"""
+        import struct
+
+        path = tmp_path / "流式.wav"
+        fmt = struct.pack("<HHIIHH", 1, 1, 48000, 96000, 2, 16)
+        body = (
+            b"WAVE"
+            + b"fmt "
+            + struct.pack("<I", 16)
+            + fmt
+            + b"data"
+            + struct.pack("<I", 0xFFFFFFFF)
+            + b"\x00\x00" * 32
+        )
+        path.write_bytes(b"RIFF" + struct.pack("<I", 0xFFFFFFFF) + body)
+        request = SynthesisRequest(text="你好。", voice_id="某人", reference_audio=str(path))
+        out, notes = prepare(service, _engine(formats=("wav",)), request)
+        assert spy["convert"] == [path]
+        assert out.reference_audio.endswith("转好的.wav")
+        assert len(notes) == 1 and "流式 WAV" in notes[0][1]
+
     def test_a_conversion_failure_says_which_engine_and_what_to_do(
         self, service, tmp_path: Path, monkeypatch
     ) -> None:

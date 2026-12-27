@@ -157,7 +157,17 @@ async def fetch_voices(cfg: MinimaxSettings, *, label: str) -> VoiceList:
             why="账号下无可用音色——system 清单为空，无克隆/文生音色"
             "（克隆音色要先成功合成过一次，才会出现在这里）。"
         )
-    return VoiceList(items=items)
+    return VoiceList(items=items, total=len(items))
+
+
+async def count_voices(cfg: MinimaxSettings, *, label: str) -> tuple[int | None, str]:
+    """查询当前范围下的平台音色总数（``POST /v1/get_voice`` 一次性返回全部）。"""
+    result = await fetch_voices(cfg, label=label)
+    if result.items:
+        return len(result.items), ""
+    if "无可用音色" in result.why:
+        return 0, ""
+    return None, result.why
 
 
 async def synthesize(
