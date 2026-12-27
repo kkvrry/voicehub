@@ -57,13 +57,50 @@ def find_ffprobe(configured: str | None = None) -> str:
     return _resolve_ffprobe(configured)
 
 
+def _wav_data_offset(path: Path) -> int:
+    """定位 RIFF/WAVE 中 ``data`` 块正文起始偏移；找不到返回 ``0``。"""
+    try:
+        with path.open("rb") as fh:
+            header = fh.read(12)
+            if len(header) < 12 or header[:4] != b"RIFF" or header[8:12] != b"WAVE":
+                return 0
+            while True:
+                chunk = fh.read(8)
+                if len(chunk) < 8:
+                    return 0
+                cid = chunk[:4]
+                size = int.from_bytes(chunk[4:8], "little")
+                if cid == b"data":
+                    return fh.tell()
+                # RIFF 块长度按偶数字节对齐。
+                fh.seek(size + (size & 1), 1)
+    except OSError:
+        return 0
+
+
 def _wav_duration(path: Path) -> float:
     try:
+        file_size = path.stat().st_size
         with wave.open(str(path), "rb") as handle:
             rate = handle.getframerate()
-            return handle.getnframes() / float(rate) if rate else 0.0
+            channels = handle.getnchannels()
+            width = handle.getsampwidth()
+            frames = handle.getnframes()
     except (wave.Error, OSError, EOFError):
         return 0.0
+    frame_bytes = channels * width
+    if rate <= 0 or frame_bytes <= 0:
+        return 0.0
+    declared_bytes = frames * frame_bytes
+    # 流式 WAV 的 data 块常写 0xFFFFFFFF 占位符（48kHz 16-bit 单声道会算出 ~44739s），
+    # 或文件被截断导致声明字节数超出实际文件大小：改按实际剩余 PCM 字节算。
+    if declared_bytes > file_size - 44:
+        offset = _wav_data_offset(path)
+        if offset <= 0 or offset >= file_size:
+            return 0.0
+        actual_frames = (file_size - offset) // frame_bytes
+        return actual_frames / float(rate) if actual_frames > 0 else 0.0
+    return frames / float(rate)
 
 
 def _ffprobe_duration(path: Path, ffprobe: str) -> float:

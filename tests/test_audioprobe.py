@@ -108,6 +108,55 @@ def test_a_readable_wav_never_starts_ffprobe(tmp_path: Path, monkeypatch) -> Non
     )
     assert audioprobe.probe_duration(target) == 0.5
 
+
+def test_streaming_wav_with_placeholder_data_size_uses_actual_bytes(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """流式 WAV 的 data 块写 0xFFFFFFFF 占位符时按实际 PCM 字节算，不算成 44739s。"""
+    rate, channels, width = 48000, 1, 2
+    pcm = b"\x00\x00" * rate  # 1.0 秒
+    fmt = struct.pack("<HHIIHH", 1, channels, rate, rate * channels * width, channels * width, width * 8)
+    junk = b"JUNK" + struct.pack("<I", 4) + b"\x00\x00\x00\x00"
+    wav = (
+        b"RIFF"
+        + struct.pack("<I", 0xFFFFFFFF)
+        + b"WAVE"
+        + b"fmt "
+        + struct.pack("<I", len(fmt))
+        + fmt
+        + junk
+        + b"data"
+        + struct.pack("<I", 0xFFFFFFFF)
+        + pcm
+    )
+    target = tmp_path / "stream.wav"
+    target.write_bytes(wav)
+    monkeypatch.setattr(audioprobe, "_resolve_ffprobe", lambda configured: "")
+    assert audioprobe.probe_duration(target) == pytest.approx(1.0)
+
+
+def test_truncated_wav_uses_actual_bytes(tmp_path: Path, monkeypatch) -> None:
+    """截断的 WAV 声明长度大于文件体积时按实际字节估算。"""
+    rate, channels, width = 16000, 1, 2
+    declared_pcm_bytes = rate * channels * width * 10  # 声明 10 秒
+    actual_pcm = b"\x00\x00" * (rate // 2)  # 实际只有 0.5 秒
+    fmt = struct.pack("<HHIIHH", 1, channels, rate, rate * channels * width, channels * width, width * 8)
+    wav = (
+        b"RIFF"
+        + struct.pack("<I", 36 + declared_pcm_bytes)
+        + b"WAVE"
+        + b"fmt "
+        + struct.pack("<I", len(fmt))
+        + fmt
+        + b"data"
+        + struct.pack("<I", declared_pcm_bytes)
+        + actual_pcm
+    )
+    target = tmp_path / "truncated.wav"
+    target.write_bytes(wav)
+    monkeypatch.setattr(audioprobe, "_resolve_ffprobe", lambda configured: "")
+    assert audioprobe.probe_duration(target) == pytest.approx(0.5)
+
 def test_stream_probe_reads_codec_rate_and_channels(tmp_path: Path, monkeypatch) -> None:
     """concat 前要确认两段流参数一致；这里只测解析，不起进程。"""
     target = _file(tmp_path)
