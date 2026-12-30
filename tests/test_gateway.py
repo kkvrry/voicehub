@@ -267,9 +267,9 @@ class TestNormalize:
         for wanted in ("轻蔑", "开心"):
             req = normalize_voice(scanned, hutao.id, emotion=wanted, match_emotion=True)
             assert req.reference_audio.endswith("开心.wav"), wanted
-        # 标了两种不等于样样都认：要「悲伤」照样回落主样例。
+        # 「难过」是「悲伤」的同义词；无匹配时回落主样例由下一测试覆盖。
         req = normalize_voice(scanned, hutao.id, emotion="悲伤", match_emotion=True)
-        assert req.reference_audio.endswith("默认.wav")
+        assert req.reference_audio.endswith("难过.wav")
 
     def test_unmatched_emotion_falls_back_to_the_main_sample(self, scanned):
         """没有对应样例不是失败：按主样例合成。"""

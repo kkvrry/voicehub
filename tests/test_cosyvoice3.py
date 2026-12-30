@@ -21,8 +21,10 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import pathlib
+import wave
 from typing import ClassVar, Self
 
 import httpx
@@ -44,8 +46,15 @@ def _cfg(**over: object) -> CosyVoice3Settings:
 
 
 def _wav(size: int = 4096) -> bytes:
-    head = b"RIFF" + (size - 8).to_bytes(4, "little") + b"WAVE"
-    return head + b"\x00" * (size - len(head))
+    frames = max(0, size - 44)
+    frames -= frames % 2
+    output = io.BytesIO()
+    with wave.open(output, "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(16000)
+        audio.writeframes(b"\x00" * frames)
+    return output.getvalue()
 
 
 _REF = ""
