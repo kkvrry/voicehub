@@ -221,8 +221,9 @@ export async function ensureAudioSinkReady(): Promise<void> {
   }
   const running = await wakeAudioSink()
   if (!running || !warmedAt) return
-  const remaining = warmupMs - (now() - warmedAt)
-  if (remaining > 0) {
+  while (ctx && ctx.state === 'running' && warmedAt > 0) {
+    const remaining = warmupMs - (now() - warmedAt)
+    if (remaining <= 0) break
     await new Promise<void>((resolve) => {
       globalThis.setTimeout(resolve, Math.ceil(remaining))
     })
