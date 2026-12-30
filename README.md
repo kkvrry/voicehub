@@ -26,7 +26,7 @@
 
 ---
 
-VoiceHub 是一个**本地优先、单进程部署**的有声书与语音生产工作台。它以**音色**为中心，把 **6 家云端 TTS、9 款本机 TTS、声音转换、2 款 ASR 与本地对话/向量模型**收进同一套工作台——从整理音色库、电子书分章拆句、AI 角色分析、一键合成质检，到视频配音变声、音色清理、角色实时对话与系统朗读桥接，全链路数据留在你自己的磁盘上，整个 `data/` 拷走即可换机器。
+VoiceHub 是一个**本地优先、单进程部署**的有声书与语音生产工作台。它以**音色**为中心，把 **6 家云端 TTS、9 款本机 TTS、声音转换、2 款 ASR 与本地对话/向量模型**收进同一套工作台——从整理音色库、电子书分章拆句、AI 角色分析、一键合成质检，到视频配音变声、音色清理与系统朗读桥接，全链路数据留在你自己的磁盘上，整个 `data/` 拷走即可换机器。
 
 <p align="center">
   <img src="assets/screenshots/library.png" alt="音色库：左侧分类树，中间卡片列表，顶部筛选与标签">
@@ -56,7 +56,6 @@ VoiceHub 是一个**本地优先、单进程部署**的有声书与语音生产�
 | **创作（`audiobook`）** | 有声书生产 | `.txt`/`.md`/`.epub`/`.mobi`/`.azw3`/`.srt` 导入、分章拆句、AI 分析与分配、**一键执行**、**自动质检**、BGM 混音、M4B/ZIP/字幕导出 |
 | **配音（`dubbing`）** | 音视频配音、变声与字幕 | 抽音轨/人声分轨、停顿转录或 SRT/VTT 导入、**RVC / CosyVoice3 零样本变声重制**、时间轴与字幕双视图、变速贴齐、响度标准化 |
 | **音色处理（`voiceclean`）** | 参考音频精修 | 波形框选裁剪、「人声分离 → 降噪 → 带宽扩展」链式处理、A/B 试听、安全替换原样例（原件进回收站） |
-| **角色对话（`realtime_chat`）** | 语音角色互动 | 音色一键建角、人设/立绘/房间背景、**连续语音听写** + 对话模型 + TTS 气泡语音同步呈现 |
 | **运行时（`audiocpp`）** | 本机推理托管 | 运行包下载与原地更新、镜像切换、实例启停与官方模型接口管理 |
 
 ## 功能细节
@@ -224,7 +223,7 @@ app/                 FastAPI 后端（同时托管前端构建产物）
   engines/builtin/   16 款 TTS/VC + 2 款 ASR 插件（一目录一插件）
   llm/builtin/       对话模型通道（DeepSeek、LM Studio）
   embedding/builtin/ 本地语义向量插件（bge-small-zh-v1.5）
-  producers/builtin/ 5 个内置工作区（audiobook / dubbing / voiceclean / realtime_chat / audiocpp）
+  producers/builtin/ 内置工作区（audiobook / dubbing / voiceclean / audiocpp）
   api/               HTTP / WebSocket 路由（唯一前缀 /api/v1）
 web/                 Vue 3 + TypeScript + Vite 前端
 packaging/           便携包打包脚本、托盘壳与 SAPI 桥接
