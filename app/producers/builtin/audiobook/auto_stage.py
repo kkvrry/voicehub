@@ -10,7 +10,8 @@ import asyncio
 import contextvars
 import json
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from app.infra.loghub import CHANNEL
@@ -33,7 +34,7 @@ from app.usecase import engines as engines_uc
 if TYPE_CHECKING:
     from app.producers.builtin.audiobook.pipeline import AudiobookService
 
-__all__ = ["AutoStage", "in_auto_context"]
+__all__ = ["AutoStage", "auto_context", "in_auto_context"]
 
 _POLL_INTERVAL_S = 0.2
 #: 标识当前协程/工作线程正由某个项目的一键执行编排器推进，避免自拦写闸门。
@@ -44,6 +45,16 @@ _AUTO_CONTEXT: contextvars.ContextVar[str] = contextvars.ContextVar(
 
 def in_auto_context(project_id: str) -> bool:
     return _AUTO_CONTEXT.get() == project_id
+
+
+@contextmanager
+def auto_context(project_id: str) -> Iterator[None]:
+    """编排器推进项目时的上下文：让内部调用穿过 ``_ensure_no_auto`` 自拦闸门。"""
+    token = _AUTO_CONTEXT.set(project_id)
+    try:
+        yield
+    finally:
+        _AUTO_CONTEXT.reset(token)
 
 
 class _AutoHalt(RuntimeError):
@@ -202,7 +213,11 @@ class AutoStage:
             )
 
         running_kind = ""
-        if job and job["state"] in ("running", "cancelling") and job["kind"] != "auto":
+        if (
+            job
+            and job["state"] in ("running", "cancelling")
+            and job["kind"] not in ("auto", "chapter_auto")
+        ):
             running_kind = str(job["kind"] or "")
         source_chars = count_chars(str(project.get("source") or ""))
         analysis_status = assist_uc.status(settings)
@@ -623,7 +638,7 @@ class AutoStage:
                 claimed_key = True
 
         try:
-            if self.svc.active_auto_job(project_id):
+            if self.svc.active_auto_job(project_id) or self.svc.chapter.active_job(project_id):
                 raise ProducerError(
                     "该项目已有一键执行在运行中。",
                     code="auto_in_progress",
@@ -942,11 +957,8 @@ class AutoStage:
         policy: dict[str, Any],
         library: Any,
     ) -> None:
-        token = _AUTO_CONTEXT.set(project_id)
-        try:
+        with auto_context(project_id):
             await self._run_body(project_id, parent_job_id, policy, library)
-        finally:
-            _AUTO_CONTEXT.reset(token)
 
     async def _run_body(
         self,

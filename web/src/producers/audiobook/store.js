@@ -171,8 +171,25 @@ export function runningJob() {
   if (state.autoJob && ACTIVE.has(state.autoJob.state)) return state.autoJob
   const job = state.job
   if (!job || !ACTIVE.has(job.state)) return null
+  // 本章一键父任务在库里标 exclusive=0（好让子任务和合并穿过 _ensure_idle），
+  // 但对前端来说它占着整条生产链，与独占任务同级。
+  if (job.kind === 'chapter_auto') return job
   // 预检是旁路任务：只读行音频，不参与「同时只跑一个任务」的判定。
   return job.exclusive === 0 ? null : job
+}
+
+/** 接入一个已在后台建好的任务（如本章一键父任务）：统一走 startPoll 轮询与收尾。
+ * @param {any} job
+ */
+export function trackJob(job) {
+  if (!job || !job.id) return
+  state.job = job
+  if (ACTIVE.has(job.state)) {
+    if (job.message) say(job.message)
+    startPoll()
+  } else {
+    void refresh()
+  }
 }
 
 /** 重取项目列表与当前项目。列表里的项目被删掉时自动落到第一个。 */
@@ -753,17 +770,22 @@ function announceSplit(report) {
  * @param {any} step
  * @param {any} options
  */
+/**
+ * @param {string} step
+ * @param {{ scope?: string, chapterId?: string }} [options]
+ */
 export async function runStep(step, options = {}) {
   const detail = state.detail
   if (!detail) return
   state.busy = step
   try {
-    const payload = await api.runStep(
-      key(),
-      detail.id,
-      step,
-      step === 'sentences' ? { scope: options.scope || 'all' } : undefined
-    )
+    const body =
+      step === 'sentences'
+        ? { scope: options.scope || 'all' }
+        : options.chapterId
+          ? { chapter_id: options.chapterId }
+          : undefined
+    const payload = await api.runStep(key(), detail.id, step, body)
     if (payload?.kind && payload?.state) {
       state.job = payload
       // 起点就有话要说：跳过了未分配音色的行，或全部已是最新。报一次，别让人干等。
@@ -839,7 +861,15 @@ function startPoll() {
         return
       }
       await refresh()
-      if (job.state === 'failed') {
+      if (job.kind === 'chapter_auto') {
+        if (job.state === 'done') {
+          say(job.message || '本章成品已生成', { kind: 'success' })
+        } else if (job.state === 'cancelled') {
+          say(job.message || '本章任务已停止，已完成的进度保留。')
+        } else {
+          say(job.message || '本章任务未完成，请按提示处理后再次执行。', { kind: 'warn' })
+        }
+      } else if (job.state === 'failed') {
         say(job.message || '任务失败', { kind: 'error' })
       } else if (job.state === 'done' && job.total) {
         const label = job.kind === 'audio' ? '生成' : job.kind === 'qc' ? '预检' : '分析'
@@ -1129,14 +1159,16 @@ function announceLoudness(result, title = '') {
   }
 }
 
-export async function mergeChapter() {
+/**
+ * @param {string} [targetChapterId] 要合并的章（默认当前查看章）；合并后仍停留在用户正看的章。
+ */
+export async function mergeChapter(targetChapterId = state.chapterId) {
   const detail = state.detail
-  if (!detail || !state.chapterId || state.busy || runningJob()) return
+  if (!detail || !targetChapterId || state.busy || runningJob()) return
   const session = beginMerge('merge', detail.id)
-  const chapterId = state.chapterId
   try {
     const result = await withMergeProgress(session, () =>
-      api.mergeChapter(session.producerKey, session.projectId, chapterId)
+      api.mergeChapter(session.producerKey, session.projectId, targetChapterId)
     )
     if (!session.current()) return
     announceLoudness(result)

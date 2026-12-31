@@ -351,9 +351,27 @@
 | `app/producers/builtin/audiobook/voice_ops.py` | 音色分配复核与应用（HTTP 与编排器共用） |
 | `app/producers/builtin/audiobook/auto_stage.py` | 只读预检、父任务编排执行器与幂等入口 |
 | `app/producers/builtin/audiobook/store.py` | `projects.policy`、`jobs.parent_id/plan`、部分唯一索引与 `auto_requests` |
+| `app/producers/builtin/audiobook/chapter_stage.py` | 本章合成预检与单章一键流水线（`chapter_auto` 父任务） |
 | `web/src/producers/audiobook/AutoPolicyDialog.vue` | 书级方针配置与预检确认弹窗 |
+| `web/src/producers/audiobook/chapterActions.ts` | 章节右键菜单四个生产动作的状态判据与调用 |
 
-## 13. 已知边界
+## 13. 按章执行与单章一键流水线
+
+创作页章节右键菜单提供四个章级生产动作，只作用于右键那一章，不改动顶部流程卡的全书入口：
+
+- **分析本章对白**：`POST /projects/{project_id}/steps/analysis` 带 `{"chapter_id": "…", "pending_only": true}`。
+  本章分析默认只补未标注（`speaker` 仍为「对话」的行），不覆盖已确认角色；`chapter_id` 非空时行过滤与章阶段失效都只落在本章。不传 `chapter_id` 的调用保持原全书语义与 `analysis_scope` 设置。
+- **合成本章语音**：`POST /projects/{project_id}/steps/audio` 带 `{"chapter_id": "…"}`。合成计划只排本章未完成 / 过期 / 失败的行，已是最新的行按指纹跳过；本章存在未分配音色或引擎已停用时直接 400 拦下并写明原因，不悄悄漏行。`chapter_id` 为空时不传 body 的原调用方式完全不变。
+- **合并本章成品**：复用既有 `POST /projects/{project_id}/chapters/{chapter_id}/merge`（前端菜单在本章行未齐时禁用并提示缺几行）。
+- **一键生成本章成品**：`POST /projects/{project_id}/chapters/{chapter_id}/auto` 返回 `202` 与父任务。实现见 `chapter_stage.py` 的 `ChapterStage`，`kind = "chapter_auto"`、库里 `exclusive = 0`：
+
+1. **与书级方针隔离**：不使用 `kind = "auto"`，不写书级方针、幂等表或 `auto_job` 摘要；顶部书级「一键执行」按钮状态与方针弹窗不受影响。`detail.job` 在本流水线在跑时下发父任务行，前端轮询 `/jobs/{job_id}` 一个 id 即可跟到结束。
+2. **父子与闸门**：父任务内部设 `auto_context(project_id)` 穿过 `_ensure_no_auto`；分析、合成子任务带 `parent_id` 且 `exclusive = 1`，子任务运行期间照常挡住行编辑。`_ensure_no_auto` 同时检查活动中的 `chapter_auto` 父任务，拦住流水线间隙与合并步的外部写入、单步触发与书级一键启动。`detail` 与 `auto` 预检的 `running` 不把编排器种类当成步骤卡种类。
+3. **三步与卡点**：只补本章未标注对白（无待标注直接跳过；分析后仍有「对话」占位行则停下）→ 准备本章 `AudioPlan` 并检查缺音色 / 停用引擎（有才停下并列出说话人名，不发出 TTS 调用）→ 合成并核对本章每行都有可用音频（有失败 / 缺行不进入合并）→ `merge`（签名一致自动跳过）。
+4. **进度与取消**：父任务 `total = 3`（完成步数），`message` 写明当前阶段与原因。`POST /jobs/{job_id}/cancel` 对 `chapter_auto` 同样联带取消在跑子任务与进行中的同步合并；`_wait_child` 兜底取消传播。
+5. **续跑**：行标注、音频指纹与合并签名就是进度账本；停在中途后手动分配音色或处理失败行，再次点击「一键生成本章成品」只补剩余部分，已完成的行不重复请求模型或引擎。前端动作集中在 `chapterActions.ts`，菜单定义在 `menu.js` 的 `audiobook.chapter`。
+
+## 14. 已知边界
 
 - 旁白不支持 AI 匹配（`speakers()` 不含旁白）；要支持需扩 `VoiceAssignTask`，不在本次范围。
 - `interrupted` 不自动恢复，靠再次调用续跑。

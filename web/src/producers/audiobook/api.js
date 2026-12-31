@@ -259,6 +259,18 @@ export const mergeChapter = (key, id, chapterId) =>
   })
 
 /**
+ * 本章一键生成本章成品：后台按「分析未标注 → 合成 → 合并」推进，返回父任务。
+ *
+ * @param {string} key
+ * @param {string} id
+ * @param {string} chapterId
+ */
+export const chapterAuto = (key, id, chapterId) =>
+  request(`${base(key)}/projects/${id}/chapters/${chapterId}/auto`, {
+    method: 'POST',
+  })
+
+/**
  * 整本合并：后端按章序串行，签名命中即跳过；进度走 mergeProgress。
  *
  * @param {string} key

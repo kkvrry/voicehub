@@ -481,35 +481,40 @@ select.field-sm {
   gap: var(--ws-tools-gap);
   flex-wrap: wrap;
 }
-/* 筛选是胶囊组：选中档低饱和蓝底，未选中只留文字。 */
+/* 筛选标签行：无外框套叠，选中档统一为主题色实色高亮块，各外观只通过令牌换色与圆角。 */
 .rows-filter {
   display: flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--sh-line-soft);
-  border-radius: 999px;
-  background: var(--sh-panel);
+  align-items: center;
+  gap: 4px;
 }
 .speaker-filter {
   min-width: 124px;
 }
 .filter-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
   border: 0;
-  padding: 3px 11px;
-  border-radius: 999px;
+  padding: 0 10px;
+  border-radius: calc(var(--sh-r-sm) + 2px);
   background: transparent;
   color: var(--sh-text-3);
   font: inherit;
   font-size: 11.5px;
+  line-height: 1;
   cursor: pointer;
   transition: background var(--sh-t-fast) var(--sh-ease), color var(--sh-t-fast) var(--sh-ease);
 }
 .filter-btn:hover {
-  color: var(--sh-text-2);
-}
-.filter-btn.is-active {
   background: var(--sh-accent-soft);
-  color: var(--sh-accent);
+  color: var(--sh-text);
+}
+.filter-btn.is-active,
+.filter-btn.is-active:hover {
+  background: var(--sh-accent);
+  color: var(--sh-accent-contrast);
+  font-weight: 650;
+  box-shadow: 0 2px 6px -2px var(--sh-accent-ring);
 }
 .filter-count {
   margin-left: 4px;
@@ -517,7 +522,7 @@ select.field-sm {
   color: var(--sh-text-4);
 }
 .filter-btn.is-active .filter-count {
-  color: var(--sh-accent);
+  color: var(--sh-accent-contrast);
 }
 .row-actions {
   display: flex;
@@ -1091,9 +1096,6 @@ select.field-sm {
 :global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .rows-tools) {
   border-bottom: 1px solid var(--sh-line-soft);
 }
-:global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .filter-btn.is-active .filter-count) {
-  color: var(--sh-accent);
-}
 :global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .rows th + th),
 :global(:root:is([data-look='paper'], [data-look='celadon'], [data-look='stage']) .app-shell .rows td + td) {
   border-left: 0;
@@ -1173,27 +1175,6 @@ select.field-sm {
 }
 :global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .chapter-meta) {
   letter-spacing: 0.02em;
-}
-:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .rows-filter) {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  padding: 0;
-  gap: 12px;
-}
-:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .filter-btn) {
-  border-radius: 0;
-  padding: 3px 1px 5px;
-  border-bottom: 2px solid transparent;
-  color: var(--sh-text-3);
-}
-:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .filter-btn:hover) {
-  background: transparent;
-  color: var(--sh-text);
-}
-:global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .filter-btn.is-active) {
-  background: transparent;
-  color: var(--sh-text);
 }
 :global(:root:is([data-look='paper'], [data-look='stage']) .app-shell .ord-btn) {
   font-family: var(--sh-font-serif);
@@ -1279,9 +1260,6 @@ select.field-sm {
 :global(:root[data-look='paper'] .app-shell .view-switch-btn.on) {
   background: var(--sh-text);
   color: var(--sh-panel);
-}
-:global(:root[data-look='paper'] .app-shell .filter-btn.is-active) {
-  border-bottom-color: var(--sh-text);
 }
 :global(:root[data-look='paper'] .app-shell .rows-batch) {
   border-radius: 2px;
@@ -1441,32 +1419,6 @@ select.field-sm {
   box-shadow: 0 2px 8px -5px rgba(16, 38, 32, 0.4);
 }
 :global(:root[data-look='celadon'][data-theme='dark'] .app-shell .view-switch-btn.on) {
-  background: var(--sh-accent-soft);
-  box-shadow: inset 0 0 0 1px var(--sh-accent-ring);
-}
-:global(:root[data-look='celadon'] .app-shell .rows-filter) {
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: var(--sh-field);
-  padding: 3px;
-  gap: 3px;
-}
-:global(:root[data-look='celadon'] .app-shell .filter-btn) {
-  border-radius: 8px;
-  padding: 5px 9px;
-  color: var(--sh-text-4);
-}
-:global(:root[data-look='celadon'] .app-shell .filter-btn:hover) {
-  background: var(--sh-accent-soft);
-  color: var(--sh-text);
-}
-:global(:root[data-look='celadon'] .app-shell .filter-btn.is-active) {
-  background: var(--sh-panel);
-  color: var(--sh-text);
-  font-weight: 600;
-  box-shadow: 0 2px 8px -5px rgba(16, 38, 32, 0.4);
-}
-:global(:root[data-look='celadon'][data-theme='dark'] .app-shell .filter-btn.is-active) {
   background: var(--sh-accent-soft);
   box-shadow: inset 0 0 0 1px var(--sh-accent-ring);
 }
@@ -1630,9 +1582,6 @@ select.field-sm {
 :global(:root[data-look='stage'] .app-shell .view-switch-btn.on) {
   background: var(--sh-accent-soft);
   color: var(--sh-accent);
-}
-:global(:root[data-look='stage'] .app-shell .filter-btn.is-active) {
-  border-bottom-color: var(--sh-accent);
 }
 :global(:root[data-look='stage'] .app-shell .rows-batch) {
   border: 1px solid var(--sh-accent-ring);

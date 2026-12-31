@@ -25,6 +25,7 @@ from app.producers.builtin.audiobook.audio_stage import (
     voice_identity,
 )
 from app.producers.builtin.audiobook.auto_stage import AutoStage, in_auto_context
+from app.producers.builtin.audiobook.chapter_stage import CHAPTER_JOB_KIND, ChapterStage
 from app.producers.builtin.audiobook.loudness_stage import LoudnessStage
 from app.producers.builtin.audiobook.merge_stage import MergeStage
 from app.producers.builtin.audiobook.naming import folder_name, safe_name
@@ -107,6 +108,7 @@ class AudiobookService:
         self.loudness = LoudnessStage(self)
         self.qc = QcStage(self)
         self.auto = AutoStage(self)
+        self.chapter = ChapterStage(self)
         #: 旧项目补目录（一次查询；迁移过的项目不会重复写）。
         self._migrate_layout()
 
@@ -322,8 +324,17 @@ class AudiobookService:
             if label == "已合并" and chapter["merge_state"] == "outdated":
                 label = "需重做"
             chapter["stage_label"] = label
+        # 本章一键流水线在跑时，详情下发父任务：前端轮询一个 id 就能跟到整条链结束，
+        # 不会在子任务（analysis / audio）刚落 done 时提前停轮询。
+        chapter_job = self.chapter.active_job(project_id)
+        if chapter_job:
+            job = chapter_job
         running_kind = ""
-        if job and job["state"] in ("running", "cancelling") and job["kind"] != "auto":
+        if (
+            job
+            and job["state"] in ("running", "cancelling")
+            and job["kind"] not in ("auto", CHAPTER_JOB_KIND)
+        ):
             running_kind = str(job["kind"] or "")
         auto_job_summary: dict[str, Any] | None = None
         if auto_job_row:
@@ -422,7 +433,7 @@ class AudiobookService:
         """一键执行写闸门：编排进行中拒绝外部并发修改与手动单步触发。"""
         if in_auto_context(project_id):
             return
-        if self.active_auto_job(project_id):
+        if self.active_auto_job(project_id) or self.chapter.active_job(project_id):
             raise ProducerError(
                 "一键执行正在运行中，先停止或等待完成后再操作。",
                 code="auto_in_progress",
@@ -450,7 +461,7 @@ class AudiobookService:
         found = self.store.request_cancel(job_id)
         if not found:
             raise ProducerError("任务不存在。")
-        if found.get("kind") == "auto":
+        if found.get("kind") in ("auto", CHAPTER_JOB_KIND):
             for child in self.store.active_child_jobs(job_id):
                 self.store.request_cancel(child["id"])
             project_id = str(found.get("project_id") or "")
@@ -1195,10 +1206,10 @@ class AudiobookService:
         self._ensure_no_auto(project_id)
         return await self.audio.retry_row(project_id=project_id, row_id=row_id, library=library)
 
-    def prepare_audio(self, project_id: str) -> AudioPlan:
+    def prepare_audio(self, project_id: str, chapter_id: str = "") -> AudioPlan:
         # 计划前对齐设计版本：刚改过描述的书，这一版就该重做。
         self._refresh_design_revisions(project_id)
-        return self.audio.prepare_audio(project_id=project_id)
+        return self.audio.prepare_audio(project_id=project_id, chapter_id=chapter_id)
 
     def start_audio(
         self, project_id: str, library: Any, *, parent_id: str = ""
@@ -1214,9 +1225,21 @@ class AudiobookService:
 
     # ---- 分析 -------------------------------------------------------------
 
-    def start_analysis(self, project_id: str, *, parent_id: str = "") -> dict[str, Any]:
+    def start_analysis(
+        self,
+        project_id: str,
+        *,
+        parent_id: str = "",
+        chapter_id: str = "",
+        pending_only: bool | None = None,
+    ) -> dict[str, Any]:
         """按章分析：建任务前先校验有没有可分析的对白行。"""
-        return self.analysis.start(project_id, parent_id=parent_id)
+        return self.analysis.start(
+            project_id,
+            parent_id=parent_id,
+            chapter_id=chapter_id,
+            pending_only=pending_only,
+        )
 
     async def analyze(self, project_id: str, job_id: str = "") -> dict[str, Any]:
         """执行一次分析（后台任务里跑的就是它）。"""

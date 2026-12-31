@@ -196,35 +196,78 @@ class AnalyzeStage:
             changed = self.store.set_row_annotations(pending)
         return changed, skipped, names
 
-    def start(self, project_id: str, *, parent_id: str = "") -> dict[str, Any]:
-        """建分析任务：先校验有没有可分析的句子，再把慢活放进后台。"""
+    def start(
+        self,
+        project_id: str,
+        *,
+        parent_id: str = "",
+        chapter_id: str = "",
+        pending_only: bool | None = None,
+    ) -> dict[str, Any]:
+        """建分析任务：先校验有没有可分析的句子，再把慢活放进后台。
+
+        ``chapter_id`` 非空时只处理这一章；``pending_only`` 不传则沿用设置里的
+        ``analysis_scope``（``chapter_id`` 场景默认由调用方指定为只补未标注）。
+        """
         self.svc._ensure_idle(project_id)
-        rows = self.store.all_rows(project_id)
+        if chapter_id and not self.store.chapter(project_id, chapter_id):
+            raise ProducerError("章节不存在。")
+        all_rows = self.store.all_rows(project_id)
+        rows = (
+            [row for row in all_rows if str(row["chapter_id"]) == chapter_id]
+            if chapter_id
+            else all_rows
+        )
         missing = missing_text(rows)
         if missing:
             raise ProducerError(missing)
         # 只有对白行需要模型：旁白不送、不改。范围决定要不要复核已标注的行。
-        pending_only = str(self.settings.analysis_scope or "all") == "pending"
+        only_pending = (
+            str(self.settings.analysis_scope or "all") == "pending"
+            if pending_only is None
+            else bool(pending_only)
+        )
         total = sum(
             1
             for row in rows
-            if self.needs_analysis(row) and (not pending_only or self.is_pending(row))
+            if self.needs_analysis(row) and (not only_pending or self.is_pending(row))
         )
         if not rows:
-            raise ProducerError("还没有可分析的句子：先完成拆句。")
+            raise ProducerError(
+                "本章还没有可分析的句子：先拆句。"
+                if chapter_id
+                else "还没有可分析的句子：先完成拆句。"
+            )
         if not total:
-            if pending_only:
-                raise ProducerError("没有待标注的行：对白都已经有说话人了。")
-            raise ProducerError("没有需要对白的行：全篇都是旁白，不需要分析。")
+            if only_pending:
+                raise ProducerError(
+                    "本章没有待标注的行：对白都已经有说话人了。"
+                    if chapter_id
+                    else "没有待标注的行：对白都已经有说话人了。"
+                )
+            raise ProducerError(
+                "本章没有需要对白的行：全章都是旁白，不需要分析。"
+                if chapter_id
+                else "没有需要对白的行：全篇都是旁白，不需要分析。"
+            )
         return self.svc._start_job(
             project_id,
             "analysis",
             total,
-            lambda job_id: self.run(project_id, job_id),
+            lambda job_id: self.run(
+                project_id, job_id, chapter_id=chapter_id, pending_only=pending_only
+            ),
             parent_id=parent_id,
         )
 
-    async def run(self, project_id: str, job_id: str = "") -> dict[str, Any]:
+    async def run(
+        self,
+        project_id: str,
+        job_id: str = "",
+        *,
+        chapter_id: str = "",
+        pending_only: bool | None = None,
+    ) -> dict[str, Any]:
         """按章分析：只让模型给对白行认人 + 标情绪。
 
         回复上限由通道自己的「回复上限」决定（:func:`output_limit`），单批行数按它
@@ -254,7 +297,11 @@ class AnalyzeStage:
         context_lines = max(1, int(settings.analysis_context_lines))
         batch_size = max(10, int(settings.analysis_batch))
         concurrency = max(1, min(32, int(settings.analysis_concurrency)))
-        pending_only = str(settings.analysis_scope or "all") == "pending"
+        pending_only = (
+            str(settings.analysis_scope or "all") == "pending"
+            if pending_only is None
+            else bool(pending_only)
+        )
         limit = output_limit(channel)
         per_request = rows_per_request(limit)
         #: 情绪候选的生效值（设置页「词表」）：提示词列给它、回写认它、缓存键带它。
@@ -273,10 +320,16 @@ class AnalyzeStage:
             if name and name not in (NARRATOR, DIALOGUE) and name not in known_roles:
                 known_roles.append(name)
 
-        chapters = self.store.chapters(project_id)
+        chapters = [
+            item
+            for item in self.store.chapters(project_id)
+            if not chapter_id or str(item["id"]) == chapter_id
+        ]
         # 全项目的行取一次再按章分组：逐章 ``rows()`` 是章数次连接，一百章就是近一秒。
         grouped: dict[str, list[dict[str, Any]]] = {}
         for row in self.store.all_rows(project_id):
+            if chapter_id and str(row["chapter_id"]) != chapter_id:
+                continue
             grouped.setdefault(str(row["chapter_id"]), []).append(row)
         # 先把所有请求排好：粒度决定一批几行，上下文范围决定随请求带哪段正文。
         plans: list[tuple[str, list[dict[str, Any]], str]] = []

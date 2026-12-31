@@ -10,6 +10,8 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  Volume2,
+  Wand2,
 } from 'lucide-vue-next'
 import { copyItem } from '../../menus/shared'
 import { registerMenus } from '../../menus/catalog'
@@ -101,6 +103,40 @@ const menus = {
         disabled: !ctx.hasAudio,
         reason: '这一章还没有成品音频',
         run: ctx.play,
+      },
+    ],
+    [
+      {
+        key: 'analyze-chapter',
+        label: '分析本章对白',
+        icon: Sparkles,
+        disabled: ctx.analyzeDisabled,
+        reason: ctx.analyzeReason,
+        run: ctx.analyze,
+      },
+      {
+        key: 'synthesize-chapter',
+        label: '合成本章语音',
+        icon: Volume2,
+        disabled: ctx.synthesizeDisabled,
+        reason: ctx.synthesizeReason,
+        run: ctx.synthesize,
+      },
+      {
+        key: 'merge-chapter',
+        label: '合并本章成品',
+        icon: Combine,
+        disabled: ctx.mergeDisabled,
+        reason: ctx.mergeReason,
+        run: ctx.merge,
+      },
+      {
+        key: 'auto-chapter',
+        label: '一键生成本章成品',
+        icon: Wand2,
+        disabled: ctx.autoDisabled,
+        reason: ctx.autoReason || '依次补未标注对白、合成语音并合并本章',
+        run: ctx.auto,
       },
     ],
     [

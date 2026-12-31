@@ -975,7 +975,9 @@ const activeJob = computed(
 )
 /** 独占任务或一键执行父任务在跑：预检只读音频，不挡生成与合并。 */
 const running = computed(
-  () => autoRunning.value || Boolean(activeJob.value && state.job.exclusive !== 0)
+  () =>
+    autoRunning.value ||
+    Boolean(activeJob.value && (state.job.exclusive !== 0 || state.job.kind === 'chapter_auto'))
 )
 const busy = computed(() => Boolean(state.busy) || running.value)
 const jobLabel = computed(() => {
@@ -983,6 +985,7 @@ const jobLabel = computed(() => {
   return (
     (/** @type {Record<string, string>} */ ({
       auto: '一键执行',
+      chapter_auto: '本章一键',
       audio: '生成',
       analysis: '分析',
       qc: '预检',

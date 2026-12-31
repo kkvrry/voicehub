@@ -240,7 +240,17 @@ def build_router(service: AudiobookService) -> APIRouter:
         summary="分析说话人与情绪",
         status_code=202,
     )
-    async def analysis(project_id: str) -> dict[str, Any]:
+    async def analysis(
+        project_id: str, body: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        payload = body or {}
+        chapter_id = str(payload.get("chapter_id") or "").strip()
+        if chapter_id:
+            # 本章分析默认只补未标注，不覆盖这一章已确认过的角色。
+            pending_only = payload.get("pending_only", True)
+            return service.start_analysis(
+                project_id, chapter_id=chapter_id, pending_only=bool(pending_only)
+            )
         return service.start_analysis(project_id)
 
     @router.post(
@@ -248,13 +258,32 @@ def build_router(service: AudiobookService) -> APIRouter:
         summary="生成逐行音频",
         status_code=202,
     )
-    async def audio(project_id: str, request: Request) -> dict[str, Any]:
+    async def audio(
+        project_id: str, request: Request, body: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        chapter_id = str((body or {}).get("chapter_id") or "").strip()
+        if chapter_id:
+            return await service.chapter.start_audio(
+                project_id, chapter_id, request.app.state.library
+            )
         # 慢的是只读准备（扫全表、列音频目录）：扔进线程，别占着事件循环——
         # 否则这几百毫秒到几十秒里连进度轮询都排队，界面看着就是"点了没反应"。
         # 建任务这一步很快，且必须在当前循环里建（create_task 认当前循环）。
         plan = await asyncio.to_thread(service.prepare_audio, project_id)
         return service.start_audio_planned(
             project_id, request.app.state.library, plan
+        )
+
+    @router.post(
+        "/projects/{project_id}/chapters/{chapter_id}/auto",
+        summary="本章一键生成成品（分析未标注 → 合成 → 合并）",
+        status_code=202,
+    )
+    async def chapter_auto(
+        project_id: str, chapter_id: str, request: Request
+    ) -> dict[str, Any]:
+        return service.chapter.start_auto(
+            project_id, chapter_id, request.app.state.library
         )
 
     @router.post("/projects/{project_id}/steps/qc", summary="回读预检", status_code=202)

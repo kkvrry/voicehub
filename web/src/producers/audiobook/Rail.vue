@@ -114,6 +114,13 @@ import { canTakeOver, openObjectMenu } from '../../composables/contextMenu'
 import { chapterVisible } from './visible'
 import { confirmAction } from './confirm'
 import {
+  chapterMenuFlags,
+  runChapterAnalysis,
+  runChapterAuto,
+  runChapterMerge,
+  runChapterSynthesis,
+} from './chapterActions'
+import {
   deleteChapter,
   openProject,
   openProjectManager,
@@ -272,7 +279,12 @@ function onChapterMenu(chapter, event) {
     {
       title: chapter.title,
       hasAudio: Boolean(chapter.audio),
+      ...chapterMenuFlags(chapter),
       play: () => playChapterAudio(chapter),
+      analyze: () => void runChapterAnalysis(chapter),
+      synthesize: () => void runChapterSynthesis(chapter),
+      merge: () => void runChapterMerge(chapter),
+      auto: () => void runChapterAuto(chapter),
       rename: () => renamePrompt(chapter),
       remove: () => removeChapter(chapter),
     },

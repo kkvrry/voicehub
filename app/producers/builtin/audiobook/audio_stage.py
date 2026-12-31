@@ -691,18 +691,26 @@ class AudioStage:
         row = self.svc.store.row(row_id) or {}
         return self.svc._row_view(project_id, row)
 
-    def prepare_audio(self, project_id: str) -> AudioPlan:
+    def prepare_audio(self, project_id: str, chapter_id: str = "") -> AudioPlan:
         """生成前的只读准备：校验 + 算计划。**慢的都在这里，可以在工作线程里跑。**
 
         全表扫描、按章列音频目录都是同步阻塞的事。放在事件循环里，这几百毫秒
         到几十秒里所有请求（包括进度轮询）都得排队，界面看着就是"点了没反应"。
+        ``chapter_id`` 非空时只排这一章的行。
         """
         self.svc._ensure_idle(project_id)
+        if chapter_id and not self.svc.store.chapter(project_id, chapter_id):
+            raise ProducerError("章节不存在。")
         # 计划在 settle 之后算：否则「本可以复活的行」会被当成待生成，白排一遍。
-        self.svc._settle_stale(project_id)
+        self.svc._settle_stale(project_id, chapter_id)
         # 全项目的行只取一次：校验空文本与算计划用的是同一份，别读两遍（一万五千行
         # 读一次约 0.17 秒，逐章读是 0.9 秒，读两遍就是白扔一秒多）。
-        rows = self.svc.store.all_rows(project_id)
+        all_rows = self.svc.store.all_rows(project_id)
+        rows = (
+            [row for row in all_rows if str(row["chapter_id"]) == chapter_id]
+            if chapter_id
+            else all_rows
+        )
         missing = missing_text(rows)
         if missing:
             raise ProducerError(missing)
@@ -715,7 +723,7 @@ class AudioStage:
         """
         if not self.settings.qc_enabled:
             return
-        if self.svc.active_auto_job(project_id):
+        if self.svc.active_auto_job(project_id) or self.svc.chapter.active_job(project_id):
             return
         self.svc.qc.start(project_id)
         current = (self.svc.store.job(job_id) or {}).get("message") or ""
